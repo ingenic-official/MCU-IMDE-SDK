@@ -1,0 +1,46 @@
+menu "Debug tools"
+
+config DEBUG_TOOLS
+    bool "Debug tools"
+    default n
+    help
+      Runtime profiling helpers for memory and timing analysis:
+
+        - mem_mgmt: per-module allocation accounting (im_mem_mgmt_malloc / im_mem_mgmt_free)
+        - time_statistics: per-stage timing statistics (im_time_stats_*)
+
+      Both use the SDK mutex API and the new IM_LOG* logging macros. Leave
+      disabled for production images that do not need profiling.
+
+      Enabling a module also selects the shell middleware and registers that
+      module's shell command (time_stats / mem_mgmt) automatically.
+
+if DEBUG_TOOLS
+
+config DEBUG_TOOLS_MEM_MGMT
+    bool "Per-module memory accounting"
+    default y
+    select MIDDLEWARE_SHELL
+    help
+      Track every im_mem_mgmt_malloc()/im_mem_mgmt_free() per registered module so leaks and
+      peak usage can be inspected at runtime. Buffers are cache-line aligned,
+      which also makes them suitable for DMA-capable callers.
+
+      Selecting this module also selects the shell middleware, so the
+      "mem_mgmt" command is available on the console.
+
+config DEBUG_TOOLS_TIME_STATS
+    bool "Per-stage timing statistics"
+    default y
+    select MIDDLEWARE_SHELL
+    help
+      Record min/max/avg durations per module stage and count how many samples
+      fall below/between/above the configured thresholds. Uses
+      systick_get_time_ns() from the SoC systick driver.
+
+      Selecting this module also selects the shell middleware, so the
+      "time_stats" command is available on the console.
+
+endif
+
+endmenu

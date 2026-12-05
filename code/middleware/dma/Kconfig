@@ -1,0 +1,39 @@
+menu "DMA Middleware"
+
+config MIDDLEWARE_DMA
+    bool "DMA transfer middleware"
+    depends on DRIVER_IRQ && !IRQ_SIMPLE_DISPATCH
+    select DRIVER_DMA
+    help
+      Build the OS-free asynchronous DMA service used by SDK middleware and
+      applications. im_dma_request() owns the PDMA0/PDMA0_DIP and
+      PDMA1/PDMA1_DIP SoC IRQ lines on first use. The middleware manages
+      logical DMA request lifecycle and descriptor storage. Descriptor memory
+      is allocated on the first transfer, grows only when linked/cyclic needs
+      more entries, and is released by im_dma_release(). Callers manage
+      data-buffer cache maintenance. It has no scheduler or OS dependency,
+      but requires the SDK C heap allocator.
+
+config MIDDLEWARE_DMACPY
+    bool "Blocking thread-safe DMA memory copy service"
+    depends on MIDDLEWARE_DMA && OS && OS_BACKEND_FREERTOS
+    help
+      Build the blocking thread-safe DMA memory copy service on top of the IM
+      DMA middleware. im_dmacpy_init() pre-requests a fixed pool of logical
+      memory-to-memory DMA requests, and im_dmacpy*() copies cache-line-aligned
+      buffers through the pool. The service maintains caller-buffer caches and
+      blocks the calling thread until transfer completion or timeout, so it
+      requires the FreeRTOS OS backend.
+
+config MIDDLEWARE_DMACPY_CHANNEL_NUM
+    int "Logical DMA request count reserved for the memcpy service"
+    depends on MIDDLEWARE_DMACPY
+    default 2
+    range 1 32
+    help
+      Number of logical DMA requests pre-requested by im_dmacpy_init(). Each
+      request occupies one hardware PDMA channel while a transfer runs. Keep
+      channels available for other DMA users, especially when both PDMA
+      controllers are shared between firmware images.
+
+endmenu

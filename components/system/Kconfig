@@ -1,0 +1,5 @@
+menu "System"
+
+osource "components/system/watchdog/Kconfig"
+
+endmenu

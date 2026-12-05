@@ -1,0 +1,39 @@
+if(CONFIG_THIRD_PARTY_TINYH264)
+    if(CONFIG_OS_FREERTOS_USE_HEAP4)
+        message(FATAL_ERROR "tinyh264 requires the SDK newlib PSRAM heap; disable CONFIG_OS_FREERTOS_USE_HEAP4")
+    endif()
+    imde_component_register(NAME tp_tinyh264
+        SRCS
+            "${CMAKE_CURRENT_LIST_DIR}/port/tinyh264_decoder.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/tinyh264_memory.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_byte_stream.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_cavlc.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_conceal.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_deblocking.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_decoder.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_dpb.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_image.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_inter_prediction.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_intra_prediction.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_macroblock_layer.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_nal_unit.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_neighbour.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_pic_order_cnt.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_pic_param_set.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_reconstruct.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_sei.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_seq_param_set.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_slice_data.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_slice_group_map.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_slice_header.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_storage.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_stream.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_transform.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_util.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_vlc.c"
+            "${CMAKE_CURRENT_LIST_DIR}/native/h264bsd_vui.c"
+        INCLUDE_DIRS
+            "${CMAKE_CURRENT_LIST_DIR}/include"
+        PRIV_INCLUDE_DIRS
+            "${CMAKE_CURRENT_LIST_DIR}/native")
+endif()

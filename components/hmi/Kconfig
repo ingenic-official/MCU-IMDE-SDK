@@ -1,0 +1,17 @@
+menu "HMI"
+
+config COMPONENT_HMI
+    bool "HMI message service"
+    default n
+    help
+      Message bus between the UI and the service layer.
+
+      Provides two FreeRTOS queues (service -> UI and UI -> service), a handler
+      registry keyed by message type, and a three-tier fixed-block payload pool
+      (64 / 160 / 1120 bytes) so message payloads never fragment the heap.
+
+      The component only carries messages; it has no dependency on LVGL or any
+      UI code. Payloads allocated from the pool are zeroed and cache-line
+      aligned.
+
+endmenu

@@ -1,0 +1,44 @@
+config APPLICATION_SETTING
+    bool "System settings"
+    depends on BUILD_CORE_V1
+    select THIRD_PARTY_CJSON
+    select COMPONENT_HMI
+    # The settings pages use the home navigation and shared UI modules.
+    select APPLICATION_HOME
+    default n
+    help
+      System settings page: Wi-Fi, BLE, time, display/chip/system information.
+      Can be combined with smart track; UVC must be selected alone. The page
+      talks to the Wi-Fi/BLE/time components directly, and their sub-pages are
+      compiled only when the matching service component is enabled.
+
+config APPLICATION_SETTING_PAGE
+    bool
+    depends on APPLICATION_SETTING
+    default y
+
+config APPLICATION_SERVICES_WIFI
+    bool
+    depends on APPLICATION_SETTING && NET_WIFI_SERVICE
+    default y
+    help
+      Compile the Wi-Fi settings sub-page and its HMI glue.
+
+config APPLICATION_SERVICES_BLE
+    bool
+    depends on APPLICATION_SETTING && NET_BLE_SERVICE
+    default y
+    help
+      Compile the BLE settings sub-page and its HMI glue.
+
+config APPLICATION_SERVICES_TIME
+    bool
+    depends on APPLICATION_SETTING && TIME_SERVICE
+    default y
+    help
+      Compile the time settings sub-page and the status-bar clock glue.
+
+# The current platform has no OTA service.
+config APPLICATION_SERVICES_UPGRADE
+    bool
+    default n

@@ -1,0 +1,12 @@
+menu "TNPU Middleware"
+
+config MIDDLEWARE_TNPU
+    bool "TNPU middleware (job queue + ELF32 .so loader)"
+    depends on BUILD_CORE_V1
+    depends on OS_API
+    depends on DRIVER_TNPU
+    select DRIVER_IRQ
+    default n
+    help
+
+endmenu

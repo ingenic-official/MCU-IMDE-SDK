@@ -1,0 +1,22 @@
+menu "JPEGD"
+
+config DRIVER_JPEGD
+    bool "JPEGD driver"
+    default n
+    help
+      Build the G32S10 JPEG decoder driver. This module configures the JPEGD
+      register block, quantization tables, Huffman tables, bitstream input, and
+      decoded image output buffers.
+
+if DRIVER_JPEGD
+
+config JPEGD_ENABLE_DEBUG_HELPERS
+    bool "Enable JPEG decoder debug helper code"
+    default n
+    help
+      Build the JPEG decoder helper code used during debugging, such as
+      register/state dump functions.
+
+endif
+
+endmenu

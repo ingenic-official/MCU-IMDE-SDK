@@ -1,0 +1,156 @@
+menu "Network Adapter Middleware"
+
+config MIDDLEWARE_NET_ADAPTER
+    bool "Network interface adapters"
+    depends on MIDDLEWARE_NET_LWIP
+    default y
+    help
+      Build middleware adapters that connect SDK network devices to protocol stacks.
+
+config MIDDLEWARE_NETIF
+    bool
+    default MIDDLEWARE_NET_ADAPTER
+
+if MIDDLEWARE_NET_ADAPTER
+
+config MIDDLEWARE_NET_ADAPTER_ETH
+    bool "Ethernet network adapter"
+    depends on DRIVER_MAC && DEVICE_MAC_PHY
+    select DRIVER_DTRNG
+    select DRIVER_EFUSE
+    default y
+    help
+      Build the Ethernet adapter that connects the MAC HAL and external PHY
+      driver to lwIP netif.
+
+choice MIDDLEWARE_NET_ADAPTER_ETH_IP_MODE
+    prompt "Ethernet IPv4 assignment mode"
+    default MIDDLEWARE_NET_ADAPTER_ETH_STATIC_IP
+    depends on MIDDLEWARE_NET_ADAPTER_ETH
+
+config MIDDLEWARE_NET_ADAPTER_ETH_STATIC_IP
+    bool "Use static IPv4 configuration"
+
+config MIDDLEWARE_NET_ADAPTER_ETH_DHCP
+    bool "Use DHCP IPv4 configuration"
+
+endchoice
+
+config MIDDLEWARE_NET_ADAPTER_ETH_IPADDR
+    string "Static IPv4 address"
+    depends on MIDDLEWARE_NET_ADAPTER_ETH_STATIC_IP
+    default "10.5.4.111"
+
+config MIDDLEWARE_NET_ADAPTER_ETH_GWADDR
+    string "Static IPv4 gateway"
+    depends on MIDDLEWARE_NET_ADAPTER_ETH_STATIC_IP
+    default "10.5.4.1"
+
+config MIDDLEWARE_NET_ADAPTER_ETH_NETMASK
+    string "Static IPv4 netmask"
+    depends on MIDDLEWARE_NET_ADAPTER_ETH_STATIC_IP
+    default "255.255.255.0"
+
+config MIDDLEWARE_NET_ADAPTER_ETH_DNS1
+    string "Default IPv4 DNS server"
+    depends on MIDDLEWARE_NET_ADAPTER_ETH
+    default "223.5.5.5"
+    help
+      Default IPv4 DNS server used before DHCP-provided DNS servers are applied.
+      Set this to an internal DNS server for private network deployments.
+
+config MIDDLEWARE_NET_ADAPTER_ETH_DNS2
+    string "Backup IPv4 DNS server"
+    depends on MIDDLEWARE_NET_ADAPTER_ETH
+    default "0.0.0.0"
+    help
+      Backup IPv4 DNS server used before DHCP-provided DNS servers are applied.
+      Set this to 0.0.0.0 to leave the backup DNS entry unset.
+
+config MIDDLEWARE_NETIF_ETH
+    bool
+    default MIDDLEWARE_NET_ADAPTER_ETH
+
+config MIDDLEWARE_NET_ADAPTER_WIFI
+    bool "WiFi network adapter"
+    depends on MIDDLEWARE_NET_LWIP && DEVICE_WIRELESS
+    default n
+    help
+      Build the WiFi adapter that connects the im_wireless_ops_t vendor
+      driver interface to an lwIP netif.
+
+choice MIDDLEWARE_NET_ADAPTER_WIFI_IP_MODE
+    prompt "WiFi IPv4 assignment mode"
+    default MIDDLEWARE_NET_ADAPTER_WIFI_STATIC_IP
+    depends on MIDDLEWARE_NET_ADAPTER_WIFI
+
+config MIDDLEWARE_NET_ADAPTER_WIFI_STATIC_IP
+    bool "Use static IPv4 configuration"
+
+config MIDDLEWARE_NET_ADAPTER_WIFI_DHCP
+    bool "Use DHCP IPv4 configuration"
+
+endchoice
+
+config MIDDLEWARE_NET_ADAPTER_WIFI_IPADDR
+    string "Static IPv4 address"
+    depends on MIDDLEWARE_NET_ADAPTER_WIFI_STATIC_IP
+    default "10.5.4.112"
+
+config MIDDLEWARE_NET_ADAPTER_WIFI_GWADDR
+    string "Static IPv4 gateway"
+    depends on MIDDLEWARE_NET_ADAPTER_WIFI_STATIC_IP
+    default "10.5.4.1"
+
+config MIDDLEWARE_NET_ADAPTER_WIFI_NETMASK
+    string "Static IPv4 netmask"
+    depends on MIDDLEWARE_NET_ADAPTER_WIFI_STATIC_IP
+    default "255.255.255.0"
+
+config MIDDLEWARE_NET_ADAPTER_WIFI_DNS1
+    string "Primary IPv4 DNS server"
+    depends on MIDDLEWARE_NET_ADAPTER_WIFI
+    default "223.5.5.5"
+    help
+      Primary IPv4 DNS server used before DHCP-provided DNS servers are applied.
+
+config MIDDLEWARE_NET_ADAPTER_WIFI_DNS2
+    string "Backup IPv4 DNS server"
+    depends on MIDDLEWARE_NET_ADAPTER_WIFI
+    default "0.0.0.0"
+    help
+      Backup IPv4 DNS server. Set to 0.0.0.0 to leave unset.
+
+config MIDDLEWARE_NETIF_WIFI
+    bool
+    default MIDDLEWARE_NET_ADAPTER_WIFI
+
+endif
+
+config MIDDLEWARE_NET_ADAPTER_BLE
+    bool "BLE driver abstraction layer"
+    default n
+    help
+      Build the chip-independent BLE driver abstraction: the im_ble_ops_t
+      registration table plus the radio and provisioning control path. It has
+      no lwIP dependency; a BLE controller driver registers its operation
+      table at init time, for example the SKW6621 or ATBM6162 BLE backend.
+
+      The SDK ships no BLE controller itself: the wireless device drivers
+      select this option when their BLE backend is enabled.
+
+config MIDDLEWARE_BT
+    bool "Bluetooth driver abstraction layer"
+    depends on OS
+    default n
+    help
+      Build the chip-independent Bluetooth driver abstraction: the
+      im_bt_ops_t registration table and the im_bt_* dispatch path. It has no
+      lwIP dependency; a Bluetooth controller driver registers its operation
+      table at init time, for example the SKW6621 backend, or AIC8800 later.
+
+      Policy lives above this layer: the bt_service component reads the
+      persisted switch, decides whether to start, and drives the shell and
+      application HMI. This symbol only provides the driver boundary.
+
+endmenu

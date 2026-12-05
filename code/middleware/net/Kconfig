@@ -1,0 +1,6 @@
+menu "Network Middleware"
+
+source "code/middleware/net/lwip/Kconfig"
+source "code/middleware/net/net_adapter/Kconfig"
+
+endmenu

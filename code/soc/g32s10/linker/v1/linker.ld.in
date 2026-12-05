@@ -1,0 +1,155 @@
+OUTPUT_ARCH(riscv)
+ENTRY(_reset_entry)
+
+__VECTORS_SIZE = 0x80;
+__VECTORS_SECTION_SIZE = 0x100;
+v1_stack_size = 16384;
+irq_stack_size = 4096;
+
+MEMORY
+{
+    SRAM (rwx) : ORIGIN = @CONFIG_G32S10_V1_MEM_START@,
+                 LENGTH = @CONFIG_G32S10_V1_MEM_SIZE@
+    /* The retained 1 KiB window is partitioned between the two cores.
+     * V0 owns 0x1200FC00-0x1200FC3F; V1 owns the remaining 960 bytes,
+     * enough for the combined integer, FPU, and AIE resume context. */
+    PM_SRAM (rwx) : ORIGIN = 0x1200FC40, LENGTH = 0x3C0
+}
+
+PHDRS
+{
+    text PT_LOAD FLAGS(5);
+    data PT_LOAD FLAGS(6);
+    pm_ctx PT_LOAD FLAGS(6);
+}
+
+SECTIONS
+{
+    .vectors :
+    {
+        . = ALIGN(4);
+        __ro_start = .;
+        __reset_slot = . + __VECTORS_SIZE;
+        KEEP(*(.vectors))
+        . = __reset_slot;
+        KEEP(*(.reset_entry))
+        . = __ro_start + __VECTORS_SECTION_SIZE;
+    } > SRAM :text
+
+    .start :
+    {
+        . = ALIGN(4);
+        __start = .;
+        KEEP(*(.start_section))
+    } > SRAM :text
+
+    .text :
+    {
+        . = ALIGN(4);
+        *(.text*)
+        . = ALIGN(4);
+        *(.rodata*)
+        *(.srodata*)
+        . = ALIGN(4);
+        __stacktrace_symbol_index_start = .;
+        KEEP(*(SORT(.stacktrace_symbol_index*)))
+        __stacktrace_symbol_index_end = .;
+        KEEP(*(SORT(.stacktrace_symbol_str*)))
+        . = ALIGN(4);
+        __ro_end = .;
+    } > SRAM :text
+
+    .data :
+    {
+        . = ALIGN(4);
+        *(.data*)
+        *(.sdata*)
+        . = ALIGN(4);
+        PROVIDE(__global_pointer$ = .);
+    } > SRAM :data
+
+    .got :
+    {
+        . = ALIGN(4);
+        *(.got*)
+    } > SRAM :data
+
+    /* The SPL RTOS header uses this as the end of the loadable V1 image.
+     * Capture it before switching the location counter to PM retention SRAM. */
+    . = ALIGN(4);
+    __image_copy_end = .;
+
+    .pm_ctx (NOLOAD) :
+    {
+        . = ALIGN(16);
+        KEEP(*(.pm_ctx.v1_cpu))
+        . = ALIGN(4);
+        KEEP(*(.pm_ctx))
+    } > PM_SRAM :pm_ctx
+
+    .pm_hal_ctx (NOLOAD) :
+    {
+        . = ALIGN(4);
+        KEEP(*(.pm_hal_ctx))
+    } > PM_SRAM :pm_ctx
+
+    ASSERT((SIZEOF(.pm_ctx) + SIZEOF(.pm_hal_ctx)) <= LENGTH(PM_SRAM),
+           "V1 PM context exceeds the V1 retention SRAM partition")
+
+    .bss (NOLOAD) :
+    {
+        . = ALIGN(4);
+        __bss_start = .;
+        *(.sbss*)
+        *(.bss*)
+        *(COMMON)
+        . = ALIGN(4);
+        __bss_end = .;
+    } > SRAM :data
+
+    .user_stack (NOLOAD) :
+    {
+        . = ALIGN(8);
+        _user_stack_start = .;
+        . = . + v1_stack_size;
+        _user_stack_end = .;
+    } > SRAM :data
+
+    .irq_stack (NOLOAD) :
+    {
+        . = ALIGN(16);
+        _irq_stack_start = .;
+        . = . + irq_stack_size;
+        _irq_stack_end = .;
+    } > SRAM :data
+
+    .mapped_rtosdata (NOLOAD) :
+    {
+        . = ALIGN(8);
+        _mapped_rtosdata_size = .;
+    } > SRAM :data
+
+    .user_heap (NOLOAD) :
+    {
+        . = ALIGN(8);
+        _user_heap_start = .;
+        . = ORIGIN(SRAM) + LENGTH(SRAM);
+        _user_heap_end = .;
+    } > SRAM :data
+
+    /DISCARD/ :
+    {
+        *(.comment*)
+        *(.eh_frame*)
+        *(.eh_frame_hdr*)
+    }
+
+    ASSERT(_reset_entry == (__ro_start + 0x80),
+           "SPL ABI error: _reset_entry must stay at image offset 0x80")
+    ASSERT(__start == (__ro_start + 0x100),
+           "SPL ABI error: reset_handler must stay at image offset 0x100")
+    ASSERT(__rtos_header == (__ro_start + 0x114),
+           "SPL ABI error: RTOS header must stay at image offset 0x114")
+    ASSERT(_code_start == (__ro_start + 0x134),
+           "SPL ABI error: RTOS header v1 must occupy image offsets 0x114..0x133")
+}

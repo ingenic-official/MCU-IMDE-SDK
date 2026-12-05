@@ -1,0 +1,18 @@
+menuconfig DRIVER_PWMA
+    bool "PWMA driver"
+    select DRIVER_CPM
+    default n
+    help
+      Build the G32S10 PWMA HAL driver module. The driver owns its CPM
+      CGU_PWMA/gate clocks, so it depends on the CPM driver.
+
+if DRIVER_PWMA
+
+config PWMA_ENABLE_DEBUG_HELPERS
+    bool "Enable pwma debug helper code"
+    default n
+    help
+      Build pwma helper code used during debugging, such as
+      register/state dump functions.
+
+endif

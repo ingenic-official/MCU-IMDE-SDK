@@ -1,0 +1,7 @@
+config DEVICE_TOUCH_ST7102
+    bool "ST7102 TDDI capacitive touch panel"
+    depends on MIDDLEWARE_INPUT && MIDDLEWARE_I2C && DRIVER_GPIO && DRIVER_IRQ
+    help
+      Build the ST7102 TDDI touch controller driver. The board supplies the
+      registered I2C device, required interrupt GPIO, and optional reset or
+      power GPIO signals through touch_panel_config_t.

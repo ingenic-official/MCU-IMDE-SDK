@@ -1,0 +1,12 @@
+config THIRD_PARTY_TINYH264
+    bool "Enable tinyh264 H.264 software decoder"
+    default n
+    depends on !OS_FREERTOS_USE_HEAP4
+    help
+      Build the tinyh264 native C decoder as an SDK component.
+      Supports 8-bit YUV420 Baseline/Constrained Baseline streams
+      with I/P frames and CAVLC. CABAC and B frames are unsupported.
+      Decoder allocations use the SDK newlib PSRAM heap through a
+      16-byte aligned memory adapter with allocation statistics.
+      The separate FreeRTOS heap_4 configuration is unsupported.
+      The SDK wrapper provides bounded Annex B input and I420 output.

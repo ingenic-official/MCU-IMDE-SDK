@@ -1,0 +1,100 @@
+choice
+    prompt "G32S10 project board"
+    default BOARD_G32S107_EVB
+
+source "code/bsp/g32s10/g32s107_evb/Kconfig"
+source "code/bsp/g32s10/g32s105_evb/Kconfig"
+source "code/bsp/g32s10/g32s103_smart_track/Kconfig"
+
+endchoice
+
+config FIRMWARE_PREPEND_SPL
+    bool "Prepend SPL binary to final firmware image"
+    default y
+    help
+      Enable final image packing that prepends an SPL binary before the
+      application payload.
+
+# Keep custom paths as the default for existing defconfigs.
+# Add bundled SPLs here and in the SPL_BIN_FILE defaults below.
+choice SPL_BIN_CHOICE
+    prompt "SPL binary"
+    depends on FIRMWARE_PREPEND_SPL
+    default SPL_BIN_CUSTOM
+    help
+      Select a bundled SPL binary, or use a custom path.
+      Custom path preserves SPL paths from existing defconfigs.
+
+config SPL_BIN_CUSTOM
+    bool "Custom path"
+
+config SPL_BIN_G32S10_SPL_SFCNAND_EFUSE_792_UART0
+    bool "g32s10-spl-sfcnand-efuse-792-uart0.bin"
+
+config SPL_BIN_G32S10_SPL_SFCNOR_EFUSE_792_UART0
+    bool "g32s10-spl-sfcnor-efuse-792-uart0.bin"
+
+config SPL_BIN_G32S103DZQ7_SPL_SFCNAND_800M_250M_UART0
+    bool "g32s103dzq7-spl-sfcnand-800M-250M-uart0.bin"
+
+config SPL_BIN_G32S103DZQ7_SPL_SFCNOR_1000M_250M_UART0
+    bool "g32s103dzq7-spl-sfcnor-1000M-250M-uart0.bin"
+
+config SPL_BIN_G32S103DZQ7_SPL_SFCNOR_792M_250M_UART0
+    bool "g32s103dzq7-spl-sfcnor-792M-250M-uart0.bin"
+
+config SPL_BIN_G32S103DZQ7_SPL_SFCNOR_800M_250M_UART0
+    bool "g32s103dzq7-spl-sfcnor-800M-250M-uart0.bin"
+
+config SPL_BIN_G32S103DZQ7_SPL_SFCNOR_900M_250M_UART0
+    bool "g32s103dzq7-spl-sfcnor-900M-250M-uart0.bin"
+
+config SPL_BIN_G32S105EZQA_SPL_SFCNOR_800M_250M_UART0
+    bool "g32s105ezqa-spl-sfcnor-800M-250M-uart0.bin"
+
+config SPL_BIN_G32S107EZQC_SPL_SFCNAND_792_250_UART0
+    bool "g32s107ezqc-spl-sfcnand-792-250-uart0.bin"
+
+config SPL_BIN_G32S107EZQC_SPL_SFCNAND_800_250_UART0
+    bool "g32s107ezqc-spl-sfcnand-800-250-uart0.bin"
+
+config SPL_BIN_G32S107EZQC_SPL_SFCNOR_800_250_UART0
+    bool "g32s107ezqc-spl-sfcnor-800-250-uart0.bin"
+
+endchoice
+
+config SPL_BIN_FILE
+    string "SPL binary path" if SPL_BIN_CUSTOM
+    depends on FIRMWARE_PREPEND_SPL
+    default "code/soc/g32s10/spl/g32s10-spl-sfcnand-efuse-792-uart0.bin" if SPL_BIN_G32S10_SPL_SFCNAND_EFUSE_792_UART0
+    default "code/soc/g32s10/spl/g32s10-spl-sfcnor-efuse-792-uart0.bin" if SPL_BIN_G32S10_SPL_SFCNOR_EFUSE_792_UART0
+    default "code/soc/g32s10/spl/g32s103dzq7-spl-sfcnand-800M-250M-uart0.bin" if SPL_BIN_G32S103DZQ7_SPL_SFCNAND_800M_250M_UART0
+    default "code/soc/g32s10/spl/g32s103dzq7-spl-sfcnor-1000M-250M-uart0.bin" if SPL_BIN_G32S103DZQ7_SPL_SFCNOR_1000M_250M_UART0
+    default "code/soc/g32s10/spl/g32s103dzq7-spl-sfcnor-792M-250M-uart0.bin" if SPL_BIN_G32S103DZQ7_SPL_SFCNOR_792M_250M_UART0
+    default "code/soc/g32s10/spl/g32s103dzq7-spl-sfcnor-800M-250M-uart0.bin" if SPL_BIN_G32S103DZQ7_SPL_SFCNOR_800M_250M_UART0
+    default "code/soc/g32s10/spl/g32s103dzq7-spl-sfcnor-900M-250M-uart0.bin" if SPL_BIN_G32S103DZQ7_SPL_SFCNOR_900M_250M_UART0
+    default "code/soc/g32s10/spl/g32s105ezqa-spl-sfcnor-800M-250M-uart0.bin" if SPL_BIN_G32S105EZQA_SPL_SFCNOR_800M_250M_UART0
+    default "code/soc/g32s10/spl/g32s107ezqc-spl-sfcnand-792-250-uart0.bin" if SPL_BIN_G32S107EZQC_SPL_SFCNAND_792_250_UART0
+    default "code/soc/g32s10/spl/g32s107ezqc-spl-sfcnand-800-250-uart0.bin" if SPL_BIN_G32S107EZQC_SPL_SFCNAND_800_250_UART0
+    default "code/soc/g32s10/spl/g32s107ezqc-spl-sfcnor-800-250-uart0.bin" if SPL_BIN_G32S107EZQC_SPL_SFCNOR_800_250_UART0
+    default ""
+    help
+      Path to the prebuilt SPL binary that must be placed at the beginning
+      of the final firmware image. The pack tool accepts either an absolute
+      path or a path relative to the SDK root. Leave this empty to skip SPL
+      prepending and use the raw application .bin as the final binary artifact.
+
+config BOARD_G32S107_DISPLAY_MIPI_DSI
+    bool "G32S107 SK full 1#: MIPI DSI panel on CON4"
+    depends on BOARD_G32S107_SK_FULL_1
+    default y
+    help
+      Export the panel control signals (BOARD_LCD_RST, BOARD_LCD_PWREN,
+      BOARD_LCD_BL) so the panel driver and the test code can run the panel
+      reset and power-on sequence.
+
+      Always available on this board: in the socket 1# jumper column PA18/PA19/
+      PA20 are plain GPIO for reset, PWMA enable and backlight, and the parallel
+      TFT timing signals are not routed.  Turning it off only skips the explicit
+      GPIO steps; the board pinmux still releases reset and lights the backlight
+      at boot.

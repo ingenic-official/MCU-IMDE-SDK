@@ -1,55 +1,38 @@
-# Prerequisites
-*.d
+/build
 
-# Object files
-*.o
-*.ko
-*.obj
-*.elf
+# Downloaded host tools (never committed)
+tools/toolchains
+tools/make
+tools/python
+tools/cmake
 
-# Linker output
-*.ilk
-*.map
-*.exp
+# Runtime-generated env snippets
+.vscode
+.toolchain_env.*
+.ninja_env.*
+.cmake_env.*
 
-# Precompiled Headers
-*.gch
-*.pch
+# Bootstrap state
+.imde/
 
-# Libraries
-*.lib
-*.a
-*.la
-*.lo
+# Extracted bundled wheels (generated at runtime)
+tools/imde/wheels/site-packages/
 
-# Shared objects (inc. Windows DLLs)
-*.dll
-*.so
-*.so.*
-*.dylib
+# Build artifacts
+.config*
+.kconfig-cache
+__pycache__/
+*.pyc
+*.pyo
+$py.class
 
-# Executables
-*.exe
-*.out
-*.app
-*.i*86
-*.x86_64
-*.hex
+# Developer-only tests (not shipped to end users)
+tools/imde/tests/
 
-# Debug files
-*.dSYM/
-*.su
-*.idb
-*.pdb
+# Developer tooling (ruff)
+tools/imde/pyproject.toml
+tools/imde/scripts/run_lint.py
+/.cache/
 
-# Kernel Module Compile Results
-*.mod*
-*.cmd
-.tmp_versions/
-modules.order
-Module.symvers
-Mkfile.old
-dkms.conf
-
-# debug information files
-*.dwo
+# Internal board tests are not part of the public SDK.
+/test/

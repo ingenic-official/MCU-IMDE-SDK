@@ -1,0 +1,9 @@
+menu "IPU Middleware"
+
+config MIDDLEWARE_IPU
+    bool "IPU middleware"
+    depends on DRIVER_IPU && OS_API
+    help
+      Build the G32S10 Image Processing Unit middleware.
+
+endmenu

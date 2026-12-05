@@ -1,0 +1,6 @@
+config DRIVER_PLIC_V0
+    bool
+    depends on DRIVER_PLIC && BUILD_CORE_V0
+    default y
+    help
+      Build the platform-level interrupt controller driver of v0.

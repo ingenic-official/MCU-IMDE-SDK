@@ -1,0 +1,6 @@
+include("${CMAKE_CURRENT_LIST_DIR}/codec/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/lcd/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/touch/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/mac_phy/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/wireless/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/camera/CMakeLists.txt")

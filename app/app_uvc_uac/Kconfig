@@ -1,0 +1,68 @@
+config APP_UVC_UAC
+    bool "USB video and audio application"
+    depends on BUILD_CORE_V1
+    select DRIVER_USB_PHY
+    select USB_DRIVER
+    select USB0
+    select USB_FIFO_1808
+    select OS_API
+    select DRIVER_IRQ
+    select DRIVER_CSI if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select DRIVER_VIC if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select DRIVER_I2C if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select MIDDLEWARE_I2C if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select MIDDLEWARE_CAMERA if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select DEVICE_SENSOR_GC0308_DVP if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select IMVF if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select IMVF_ENABLE_CAMERA if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select IMVF_ENABLE_IMG_CIRCULAR_BUFFER if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select DRIVER_JPEGE if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select MIDDLEWARE_JPEGE if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select IMVF_ENABLE_JPEGE if APP_UVC_UAC_COMPOSITE || APP_UVC_VIDEO
+    select MIDDLEWARE_AUDIO_CORE if APP_UVC_UAC_COMPOSITE || APP_UAC_AUDIO
+    select IMAF if APP_UVC_UAC_COMPOSITE || APP_UAC_AUDIO
+    select IMAF_CAP if APP_UVC_UAC_COMPOSITE || APP_UAC_AUDIO
+    select IMAF_PLAYER if APP_UVC_UAC_COMPOSITE || APP_UAC_AUDIO
+    default n
+    help
+      Enable the USB video and audio application on the G32S107 EVB.
+      Select an application scenario below and select the corresponding USB
+      gadget in the USB0 peripheral gadget configuration.
+      Build with SDK_APP_DIR=app. Camera and audio dependencies are enabled
+      for the selected scenario. Video supports host-selected MJPEG and NV12;
+      audio uses 16 kHz mono S16LE capture and playback without 3A.
+      See app/app_uvc_uac/README.md for configurations and build instructions.
+
+choice
+    prompt "USB application scenario"
+    depends on APP_UVC_UAC
+    default APP_UVC_UAC_COMPOSITE
+
+config APP_UVC_UAC_COMPOSITE
+    bool "UVC and UAC composite device"
+
+config APP_UVC_VIDEO
+    bool "UVC camera only"
+
+config APP_UAC_AUDIO
+    bool "UAC audio only"
+
+endchoice
+
+comment "USB0 must use peripheral or dual-role mode"
+    depends on APP_UVC_UAC && !USB_IS_DEVICE
+
+comment "Select the matching USB0 peripheral gadget"
+    depends on APP_UVC_UAC && USB_IS_DEVICE && ((APP_UVC_UAC_COMPOSITE && !USB_GADGET_UVC_UAC) || \
+                               (APP_UVC_VIDEO && !USB_GADGET_UVC) || \
+                               (APP_UAC_AUDIO && !USB_GADGET_UAC))
+
+comment "USB startup takes priority over the graphical application launcher"
+    depends on APP_UVC_UAC && (APPLICATION_LAUNCHER || APPLICATION_SETTING || \
+                                 APP_SMART_TRACK || APP_FACE || APP_TTS || APP_BT)
+
+comment "USB application requires G32S107 EVB"
+    depends on APP_UVC_UAC && !BOARD_G32S107_EVB
+
+comment "USB application requires IRQ_SIMPLE_DISPATCH disabled"
+    depends on APP_UVC_UAC && IRQ_SIMPLE_DISPATCH

@@ -1,0 +1,30 @@
+/**
+ * @file board_sfc.c
+ * @brief Board-specific SFC values for g32s10/g32s105_evb.
+ *
+ * The board carries a F35SQA001G-WWT 1 Gbit SPI NAND on the SFC bus
+ * (PB00-PB05). Select MIDDLEWARE_SFC_NAND when enabling SFC middleware.
+ */
+#include "board_sfc.h"
+#include "im_sfc_device.h"
+
+static const im_sfc_device_config_t s_board_sfc_config = {
+    /* SDK sample delays; board timing depends on the actual SFC clocks. */
+    .board = {
+        .sample_delay_init = 4U,
+        .sample_delay_work = 4U,
+        .ce_inactive_level = HAL_SFC_LEVEL_HIGH,
+        .hold_inactive_level = HAL_SFC_LEVEL_HIGH,
+        .wp_inactive_level = HAL_SFC_LEVEL_HIGH,
+    },
+    .clock_rate_hz = 0U,
+    .param_offset = 0U,
+};
+
+error_code_t board_sfc_register_devices(void)
+{
+    error_code_t ret = im_sfc_device_register(IM_SFC_DEVICE_ID_DEFAULT,
+                                              &s_board_sfc_config);
+
+    return (ret == IM_ERR_ALREADY_REGISTERED) ? IM_OK : ret;
+}

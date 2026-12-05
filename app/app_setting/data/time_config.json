@@ -1,0 +1,5 @@
+{
+    "auto_time_enable": 1,
+    "server_ip": "ntp.aliyun.com",
+    "time_zone": "UTC+8"
+}

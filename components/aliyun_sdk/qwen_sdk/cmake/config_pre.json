@@ -1,0 +1,25 @@
+{
+    "wy_music_enable":      false,
+	"reset_dialog_id":      true,
+
+    "work_mode":            "duplex",
+    "text_mode":            "both",
+
+	"voice_id":             "aimei",
+    "story_voice_id":       "longxiaochun_v2",
+
+    "upstream_mode":        "pcm",
+    "downstream_mode":      "mp3",
+
+    "enable_cbr":           false,
+    "frame_size":           60,
+    "bit_rate":             16,
+
+    "transmit_rate_limit":  0,
+	"us_sample_rate":       16000,
+	"ds_sample_rate":       16000,
+
+	"app_id":               "",
+	"device_name":          "",
+	"device_secret":        ""
+}

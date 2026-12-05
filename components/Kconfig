@@ -1,0 +1,7 @@
+menu "Components"
+
+# Components are optional SDK extensions.  Keep this glob optional so a
+# product checkout can omit the whole directory or any individual component.
+osource "components/*/Kconfig"
+
+endmenu

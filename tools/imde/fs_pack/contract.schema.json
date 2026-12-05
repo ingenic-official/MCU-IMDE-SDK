@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ingenic.com/imde/fs-pack/contract.schema.json",
+  "title": "IMDE filesystem packaging response",
+  "oneOf": [
+    {"$ref": "#/$defs/typeList"},
+    {"$ref": "#/$defs/error"},
+    {"$ref": "#/$defs/fatBuild"},
+    {"$ref": "#/$defs/yaffs2Build"},
+    {"$ref": "#/$defs/fatInspect"},
+    {"$ref": "#/$defs/yaffs2Inspect"}
+  ],
+  "$defs": {
+    "typeList": {
+      "type": "object",
+      "required": ["schemaVersion", "filesystems"],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "filesystems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "name",
+              "description",
+              "extensions",
+              "requiresHostTools",
+              "defaults",
+              "options"
+            ],
+            "properties": {
+              "type": {"enum": ["fat", "yaffs2"]},
+              "name": {"type": "string"},
+              "description": {"type": "string"},
+              "extensions": {
+                "type": "array",
+                "items": {"type": "string"}
+              },
+              "requiresHostTools": {"const": false},
+              "defaultOutputName": {"type": "string"},
+              "defaults": {"type": "object"},
+              "options": {
+                "type": "array",
+                "items": {"$ref": "#/$defs/option"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "option": {
+      "type": "object",
+      "required": ["name", "cli", "type"],
+      "properties": {
+        "name": {"type": "string"},
+        "cli": {"type": "string"},
+        "type": {
+          "enum": ["directory", "file", "boolean", "integer", "size", "string"]
+        },
+        "required": {"type": "boolean"},
+        "default": {},
+        "choices": {"type": "array"}
+      }
+    },
+    "envelope": {
+      "type": "object",
+      "required": ["schemaVersion", "ok"],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "ok": {"type": "boolean"}
+      }
+    },
+    "buildCommon": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "required": [
+            "source",
+            "output",
+            "imageSize",
+            "fileCount",
+            "directoryCount",
+            "symlinkCount",
+            "payloadBytes"
+          ],
+          "properties": {
+            "source": {"type": "string"},
+            "output": {"type": "string"},
+            "imageSize": {"type": "integer", "minimum": 0},
+            "fileCount": {"type": "integer", "minimum": 0},
+            "directoryCount": {"type": "integer", "minimum": 0},
+            "symlinkCount": {"type": "integer", "minimum": 0},
+            "payloadBytes": {"type": "integer", "minimum": 0},
+            "generationTimeMs": {"type": "number", "minimum": 0}
+          }
+        }
+      ]
+    },
+    "fatBuild": {
+      "allOf": [
+        {"$ref": "#/$defs/buildCommon"},
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "fatType",
+            "sectorSize",
+            "clusterSize",
+            "totalClusters",
+            "usedClusters",
+            "freeClusters",
+            "volumeLabel"
+          ],
+          "properties": {
+            "type": {"const": "fat"},
+            "ok": {"const": true},
+            "fatType": {"enum": ["FAT12", "FAT16", "FAT32"]},
+            "sectorSize": {"type": "integer", "minimum": 512},
+            "clusterSize": {"type": "integer", "minimum": 512},
+            "totalClusters": {"type": "integer", "minimum": 1},
+            "usedClusters": {"type": "integer", "minimum": 0},
+            "freeClusters": {"type": "integer", "minimum": 0},
+            "volumeLabel": {"type": "string"}
+          }
+        }
+      ]
+    },
+    "yaffs2Build": {
+      "allOf": [
+        {"$ref": "#/$defs/buildCommon"},
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "pageSize",
+            "dataBytesPerPage",
+            "inbandTags",
+            "objects",
+            "imageObjects",
+            "pages"
+          ],
+          "properties": {
+            "type": {"const": "yaffs2"},
+            "ok": {"const": true},
+            "pageSize": {"enum": [2048, 4096, 8192, 16384]},
+            "dataBytesPerPage": {"type": "integer", "minimum": 2032},
+            "inbandTags": {"const": true},
+            "objects": {"type": "integer", "minimum": 0},
+            "imageObjects": {"type": "integer", "minimum": 0},
+            "pages": {"type": "integer", "minimum": 0}
+          }
+        }
+      ]
+    },
+    "inspectCommon": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "required": ["path", "valid", "imageSize"],
+          "properties": {
+            "path": {"type": "string"},
+            "valid": {"const": true},
+            "imageSize": {"type": "integer", "minimum": 0}
+          }
+        }
+      ]
+    },
+    "fatInspect": {
+      "allOf": [
+        {"$ref": "#/$defs/inspectCommon"},
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "fatType",
+            "sectorSize",
+            "clusterSize",
+            "totalClusters",
+            "freeClusters"
+          ],
+          "properties": {
+            "type": {"const": "fat"},
+            "ok": {"const": true}
+          }
+        }
+      ]
+    },
+    "yaffs2Inspect": {
+      "allOf": [
+        {"$ref": "#/$defs/inspectCommon"},
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "pageSize",
+            "dataBytesPerPage",
+            "inbandTags",
+            "objects",
+            "pages"
+          ],
+          "properties": {
+            "type": {"const": "yaffs2"},
+            "ok": {"const": true}
+          }
+        }
+      ]
+    },
+    "error": {
+      "type": "object",
+      "required": ["schemaVersion", "ok", "error"],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "ok": {"const": false},
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": {"type": "string"},
+            "message": {"type": "string"}
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+menuconfig DRIVER_DMA
+    bool "DMA driver"
+    default n
+    select DRIVER_CPM
+    help
+      Build the G32S10 DMA controller driver.
+
+if DRIVER_DMA
+
+config DMA_ENABLE_DEBUG_HELPERS
+    bool "Enable dma debug helper code"
+    default n
+    help
+      Build dma helper code used during debugging, such as
+      register/state dump functions.
+
+endif

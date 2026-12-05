@@ -1,0 +1,4 @@
+config THIRD_PARTY_YAFFS
+    bool
+    help
+      Build the YAFFS2 third-party source files.

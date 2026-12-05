@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "impx.schema.json",
+  "title": "IMDE Pinmux List",
+  "description": "IMDE v1 digital pinmux capability data for one SoC and package.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "chip",
+    "package",
+    "signals",
+    "pins",
+    "peripheralGroups"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri-reference"
+    },
+    "format": {
+      "const": "impx"
+    },
+    "version": {
+      "const": 1
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "pinCount"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pinCount": {
+          "description": "Total package pin count. It may be greater than the number of GPIO-capable entries in pins.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "signals": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "direction",
+          "defaultValue"
+        ],
+        "properties": {
+          "direction": {
+            "enum": [
+              "input",
+              "output",
+              "bidirectional",
+              "unknown"
+            ]
+          },
+          "defaultValue": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "pins": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/pin"
+      }
+    },
+    "peripheralGroups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/peripheralGroup"
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "file",
+        "revision",
+        "date",
+        "sheets"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "sheets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "chip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "$defs": {
+    "pin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "powerDomain",
+        "pad",
+        "default",
+        "functions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^P[A-Z][0-9]+$"
+        },
+        "powerDomain": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pad": {
+          "type": "string",
+          "minLength": 1
+        },
+        "default": {
+          "$ref": "#/$defs/defaultConfiguration"
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/function"
+          }
+        }
+      }
+    },
+    "defaultConfiguration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "pull",
+        "driveStrength_mA"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "input",
+            "output",
+            "alternate"
+          ]
+        },
+        "mux": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "outputLevel": {
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "pull": {
+          "enum": [
+            "none",
+            "up",
+            "down"
+          ]
+        },
+        "driveStrength_mA": {
+          "description": "Drive strength in mA. Legacy sources may use a value such as 10mA.",
+          "oneOf": [
+            {
+              "type": "integer",
+              "enum": [10, 20, 30, 40]
+            },
+            {
+              "type": "string",
+              "enum": ["10mA", "20mA", "30mA", "40mA"]
+            }
+          ]
+        },
+        "schmitt": {
+          "type": "boolean"
+        },
+        "slew": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "alternate"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "mux"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "output"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "outputLevel"
+            ]
+          }
+        }
+      ]
+    },
+    "function": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mux",
+        "signal"
+      ],
+      "properties": {
+        "mux": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "signal": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+        }
+      }
+    },
+    "peripheralGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "peripheral",
+        "label",
+        "assignments"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "peripheral": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]*$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assignments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/peripheralGroupAssignment"
+          }
+        }
+      }
+    },
+    "peripheralGroupAssignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "signal",
+        "pin",
+        "mux"
+      ],
+      "properties": {
+        "signal": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+        },
+        "pin": {
+          "type": "string",
+          "pattern": "^P[A-Z][0-9]+$"
+        },
+        "mux": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      }
+    }
+  }
+}

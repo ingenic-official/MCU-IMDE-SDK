@@ -1,0 +1,11 @@
+menu "MSCALER to JPEGE Middleware"
+
+config MIDDLEWARE_MSCA_TO_JPEG
+    bool "MSCALER to JPEGE conversion middleware"
+    depends on MIDDLEWARE_MSCALER && MIDDLEWARE_JPEGE
+    help
+      Build the single-frame MSCALER to JPEGE conversion middleware. The
+      middleware enables MSCALER/JPEGE linkage, arms JPEGE first, and then
+      starts MSCALER so the scaler frame-start signal drives JPEG encoding.
+
+endmenu

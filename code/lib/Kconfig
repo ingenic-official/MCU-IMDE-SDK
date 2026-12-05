@@ -1,0 +1,18 @@
+menu "Libraries"
+
+config LIB_FILLCPY
+    bool "Image fill and pack copy helpers"
+    help
+      Build the image layout padding and packing helpers.
+
+config LIB_RING_MEM
+    bool "Single producer/consumer ring memory"
+    help
+      Build the byte FIFO ring memory helper.
+
+config LIB_RING_BUFFER
+    bool "Multi-reader ring buffer"
+    help
+      Build the non-locking ring buffer with independent reader positions.
+
+endmenu

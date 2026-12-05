@@ -1,0 +1,37 @@
+config SYSTEM_WATCHDOG_REBOOT
+    bool "Watchdog reset entry"
+    depends on BUILD_CORE_V1
+    select MIDDLEWARE_WDT
+    default n
+    help
+      Build im_system_reboot(), the one-shot reset entry that arms
+      the WDT for a direct reset. It needs neither the feeder thread nor the
+      supervision state, so an application that only offers a restart (power
+      menu, settings page) can select it without the watchdog service.
+
+      The WDT middleware is selected by this option; the driver, CPM and IRQ
+      dependencies come with it.
+
+config SYSTEM_WATCHDOG
+    bool "Watchdog supervision service"
+    depends on BUILD_CORE_V1
+    select SYSTEM_WATCHDOG_REBOOT
+    default n
+    help
+      Own the system-wide watchdog reset policy. Applications restart the SoC
+      through im_system_reboot() instead of configuring the WDT
+      themselves, so the instance, timeout and reset path stay identical
+      wherever a restart is offered.
+
+      This option also builds the reset entry, so enabling the service keeps
+      both the supervision thread and the restart path available.
+
+config SYSTEM_WATCHDOG_BUILD_EXAMPLES
+    bool "Build the watchdog example application"
+    depends on SYSTEM_WATCHDOG
+    default n
+    help
+      Build a small application that starts the watchdog service with a 4 s
+      timeout and a 1 s feed period, then idles while the feeder thread keeps
+      the SoC alive. Select it through its own defconfig:
+      components/system/watchdog/examples/defconfigs/watchdog_example_defconfig

@@ -1,0 +1,8 @@
+config DRIVER_GPIO_I2C
+    bool "GPIO-backed software I2C master"
+    default n
+    select DRIVER_GPIO
+    help
+      Enable the GPIO-backed software I2C master driver. This driver supports
+      standard-mode transfers, repeated START, clock stretching, arbitration
+      detection, and bus recovery.

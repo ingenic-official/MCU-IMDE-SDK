@@ -1,0 +1,23 @@
+menu "PLIC Driver"
+
+config DRIVER_PLIC
+    bool "Enable PLIC driver framework"
+    default y if BUILD_CORE_V1 || BUILD_CORE_V0
+    help
+      Build the platform-level interrupt controller driver framework.
+
+if DRIVER_PLIC
+
+config PLIC_ENABLE_DEBUG_HELPERS
+    bool "Enable plic debug helper code"
+    default n
+    help
+      Build plic helper code used during debugging, such as
+      register/state dump functions.
+
+source "code/drivers/g32s10/plic/v0/Kconfig"
+source "code/drivers/g32s10/plic/v1/Kconfig"
+
+endif
+
+endmenu

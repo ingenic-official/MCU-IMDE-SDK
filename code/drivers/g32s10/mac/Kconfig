@@ -1,0 +1,18 @@
+menuconfig DRIVER_MAC
+    bool "MAC driver"
+    default n
+    select DRIVER_CPM
+    help
+      Build the Ethernet MAC HAL driver.
+
+if DRIVER_MAC
+
+config MAC_ENABLE_DEBUG_HELPERS
+    bool "Enable mac debug helper code"
+    depends on SDK_ENABLE_DEBUG_HELPERS
+    default n
+    help
+      Build mac helper code used during debugging, such as
+      register and descriptor dump functions.
+
+endif

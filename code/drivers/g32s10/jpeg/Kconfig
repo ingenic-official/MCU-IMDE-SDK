@@ -1,0 +1,6 @@
+menu "JPEG Drivers"
+
+source "code/drivers/g32s10/jpeg/jpege/Kconfig"
+source "code/drivers/g32s10/jpeg/jpegd/Kconfig"
+
+endmenu

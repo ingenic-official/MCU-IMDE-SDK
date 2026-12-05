@@ -1,0 +1,3 @@
+config STORAGE_PARTITION
+    bool "Storage partition discovery"
+    default n

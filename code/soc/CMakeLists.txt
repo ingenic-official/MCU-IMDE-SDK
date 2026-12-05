@@ -1,0 +1,3 @@
+if(CONFIG_SOC_SERIES_G32S10)
+    include("${CMAKE_CURRENT_LIST_DIR}/g32s10/CMakeLists.txt")
+endif()

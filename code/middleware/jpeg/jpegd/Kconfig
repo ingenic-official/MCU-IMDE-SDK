@@ -1,0 +1,25 @@
+menu "JPEGD"
+
+config MIDDLEWARE_JPEGD_PARSER
+    bool "JPEGD baseline header parser"
+    depends on DRIVER_JPEGD
+    default DRIVER_JPEGD
+    help
+      Build the software JPEG header parser used before configuring the G32S10
+      JPEG decoder HAL. The parser extracts DQT, DHT, SOF0, DRI, and SOS
+      information and converts quantization/Huffman tables into the table
+      payload expected by the JPEGD HAL.
+
+config MIDDLEWARE_JPEGD
+    bool "JPEGD decode middleware"
+    depends on DRIVER_JPEGD
+    select MIDDLEWARE_JPEGD_PARSER
+    select OS_API
+    default y
+    help
+      Build the synchronous JPEGD middleware. The MID serializes access to the
+      singleton JPEGD HAL, registers the JPEG decoder IRQ, parses each complete
+      JPEG input, waits for the HAL completion callback, and returns the
+      decoded output size and image dimensions.
+
+endmenu

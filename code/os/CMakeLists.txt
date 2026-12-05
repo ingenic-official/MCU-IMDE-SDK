@@ -1,0 +1,5 @@
+if(CONFIG_OS_API)
+    include("${CMAKE_CURRENT_LIST_DIR}/baremetal/CMakeLists.txt")
+    include("${CMAKE_CURRENT_LIST_DIR}/freertos/CMakeLists.txt")
+    include("${CMAKE_CURRENT_LIST_DIR}/posix/CMakeLists.txt")
+endif()

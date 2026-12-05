@@ -1,0 +1,14 @@
+if(CONFIG_BUILD_CORE_V1)
+    target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/main.c")
+
+    target_compile_definitions(${SDK_FIRMWARE_TARGET} PRIVATE
+        PM_EXAMPLE_MODE=${PM_EXAMPLE_MODE_VALUE})
+endif()
+
+if(DEFINED SDK_V0_IMAGE_TARGET
+        AND NOT "${SDK_V0_IMAGE_TARGET}" STREQUAL ""
+        AND TARGET ${SDK_V0_IMAGE_TARGET})
+    target_compile_definitions(${SDK_V0_IMAGE_TARGET} PRIVATE
+        PM_EXAMPLE_MODE=${PM_EXAMPLE_MODE_VALUE})
+endif()

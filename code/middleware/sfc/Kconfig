@@ -1,0 +1,48 @@
+menu "SFC Middleware"
+
+config MIDDLEWARE_SFC
+    bool "SFC middleware"
+    depends on DRIVER_SFC && OS_API
+    default n
+    help
+      Build the SFC middleware, including the NOR or NAND device middleware
+      selected by MIDDLEWARE_SFC_TYPE.
+
+if MIDDLEWARE_SFC
+
+choice MIDDLEWARE_SFC_TYPE
+    prompt "SFC device type"
+    default MIDDLEWARE_SFC_NOR
+
+config MIDDLEWARE_SFC_NOR
+    bool "NOR Flash"
+
+config MIDDLEWARE_SFC_NAND
+    bool "NAND Flash"
+
+endchoice
+
+config MIDDLEWARE_SFC_NOR_PARAM_OFFSET
+    hex "NOR burner parameter block flash offset"
+    depends on MIDDLEWARE_SFC_NOR
+    default 0x6800
+    help
+      Flash offset of the NOR Burner parameter block read during device
+      initialization. Defaults to the legacy burn-in layout value.
+
+config MIDDLEWARE_SFC_NAND_PARAM_OFFSET
+    hex "NAND burner parameter block flash offset"
+    depends on MIDDLEWARE_SFC_NAND
+    default 0x6800
+    help
+      Flash offset of the NAND Burner parameter block read during device
+      initialization. Defaults to the legacy burn-in layout value.
+
+config MIDDLEWARE_SFC_NAND_SKIP_BADBLOCK
+    bool "Skip bad block check on NAND Flash"
+    default n
+    depends on MIDDLEWARE_SFC_NAND
+
+endif
+
+endmenu

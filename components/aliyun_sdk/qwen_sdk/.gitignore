@@ -1,0 +1,11 @@
+.DS_Store
+._*
+.vscode
+.github
+*.gz
+qwen_sdk
+build_*/*
+build*/**
+*.tar.xz
+*.tar.gz
+source_out

@@ -1,0 +1,282 @@
+menu "Core Images"
+
+config BUILD_CORE_V0
+    bool "Build V0 firmware"
+    default n
+    help
+      Build the G32S10 V0 firmware image.
+
+config BUILD_CORE_V1
+    bool "Build V1 firmware"
+    default y
+    help
+      Build the G32S10 V1 firmware image.
+
+config SDK_TARGET_CMAKE_FILE
+    string
+    default "cmake/targets/g32s10/core_v1_v0.cmake" if BUILD_CORE_V0 && BUILD_CORE_V1
+    default "cmake/targets/g32s10/core_v0.cmake" if BUILD_CORE_V0
+    default "cmake/targets/g32s10/core_v1.cmake" if BUILD_CORE_V1
+
+config SDK_CMAKE_TOOLCHAIN_FILE
+    string
+    default "cmake/toolchains/riscv32-unknown-elf.cmake" if BUILD_CORE_V1 || BUILD_CORE_V0
+
+config G32S10_V1_BOOT_V0
+    bool "Boot V0 small core from the V1 firmware"
+    depends on BUILD_CORE_V1
+    default n
+    help
+      Build the V1-side V0 boot HAL as part of the V0 small-core driver,
+      embed the V0 image, copy it to the legacy V0 image address, configure
+      V0 CCU/PMA registers, release reset, and poll the boot_main marker.
+      Enable BUILD_CORE_V0 in the global build config to produce the V0 image,
+      or provide an external V0 binary when building only V1.
+
+config G32S10_V1_BOOT_V0_BIN_FILE
+    string "External V0 binary path"
+    depends on G32S10_V1_BOOT_V0 && !BUILD_CORE_V0
+    default ""
+    help
+      Path to a prebuilt G32S10 V0 binary to embed into the V1 firmware when
+      the current build does not produce a V0 image. The path may be absolute
+      or relative to the SDK root. The binary must use the LEPT V0 image
+      header expected by hal_v0_boot_start_embedded().
+
+config G32S10_V1_BOOT_V0_TIMEOUT_MS
+    int "V1 wait timeout for V0 boot marker in milliseconds"
+    depends on G32S10_V1_BOOT_V0
+    default 100
+    help
+      Timeout used by the initial V1-driven V0 boot smoke test. Set to 0 to
+      release V0 without waiting for the boot_main marker.
+
+if BUILD_CORE_V0
+
+menu "V0 P0 Boot Memory"
+
+config G32S10_V0_MEM_START
+    hex "V0 load memory start address"
+    default 0x01000000
+    help
+      Start address used to load the V0 image. This value should follow the
+      current chip memory map and must keep the V0 image inside the available
+      load memory range.
+
+config G32S10_V0_MEM_SIZE
+    hex "V0 load memory size"
+    default 0x01000000
+    help
+      Size of the V0 image load memory window.
+
+config G32S10_V0_STACK_SIZE
+    int "V0 main stack size in bytes"
+    default 8192
+
+config G32S10_V0_UNCACHE_MEM_SIZE
+    int "V0 uncache reserved region size"
+    default 4096
+    help
+      Must stay 4 KiB aligned and a power of two. PSRAM and accelerated-SRAM
+      images describe this range as uncached in the LEPT header. The pure-SRAM
+      compatibility image keeps the same mailbox reservation but leaves the
+      range fields at zero to match the old SDK PMA setup.
+
+endmenu
+
+menu "V0 Run Memory"
+    depends on BUILD_CORE_V0
+
+choice
+    prompt "V0 run memory"
+    default G32S10_V0_RUN_IN_PSRAM
+
+config G32S10_V0_RUN_IN_PSRAM
+    bool "Run in PSRAM"
+    help
+      Link and run the main V0 image from PSRAM. An optional sub-option can
+      place selected accelerated sections in SRAM.
+
+config G32S10_V0_RUN_IN_SRAM_ONLY
+    bool "Run entirely in SRAM"
+    help
+      Link and run the complete V0 image from the on-chip V0 SRAM window.
+      This is the old SDK TCSM/SRAM-only layout and removes the dependency
+      on PSRAM while the HP domain is powered down. The whole image,
+      including reset vector, startup code, data, BSS, stack and uncached
+      mailbox region, must fit inside the configured V0 SRAM window.
+
+endchoice
+
+config G32S10_V0_RUN_IN_SRAM
+    bool "Accelerate selected V0 sections in SRAM"
+    depends on G32S10_V0_RUN_IN_PSRAM
+    default n
+    help
+      Keep the main V0 image in PSRAM, but link marked accelerated code and
+      data sections into SRAM. Startup copies these sections from their
+      PSRAM load addresses to SRAM before execution.
+
+config G32S10_V0_SRAM_START
+    hex "SRAM base address"
+    depends on G32S10_V0_RUN_IN_SRAM || G32S10_V0_RUN_IN_SRAM_ONLY
+    default 0x12000000
+    help
+      Base address of the V0 SRAM range used for accelerated sections or
+      the full SRAM-only image.
+      The configured SRAM window must stay within 0x12000000-0x1200FFFF.
+
+config G32S10_V0_SRAM_SIZE
+    hex "SRAM size"
+    depends on G32S10_V0_RUN_IN_SRAM || G32S10_V0_RUN_IN_SRAM_ONLY
+    default 0x10000
+    help
+      Total V0 SRAM range size. The configured SRAM window must stay
+      within 0x12000000-0x1200FFFF; equivalently, start + size must
+      not exceed 0x12010000.
+
+config G32S10_V0_SRAM_TEXT_SIZE
+    hex "SRAM text section size"
+    depends on G32S10_V0_RUN_IN_SRAM
+    default 0x8000
+    help
+      Size reserved for the accelerated code and read-only data area.
+      It must be non-zero and no larger than the configured V0 SRAM
+      size; the remaining SRAM space is used for accelerated data.
+
+endmenu
+
+endif
+
+
+endmenu
+
+menu "Diagnostics"
+
+config STACKTRACE_SYMBOLS
+    bool "Embed function symbols for stack traces"
+    depends on BUILD_CORE_V1
+    default y
+    help
+      Build a compact runtime function-symbol table from the linked ELF and
+      use it to print function names and offsets in stack traces. Disable this
+      for smaller release images.
+
+config G32S10_V0_STACKTRACE_SYMBOLS
+    bool "Embed V0 function symbols for stack traces"
+    depends on BUILD_CORE_V0
+    default n
+    help
+      Build a compact symbol table from the V0 ELF and link it into the V0
+      firmware. V0 stack traces print raw PC addresses when this option is
+      disabled, and function names plus offsets when it is enabled.
+      Disable this for smaller release images.
+
+endmenu
+
+menu "G32S10 V0 Options"
+    depends on BUILD_CORE_V0 || G32S10_V1_BOOT_V0
+
+config G32S10_V0_IPC
+    bool "Enable V0 IRQ IPC"
+    depends on G32S10_V0_FRAMEWORK
+    select DRIVER_HRTIMER if BUILD_CORE_V1 && OS_BACKEND_BAREMETAL && !DRIVER_OST
+    default y
+    help
+      Enable the G32S10 V0 system IPC. This builds the interrupt-driven
+      FROM_HOST/TO_HOST mailbox doorbell operations, the uncached
+      shared-memory ABI helper, and the current request/reply IPC protocol.
+      Baremetal V1 uses hrtimer to provide the request timeout wakeup without
+      programming the shared systick one-shot backend directly.
+
+config IRQ_OWNER_SYNC
+    bool "Enable IRQ owner synchronization"
+    depends on G32S10_V0_IPC
+    default y
+    help
+      Synchronize shared peripheral IRQ ownership through IPC notifications
+      sent from V0 to V1 after V0 changes its hardware IRQ state.
+
+config IRQ_ACC_MODE
+    bool "Enable V0 IRQ ACC mode"
+    depends on BUILD_CORE_V0
+    select DRIVER_PLIC
+    default y
+    help
+      Enable the V0 hardware-assisted IRQ path. In this mode V0 local and
+      virtual IRQs, such as machine software, machine timer, and host notify,
+      are routed through the V0 PLIC/ACC source table instead of only using
+      CPU local mie bits. This option is V0-only and must not affect V1
+      target-specific configuration.
+
+endmenu
+
+if BUILD_CORE_V1
+
+menu "V1 Run Memory"
+
+config G32S10_V1_MEM_START
+    hex "V1 load and run memory start address"
+    default 0x80000000
+    help
+      Start address of the memory window the V1 image is linked and run
+      from. The address is carried in the RTOS image header (img_start), so
+      the SPL reads it at boot and does not have to be rebuilt when this
+      value changes. Keep the window inside the RAM the SPL was built for:
+      start >= CONFIG_SYS_MEM_BASE and start + size within the board's
+      CONFIG_SYS_MEM_SIZE.
+
+config G32S10_V1_MEM_SIZE
+    hex "V1 run memory size"
+    default 0x01000000
+    help
+      Size of the V1 run memory window. The image, BSS, stacks and heap must
+      all fit inside it; the heap grows up to start + size. Keep start + size
+      inside the RAM window the SPL was built for (CONFIG_SYS_MEM_SIZE in the
+      SPL board configuration); the SPL rejects images that leave it at boot.
+
+endmenu
+
+menu "G32S10 V1 Options"
+
+config ENABLE_FPU
+    bool "Enable FPU support"
+    default n
+    help
+      Enable FPU instructions and build V1 with the FPU ABI. Enabling this
+      requires an FPU-enabled toolchain target, for example -march=rv32imafc
+      and -mabi=ilp32f.
+
+config SAVE_FPU_CONTEXT
+    bool "Save FPU context in trap and RTOS switch"
+    depends on ENABLE_FPU
+    default y if ENABLE_FPU
+    help
+      Save and restore FPU registers when trap/interrupt happens on V1.
+
+config ENABLE_AIE
+    bool "Enable AIE support"
+    default n
+    help
+      Enable AIE vector instructions by adding xingenicaie to the V1 ISA.
+      With FPU disabled, V1 uses -march=rv32imac_xingenicaie and -mabi=ilp32.
+
+config SAVE_AIE_CONTEXT
+    bool "Save AIE context in trap and RTOS switch"
+    depends on ENABLE_AIE
+    default y if ENABLE_AIE
+    help
+      Save and restore AIE vector/predicate state when trap/interrupt
+      happens on V1.
+
+config AIE_VECTOR_BITS
+    int "AIE vector register width in bits"
+    depends on ENABLE_AIE
+    default 128
+    help
+      Select the G32S10 AIE vector register width used by the compiler and
+      the trap/RTOS context layout. This must match the silicon/SPL build.
+
+endmenu
+
+endif

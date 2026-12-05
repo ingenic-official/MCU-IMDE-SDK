@@ -1,0 +1,19 @@
+menu "Third Party"
+
+source "code/third_party/cjson/Kconfig"
+source "code/third_party/fatfs/Kconfig"
+source "code/third_party/jpeg-turbo/Kconfig"
+source "code/third_party/lwip/Kconfig"
+source "code/third_party/libmad/Kconfig"
+source "code/third_party/libsamplerate/Kconfig"
+source "code/third_party/af_resample/Kconfig"
+source "code/third_party/opus/Kconfig"
+source "code/third_party/yaffs/Kconfig"
+source "code/third_party/tinyh264/Kconfig"
+source "code/third_party/segger_rtt/Kconfig"
+source "code/third_party/x264/Kconfig"
+source "code/third_party/minih264e/Kconfig"
+source "code/third_party/mbedtls/Kconfig"
+source "code/third_party/u8g2/Kconfig"
+
+endmenu

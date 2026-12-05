@@ -1,0 +1,15 @@
+config THIRD_PARTY_MINIH264E
+    bool "Enable minih264e H.264 software encoder"
+    depends on SOC_SERIES_G32S10 && BUILD_CORE_V1 && !OS_FREERTOS_USE_HEAP4
+    help
+      Build the single-thread minih264e encoder. The application supplies
+      aligned buffers for encoder state, scratch space, and I420 input.
+
+config THIRD_PARTY_MINIH264E_AIE128
+    bool "Use the AIE128 backend for minih264e"
+    depends on THIRD_PARTY_MINIH264E && ENABLE_AIE && AIE_VECTOR_BITS = 128
+    depends on SAVE_AIE_CONTEXT
+    default n
+    help
+      Accelerate encoder operations with the G32S10 AIE128 instructions.
+      Disable this option to build the plain C encoder.

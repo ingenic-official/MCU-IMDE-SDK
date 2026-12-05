@@ -1,0 +1,35 @@
+menu "LVGL Middleware"
+
+config MIDDLEWARE_LVGL
+    bool "LVGL graphics library"
+    depends on OS && MIDDLEWARE_FB && DRIVER_DPU
+    help
+      LVGL (Light and Versatile Graphics Library) port. Provides the display
+      port (LVGL frames reach the DPU through fb) and the touch input port.
+      The device-agnostic port takes the panel descriptors from the caller, so
+      adding a screen or touch controller only touches board/example code.
+      The library itself lives in code/third_party/lvgl8 and code/third_party/lvgl9,
+      which are not committed to the SDK repository and must be downloaded
+      separately.
+
+choice
+    prompt "LVGL version"
+    depends on MIDDLEWARE_LVGL
+    default MIDDLEWARE_LVGL_V8
+    help
+      Select the LVGL version to link. 8.x and 9.x are API-incompatible and
+      have separate display and input ports.
+
+config MIDDLEWARE_LVGL_V8
+    bool "LVGL 8.3.9"
+    help
+      Link LVGL v8.3.9.
+
+config MIDDLEWARE_LVGL_V9
+    bool "LVGL 9.5.0"
+    help
+      Link LVGL v9.5.0.
+
+endchoice
+
+endmenu

@@ -1,0 +1,17 @@
+config DRIVER_I2C
+    bool "I2C driver"
+    default n
+    help
+      Enable the G32S10 I2C controller driver. This module provides
+      basic I2C communication services.
+
+if DRIVER_I2C
+
+config I2C_ENABLE_DEBUG_HELPERS
+    bool "Enable i2c debug helper code"
+    default n
+    help
+      Build i2c helper code used during debugging, such as
+      register/state dump functions.
+
+endif

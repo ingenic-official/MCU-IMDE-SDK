@@ -1,0 +1,6 @@
+include("${CMAKE_CURRENT_LIST_DIR}/irq/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/console/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/hrtimer/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/gpio/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/i2c/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/spi/CMakeLists.txt")

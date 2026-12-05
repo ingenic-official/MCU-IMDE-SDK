@@ -1,0 +1,4 @@
+config THIRD_PARTY_LIBSAMPLERATE
+    bool "Enable libsamplerate third-party library"
+    help
+      Build the libsamplerate third-party source files.

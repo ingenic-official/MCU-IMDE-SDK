@@ -1,0 +1,4 @@
+config THIRD_PARTY_LIBMAD
+    bool "Enable libmad third-party library"
+    help
+      Build the libmad third-party source files.

@@ -1,0 +1,8 @@
+config DRIVER_PM
+    bool "SoC power-management driver"
+    default n
+    depends on SOC_SERIES_G32S10
+    select DRIVER_AON
+    select DRIVER_CPM
+    help
+      Build the G32S10 PM HAL and V0 retention recovery support.

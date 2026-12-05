@@ -1,0 +1,31 @@
+{
+    "app_id":               "",
+    "app_secret":           "",
+    "workspace_id":         "llm-",
+    "device_name":          "pre_device",
+    "api_key":              "sk-",
+
+    "work_mode":            "tap2talk",
+    "text_mode":            "both",
+    "incremental_response": false,
+    "response_text":        false,
+    "voice_id":             "longxiaochun_v2",
+    "story_voice_id":       "longxiaochun_v2",
+
+    "upstream_mode":        "pcm",
+    "downstream_mode":      "mp3",
+    "us_sample_rate":       16000,
+    "ds_sample_rate":       16000,
+
+    "transmit_rate_limit":  0,
+    "enable_cbr":           false,
+    "frame_size":           60,
+    "bit_rate":             16,
+
+    "volume":               54,
+    "speech_rate":          132,
+    "pitch_rate":           108,
+
+    "user_id":              "user_123",
+    "vocabulary_id":        "none"
+}

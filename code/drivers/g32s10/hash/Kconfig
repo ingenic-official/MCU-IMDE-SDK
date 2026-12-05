@@ -1,0 +1,16 @@
+menuconfig DRIVER_HASH
+    bool "HASH driver"
+    default n
+    help
+      Build the G32S10 HASH driver.
+
+if DRIVER_HASH
+
+config HASH_ENABLE_DEBUG_HELPERS
+    bool "Enable hash debug helper code"
+    default n
+    help
+      Build hash helper code used during debugging, such as
+      register/state dump functions.
+
+endif

@@ -1,0 +1,18 @@
+config DRIVER_MSCALER
+    bool "MSCALER driver"
+    default n
+    help
+      Build the scaler driver. This module handles image resizing operations and
+      manages input/output format, scaling ratio, and memory access for the shared
+      image processing pipeline.
+
+if DRIVER_MSCALER
+
+config MSCALER_ENABLE_DEBUG_HELPERS
+    bool "Enable MSCALER debug helper code"
+    default n
+    help
+      Build MSCALER helper code used during debugging, such as register dump
+      functions.
+
+endif

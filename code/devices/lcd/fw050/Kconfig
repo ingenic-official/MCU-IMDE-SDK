@@ -1,0 +1,6 @@
+menuconfig DEVICE_LCD_FW050
+    bool "FW050 720x1280 MIPI DSI panel"
+    depends on DRIVER_DPU && DRIVER_DSI
+    help
+      FW050 TFT panel via MIPI DSI interface.
+      720x1280 resolution, 60 Hz, RGB888 output.

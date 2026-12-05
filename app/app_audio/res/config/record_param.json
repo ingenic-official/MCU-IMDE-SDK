@@ -1,0 +1,10 @@
+{
+    "save_cap_file": 1,
+    "cap_file_time": 10,
+    "save_loop_file": 1,
+    "loop_file_time": 10,
+    "save_valid_file": 1,
+    "valid_file_time": 10,
+    "save_valid_for_vi_file": 0,
+    "valid_for_vi_file_time": 10
+}

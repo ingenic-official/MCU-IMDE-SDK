@@ -1,0 +1,42 @@
+menu "Framebuffer Middleware"
+
+config MIDDLEWARE_FB
+    bool "Framebuffer middleware"
+    depends on OS
+    help
+      Generic framebuffer middleware. Provides fb_open()/fb_close(),
+      fb_enable()/fb_disable(), fb_is_enabled(), fb_get_info(), and frame
+      presentation through fb_set_config(), fb_enable_config(),
+      fb_disable_config(), and fb_pan_display(). Device-specific drivers
+      provide the actual scan-out implementation.
+
+      The current implementation supports one registered framebuffer device
+      and one open handle.
+
+config MIDDLEWARE_FB_DPU_NAME
+    string "DPU framebuffer device name"
+    depends on MIDDLEWARE_FB && DRIVER_DPU
+    default "fb0"
+    help
+      Name used when registering the DPU framebuffer device.
+
+config MIDDLEWARE_FB_DPU_NONBLOCK
+    bool "DPU framebuffer non-blocking pan_display"
+    depends on MIDDLEWARE_FB && DRIVER_DPU
+    default y
+    help
+      fb_pan_display() waits for the display-end of the frame being replaced
+      before reusing its descriptor and pixel buffer.  Command-mode panels
+      (SLCD) wait before the commit; video-mode panels (TFT/DSI) latch the new
+      descriptor at the next frame boundary and need no pre-commit wait.
+
+      When enabled (default), the call commits the frame and returns
+      immediately instead of also blocking until this frame's display-end.
+      The caller MUST double-buffer (draw into the frame that is NOT being
+      scanned) or the display will tear.
+
+      When disabled, the call additionally blocks until this frame's
+      display-end, making single-buffer reuse safe at the cost of blocking the
+      CPU for a whole frame per call.
+
+endmenu

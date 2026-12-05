@@ -1,0 +1,9 @@
+menu "Drivers"
+
+if SOC_SERIES_G32S10
+    source "code/drivers/g32s10/Kconfig"
+endif
+
+source "code/drivers/imsis/Kconfig"
+
+endmenu

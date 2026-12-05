@@ -1,0 +1,20 @@
+config MIDDLEWARE_AUDIO_CORE
+    bool "Audio Core"
+    select MIDDLEWARE_AUDIO_STREAM
+    select OS_API
+    default n
+    help
+      Build the public audio core types, core initialization state, and the
+      static stream pool. Devices are declared by the selected board.
+
+if MIDDLEWARE_AUDIO_CORE
+
+config MIDDLEWARE_AUDIO_CORE_MAX_STREAMS
+    int "Maximum concurrently open audio streams"
+    range 1 16
+    default 4
+    help
+      Reserve this many audio stream control objects in static memory. PCM data
+      buffers and DMA descriptors are not included in this storage.
+
+endif

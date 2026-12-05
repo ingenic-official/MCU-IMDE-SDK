@@ -1,0 +1,17 @@
+config DEVICE_SENSOR_SC035_MIPI
+    bool "SC035 MIPI camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_CSI && DRIVER_I2C
+    default n
+    help
+      Build the SC035 MIPI sensor core for 640x480 capture.
+      Board resources are provided by the BSP camera port.
+
+config DEVICE_SENSOR_SC035_MIPI_RAW10
+    bool "SC035 MIPI RAW10 output"
+    depends on DEVICE_SENSOR_SC035_MIPI
+    default n
+    help
+      Select the SC035HGS MIPI output bit depth at build time: RAW10 when this
+      symbol is set, RAW8 when it is not. The two modes need different sensor
+      init tables (bit mode and MIPI PLL group both differ), so this changes
+      what the sensor emits, not the middleware path.

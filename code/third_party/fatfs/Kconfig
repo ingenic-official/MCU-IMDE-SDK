@@ -1,0 +1,4 @@
+config THIRD_PARTY_FATFS
+    bool
+    help
+      Build the FatFs third-party source files.

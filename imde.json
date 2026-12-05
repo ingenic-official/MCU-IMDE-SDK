@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "name": "IMDE SDK",
+    "root": ".",
+    "defaultBuildDir": "build",
+    "defaultDotConfig": ".config",
+    "defconfigRoot": "config",
+    "defconfigRoots": [
+      "config",
+      "code/middleware"
+    ]
+  },
+  "artifacts": {
+    "dir": "artifacts"
+  },
+  "downloads": {
+    "ftpHost": "ftp.ingenic.com.cn",
+    "ftpFallbackAddress": "60.173.195.78"
+  },
+  "toolchain": {
+    "envVar": "RISCV32_UNKNOWN_ELF_TOOLCHAIN_ROOT",
+    "compilerPrefix": "riscv32-unknown-elf",
+    "sha256": "",
+    "defaultDestRoot": "tools/toolchains",
+    "downloadUrlTemplate": "ftp://ingenic_mcu@ftp.ingenic.com.cn/Ingenic-MCU/IMDE/toolchains/{archive_name}",
+    "packagesByPlatform": {
+      "windows": "riscv32-ingenic-g32s10-elf-tools-x86_64-w64.r1.0.5",
+      "linux": "riscv32-ingenic-g32s10-elf-tools-r1.0.5",
+      "macos": "riscv32-ingenic-g32s10-elf-macOs-tools-r1.0.5"
+    },
+    "versionByPlatform": {
+      "windows": "r1.0.5",
+      "linux": "r1.0.5",
+      "macos": "r1.0.5"
+    },
+    "archiveExtByPlatform": {
+      "windows": "zip",
+      "linux": "tar.gz",
+      "macos": "tar.bz2"
+    }
+  },
+  "kconfig": {
+    "defaultDefconfig": "config/g32s10/g32s10_v1_mini_defconfig"
+  },
+  "python": {
+    "defaultDestRoot": "tools/python",
+    "downloadUrlTemplate": "ftp://ingenic_mcu@ftp.ingenic.com.cn/Ingenic-MCU/IMDE/python/{archive_name}",
+    "packagesByPlatform": {
+      "windows": "cpython-3.10.15+20241016-x86_64-pc-windows-msvc-install_only.tar.gz",
+      "linux": "cpython-3.10.15+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz",
+      "macos": "cpython-3.10.15+20241016-x86_64-apple-darwin-install_only.tar.gz",
+      "macos-arm64": "cpython-3.10.20+20260510-aarch64-apple-darwin-install_only.tar.gz"
+    },
+    "binaryByPlatform": {
+      "windows": "python.exe",
+      "linux": "bin/python3",
+      "macos": "bin/python3"
+    }
+  },
+  "cmake": {
+    "defaultDestRoot": "tools/cmake",
+    "downloadUrlTemplate": "ftp://ingenic_mcu@ftp.ingenic.com.cn/Ingenic-MCU/IMDE/cmake/{archive_name}",
+    "packagesByPlatform": {
+      "windows": "cmake-3.28.6-windows-x86_64.zip",
+      "linux": "cmake-3.28.6-linux-x86_64.tar.gz",
+      "macos": "cmake-3.28.6-macos-universal.tar.gz"
+    },
+    "binaryByPlatform": {
+      "windows": "cmake.exe",
+      "linux": "cmake",
+      "macos": "cmake"
+    }
+  },
+  "ninja": {
+    "defaultDestRoot": "tools/make",
+    "downloadUrlTemplate": "ftp://ingenic_mcu@ftp.ingenic.com.cn/Ingenic-MCU/IMDE/ninja/{archive_name}",
+    "sha256": "",
+    "packagesByPlatform": {
+      "windows": "ninja-win.zip",
+      "linux": "ninja-linux.zip",
+      "macos": "ninja-mac.zip"
+    },
+    "binaryByPlatform": {
+      "windows": "ninja.exe",
+      "linux": "ninja",
+      "macos": "ninja"
+    }
+  },
+  "bootstrap": {
+    "stateDir": ".imde",
+    "bundledPythonWheels": [
+      {
+        "id": "windows-curses",
+        "platforms": [
+          "windows"
+        ],
+        "packagePrefix": "windows_curses-",
+        "wheelDir": "tools/imde/wheels",
+        "targetDir": "tools/imde/wheels/site-packages",
+        "message": "Injected bundled windows-curses dependency for menuconfig."
+      },
+      {
+        "id": "kconfiglib",
+        "platforms": [
+          "windows",
+          "linux",
+          "macos"
+        ],
+        "packagePrefix": "kconfiglib-",
+        "wheelDir": "tools/imde/wheels",
+        "targetDir": "tools/imde/wheels/site-packages",
+        "message": "Injected kconfiglib."
+      }
+    ],
+    "messages": {
+      "windows": [
+        "If the cross toolchain is missing, run `imde setup-toolchain`."
+      ],
+      "linux": [
+        "IMDE will auto-download missing host tools (Python, CMake, Ninja) as needed."
+      ],
+      "macos": [
+        "IMDE will auto-download missing host tools (Python, CMake, Ninja) as needed."
+      ]
+    }
+  },
+  "compatibility": {
+    "commandAliases": {
+      "list-configs": "list-defconfigs",
+      "select-defconfig": "use-defconfig",
+      "toolchain-bootstrap": "setup-toolchain"
+    }
+  }
+}

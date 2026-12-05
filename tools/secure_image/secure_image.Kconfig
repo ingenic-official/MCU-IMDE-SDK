@@ -1,0 +1,49 @@
+menu "Secure Image and eFuse Provisioning"
+
+config SECURE_IMAGE
+    bool "Enable secure image packaging"
+    default n
+    help
+      Sign the firmware and encrypt the SPL body. Set CONFIG_FIRMWARE_PREPEND_SPL
+      when the final image must contain the SPL before the security header.
+      Clear it when the final image starts with the security header.
+      An image packed with crypto.spl_body_encrypt runs only on a board whose
+      SCBOOT, SC_EN and SC_DEC_EN fuses are already programmed. With that key
+      left clear the body stays plaintext and unsigned, and the image boots
+      nowhere: burning SC_DEC_EN for it only makes the BootROM decrypt
+      plaintext, and a fuse cannot be undone.
+
+config EFUSE_PROVISION
+    bool "Enable eFuse provisioning commands"
+    depends on MIDDLEWARE_SHELL_CMD_EFUSE
+    depends on MIDDLEWARE_SFC_NAND
+    default n
+    help
+      Compile `efuse_tool <gpio> provision <write|key|enable|dec-enable>` into
+      the firmware. Every value they program is derived at build time from the
+      secure image parameter JSON below, so the fuses cannot drift from the key
+      set that JSON describes.
+      Enable this on an ordinary build: a board with blank fuses boots only
+      that image, so it is the one that has to carry the programming commands.
+      The guards compare against the SPL head they read from NAND through the
+      SFC stack, so this switch needs MIDDLEWARE_SFC_NAND; NOR and MMC are not
+      supported. The AES key is verified after it is programmed, but the
+      OS_KEY/USER_KEY protection bits are left clear, so a later write can
+      still alter the key.
+
+config SECURE_IMAGE_CONFIG
+    string "Secure image parameter JSON"
+    depends on SECURE_IMAGE || EFUSE_PROVISION
+    default ""
+    help
+      Leave this empty to use tools/secure_image/secure_image.json. Edit its
+      paths before building, or set another JSON file. The JSON stores the
+      partition table, optional autodev cfg path, protected partitions, image
+      paths, AES settings, and eFuse mode. Store paths only; relative paths are
+      resolved from the JSON directory.
+      The provisioning commands read crypto.private_key_path and crypto.aes_key
+      from this same JSON, so one file describes both the signed image and the
+      key set programmed into the fuses. The shipped default has empty key
+      paths: fill them in, or packaging and provisioning stop with an error.
+
+endmenu

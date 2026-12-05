@@ -1,0 +1,238 @@
+menuconfig USB_DRIVER
+    bool "USB driver"
+    depends on DRIVER_USB_PHY
+    select DRIVER_HRTIMER
+    default n
+    help
+      Build the DWC2 USB middleware and platform glue.
+
+if USB_DRIVER
+
+config USB_IS_DEVICE
+    bool
+
+config USB_IS_HOST
+    bool
+
+menuconfig USB0
+    bool "USB0 OTG controller"
+    default y
+    help
+      Enable the USB0 DWC2 controller instance.
+
+if USB0
+
+choice
+    prompt "USB0 driver mode"
+    default USB_PERIPHERAL
+
+config USB_PERIPHERAL
+    bool "USB0 peripheral mode"
+    select USB_IS_DEVICE
+
+config USB_HOST
+    bool "USB0 host mode"
+    select USB_IS_HOST
+    depends on DRIVER_GPIO
+
+config USB_DUAL_ROLE
+    bool "USB0 OTG dual-role mode"
+    select USB_IS_DEVICE
+    select USB_IS_HOST
+    depends on DRIVER_GPIO
+
+endchoice
+
+choice
+    prompt "USB0 peripheral gadget"
+    default USB_GADGET_SERIAL
+    depends on USB_IS_DEVICE
+
+config USB_GADGET_SERIAL
+    bool "USB serial gadget"
+
+config USB_GADGET_HID
+    bool "USB HID gadget"
+
+config USB_GADGET_HID_WAKEUP
+    bool "USB HID wakeup gadget"
+
+config USB_GADGET_SERIAL_HID
+    bool "USB serial and HID composite gadget"
+
+config USB_GADGET_UVC
+    bool "USB UVC camera gadget"
+
+config USB_GADGET_UVC_N
+    bool "USB multi-camera UVC gadget"
+
+config USB_GADGET_UVC_HID
+    bool "USB UVC camera and HID composite gadget"
+
+config USB_GADGET_UVC_CDC
+    bool "USB UVC camera and CDC composite gadget"
+
+config USB_GADGET_BULK
+    bool "USB generic bulk gadget"
+
+config USB_GADGET_ACCESSORY
+    bool "Android Open Accessory gadget"
+
+config USB_GADGET_UAC
+    bool "USB audio class 1.0 gadget"
+    select LIB_RING_MEM
+
+config USB_GADGET_UVC_UAC
+    bool "USB UVC camera and UAC composite gadget"
+    select LIB_RING_MEM
+
+config USB_GADGET_UVC_N_UAC
+    bool "USB multi-camera UVC and UAC composite gadget"
+    select LIB_RING_MEM
+
+config USB_GADGET_MASS_STORAGE
+    bool "USB mass-storage gadget"
+
+config USB_GADGET_MTP
+    bool "USB Media Transfer Protocol gadget"
+
+config USB_GADGET_PRINTER
+    bool "USB printer gadget"
+
+config USB_GADGET_DISPLAY
+    bool "USB display gadget"
+
+config USB_GADGET_DISPLAY_AUDIO_HID
+    bool "USB display, audio, and HID composite gadget"
+    select LIB_RING_MEM
+
+config USB_GADGET_WINUSB
+    bool "USB WinUSB gadget"
+
+config USB_GADGET_RNDIS
+    bool "USB RNDIS gadget"
+    depends on MIDDLEWARE_NET_LWIP
+
+config USB_GADGET_NCM
+    bool "USB NCM gadget"
+    depends on MIDDLEWARE_NET_LWIP
+
+endchoice
+
+config USB_DISABLE_VBUS
+    bool "Disable USB0 VBUS detection"
+
+config USB_GADGET_VBUS_DRAW
+    int "USB gadget VBUS draw in mA"
+    depends on USB_IS_DEVICE
+    range 0 500
+    default 200
+
+config USB_FORCE_FULL_SPEED
+    bool "Force USB0 full-speed mode"
+
+config USB_FIFO_1808
+    bool "Use 1808-byte USB FIFO layout"
+    default n
+
+choice
+    prompt "USB0 host VBUS power enable GPIO port"
+    depends on USB_HOST || USB_DUAL_ROLE
+    default USB_HOST_VBUS_POWER_GPIO_NONE
+
+config USB_HOST_VBUS_POWER_GPIO_NONE
+    bool "None"
+
+config USB_HOST_VBUS_POWER_GPIOA
+    bool "GPIOA"
+
+config USB_HOST_VBUS_POWER_GPIOB
+    bool "GPIOB"
+
+config USB_HOST_VBUS_POWER_GPIOC
+    bool "GPIOC"
+
+config USB_HOST_VBUS_POWER_GPIOD
+    bool "GPIOD"
+
+config USB_HOST_VBUS_POWER_GPIOE
+    bool "GPIOE"
+
+endchoice
+
+config USB_HOST_VBUS_POWER_PIN
+    int "USB0 host VBUS power enable GPIO pin index"
+    depends on (USB_HOST || USB_DUAL_ROLE) && !USB_HOST_VBUS_POWER_GPIO_NONE
+    range -1 31
+    default -1
+    help
+      GPIO pin index used by host mode to enable 5V VBUS power. Leave this
+      at -1 when no VBUS power-enable GPIO is connected.
+
+config USB_HOST_VBUS_POWER_ACTIVE_LOW
+    bool "USB0 host VBUS power enable GPIO active low"
+    depends on (USB_HOST || USB_DUAL_ROLE) && !USB_HOST_VBUS_POWER_GPIO_NONE
+    help
+      Select this when the VBUS power enable signal is active-low.
+
+endif
+
+#与新SDK中FreeRTOS冲突，暂时屏蔽
+#config USB_IRQ_THREAD_MODE
+#    bool "Handle USB IRQ in a thread"
+#    depends on OS
+#    help
+#      Defer USB interrupt processing to a thread to reduce IRQ handler time.
+
+config USB_HOST_FAST_ENUM
+    bool "USB host fast enumerate"
+    depends on USB_IS_HOST
+
+config USB_HOST_HID_MOUSE
+    bool "USB HID mouse host driver"
+    depends on USB_IS_HOST
+
+config USB_HOST_HID_KEYBOARD
+    bool "USB HID keyboard host driver"
+    depends on USB_IS_HOST
+
+config USB_HOST_HID_VENDOR
+    bool "USB vendor HID host driver"
+    depends on USB_IS_HOST
+
+config USB_HOST_CDC_ACM
+    bool "USB CDC ACM host driver"
+    depends on USB_IS_HOST
+
+config USB_HOST_CDC_NCM
+    bool "USB CDC NCM host driver"
+    depends on USB_IS_HOST && MIDDLEWARE_NET_LWIP
+
+config USB_HOST_CH341
+    bool "USB CH341 host driver"
+    depends on USB_IS_HOST
+
+config USB_HOST_UVC
+    bool "USB UVC camera host driver"
+    depends on USB_IS_HOST
+
+menuconfig USB_HOST_MASS_STORAGE
+    bool "USB mass-storage host driver"
+    depends on USB_IS_HOST
+
+if USB_HOST_MASS_STORAGE
+
+config USB_HOST_MASS_STORAGE_AUTO_MOUNT
+    bool "Auto-mount USB mass-storage media"
+    depends on DFS_ELMFAT
+    select STORAGE_PARTITION
+
+endif
+
+config USB_GADGET_STORAGE_NUM_BUFFERS
+    int "USB mass-storage gadget buffer count"
+    depends on USB_GADGET_MASS_STORAGE
+    range 2 8
+    default 2
+
+endif

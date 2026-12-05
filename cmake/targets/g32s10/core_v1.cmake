@@ -1,0 +1,8 @@
+set(SDK_TARGET_BUILD_V0_IMAGE OFF)
+if(CONFIG_G32S10_V1_BOOT_V0)
+    set(SDK_TARGET_INCLUDE_V0_DRIVER ON)
+else()
+    set(SDK_TARGET_INCLUDE_V0_DRIVER OFF)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/core_v1_common.cmake")

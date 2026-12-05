@@ -1,0 +1,5 @@
+config THIRD_PARTY_OPUS
+    bool "Enable opus third-party library"
+    select ENABLE_FPU
+    help
+      Build the opus third-party source files.

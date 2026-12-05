@@ -1,0 +1,8 @@
+menuconfig DEVICE_LCD_TFT070_V50A03T
+    bool "TFT070-V50A03T 7\" 1024x600 RGB TFT panel"
+    depends on DRIVER_DPU
+    help
+      TFT070-V50A03T 7 inch TFT module driven by the DPU parallel RGB (DPI)
+      interface.  1024x600 resolution, 60 Hz, RGB888 output, no on-panel GRAM.
+      Timing follows the module datasheet porches; it has not been measured on
+      a board.

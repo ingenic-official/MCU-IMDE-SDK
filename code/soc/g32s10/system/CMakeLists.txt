@@ -1,0 +1,5 @@
+include("${CMAKE_CURRENT_LIST_DIR}/cpu/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/cache/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/interrupt/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/timer/CMakeLists.txt")
+include("${CMAKE_CURRENT_LIST_DIR}/ipc/CMakeLists.txt")

@@ -1,0 +1,16 @@
+menuconfig DRIVER_NEMC
+    bool "NEMC driver"
+    default n
+    help
+      Build the NEMC driver module.
+
+if DRIVER_NEMC
+
+config NEMC_ENABLE_DEBUG_HELPERS
+    bool "Enable nemc debug helper code"
+    default n
+    help
+      Build nemc helper code used during debugging, such as
+      register/state dump functions.
+
+endif

@@ -1,0 +1,113 @@
+menu "lwIP Middleware"
+
+config MIDDLEWARE_NET_LWIP
+    bool "lwIP 2.2.1 TCP/IP stack"
+    depends on OS && OS_BACKEND_FREERTOS
+    select THIRD_PARTY_LWIP
+    default n
+    help
+      Build the Ingenic lwIP configuration and FreeRTOS port.
+
+config MIDDLEWARE_NET_LWIP_IPV6
+    bool "Enable IPv6"
+    depends on MIDDLEWARE_NET_LWIP
+    default n
+
+config MIDDLEWARE_NET_LWIP_TFTP_PORT
+    int "TFTP/UDP port"
+    depends on MIDDLEWARE_NET_LWIP
+    range 1 65535
+    default 69
+    help
+      Local UDP port bound by the lwIP TFTP application
+      (code/third_party/lwip/apps/tftp/tftp.c). Used by the net TFTP service
+      and its shell command wrapper.
+
+config MIDDLEWARE_NET_LWIP_TFTP_MAX_FILENAME
+    int "TFTP maximum file name length"
+    depends on MIDDLEWARE_NET_LWIP
+    range 20 255
+    default 64
+    help
+      Maximum accepted TFTP file name length including the terminating NUL.
+      The lwIP default of 20 characters is too short for image file names.
+
+config MIDDLEWARE_NET_TFTP_CLIENT
+    bool "TFTP client service"
+    depends on MIDDLEWARE_NET_LWIP && DFS
+    default n
+    help
+      Build the TFTP client service. It provides get/put transfers backed by
+      the DFS filesystem and is exposed by the shell tftp command when the
+      corresponding shell command option is enabled.
+
+config MIDDLEWARE_NET_TFTP_SERVER
+    bool "TFTP server service"
+    depends on MIDDLEWARE_NET_LWIP && DFS
+    default n
+    help
+      Build the TFTP server service. It serves files below
+      CONFIG_MIDDLEWARE_NET_TFTP_ROOT_DIR through the DFS filesystem and is
+      exposed by the shell tftp command when the corresponding shell command
+      option is enabled.
+
+if MIDDLEWARE_NET_TFTP_SERVER
+
+config MIDDLEWARE_NET_TFTP_ROOT_DIR
+    string "TFTP server root directory"
+    default "/"
+    help
+      Absolute DFS directory exposed to TFTP peers.
+
+endif
+
+config MIDDLEWARE_NET_LWIP_TELNET_PORT
+    int "Telnet/TCP port"
+    depends on MIDDLEWARE_NET_LWIP
+    range 1 65535
+    default 23
+    help
+      TCP port used by the telnet server
+      (code/middleware/net/lwip/telnet/im_telnet.c). The default is the IANA
+      telnet port from RFC 854.
+
+config MIDDLEWARE_NET_LWIP_TELNET
+    bool "Telnet server"
+    depends on MIDDLEWARE_NET_LWIP
+    default n
+    help
+      Build the telnet server middleware
+      (code/middleware/net/lwip/telnet/im_telnet.c). It owns the whole telnet
+      server, including the RFC 854 protocol layer, and turns every accepted TCP
+      connection into a byte-stream session; the consumer registers its session
+      callbacks with im_telnet_init(). The shell middleware uses it to serve the
+      shell over telnet (CONFIG_MIDDLEWARE_SHELL_IO_TELNET).
+
+if MIDDLEWARE_NET_LWIP_TELNET
+
+config MIDDLEWARE_NET_LWIP_TELNET_TX_BUFFER
+    int "Telnet session output buffer (bytes)"
+    range 256 16384
+    default 2048
+    help
+      Per-session output ring of the telnet application. A shell command can
+      print far more than this in one burst (the `help` text is about 2.5 KB);
+      the shell IO multiplexer applies back pressure while it prints, so this
+      buffer only has to absorb what the TCP stack has not sent yet. Raise it
+      when peers report missing output on slow links.
+
+config MIDDLEWARE_NET_LWIP_TELNET_AUTOSTART
+    bool "Start the telnet server with the network stack"
+    default n
+    help
+      Listen as soon as the TCP/IP stack is usable: im_net_lwip_core_init()
+      (called by the first network adapter start) triggers
+      im_telnet_core_ready(), which starts the server on
+      CONFIG_MIDDLEWARE_NET_LWIP_TELNET_PORT (23 by default). No extra thread is
+      created and no polling is used; binding the TCP port needs no network
+      interface, so telnet is reachable as soon as the board has an IP address.
+      Without this option the owner drives im_telnet_start() itself.
+
+endif
+
+endmenu

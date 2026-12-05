@@ -1,0 +1,8 @@
+target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/src/micropython_app.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/micropython_platform.c")
+
+target_include_directories(${SDK_FIRMWARE_TARGET} PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/include")
+
+include("${CMAKE_CURRENT_LIST_DIR}/app_fs.cmake")

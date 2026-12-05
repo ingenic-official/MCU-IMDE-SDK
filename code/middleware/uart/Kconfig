@@ -1,0 +1,11 @@
+menu "UART Middleware"
+
+config MIDDLEWARE_UART
+    bool "UART transfer middleware"
+    depends on DRIVER_UART && OS_API
+    select DRIVER_DMA
+    help
+      Build the transfer-oriented UART middleware with polling, interrupt,
+      timeout, and RX DMA stream management.
+
+endmenu

@@ -1,0 +1,6 @@
+config DRIVER_GPIO
+    bool "GPIO driver"
+    default y
+    help
+      Build the GPIO controller driver. This module also owns pin function and
+      pad electrical-attribute control for the shared GPIO controller.

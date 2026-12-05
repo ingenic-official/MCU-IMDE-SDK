@@ -1,0 +1,16 @@
+{
+  "generated_time": "2026-10-26 02:28:31",
+  "os": "FREERTOS",
+  "software_version": "RISCV1-G32S10X-2026.10.26.02",
+  "compiler": "riscv32-unknown-elf-gcc-g32s10",
+  "display_device": {
+    "type": "",
+    "name": ""
+  },
+  "sensor": {
+    "type": "DVP",
+    "name": "SC035"
+  },
+  "detected_codec": "ICODEC",
+  "hotplug": "YES"
+}

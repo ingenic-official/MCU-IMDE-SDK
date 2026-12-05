@@ -1,0 +1,7 @@
+config MIDDLEWARE_SPI_SLV
+    bool "SPI_SLV middleware"
+    depends on DRIVER_SPI_SLV && OS_API && DRIVER_IRQ && !IRQ_SIMPLE_DISPATCH
+    select MIDDLEWARE_DMA
+    help
+      Enable the SPI_SLV middleware transfer layer, including polling,
+      interrupt, and DMA transfer modes.

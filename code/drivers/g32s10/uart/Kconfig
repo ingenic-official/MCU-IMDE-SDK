@@ -1,0 +1,19 @@
+menuconfig DRIVER_UART
+    bool "UART driver"
+    select DRIVER_DMA
+    default y
+    help
+      Enable the G32S10 UART controller driver. This module provides
+      UART configuration, FIFO transfer, interrupt transfer, optional RX DMA,
+      and interrupt callback APIs.
+
+if DRIVER_UART
+
+config UART_ENABLE_DEBUG_HELPERS
+    bool "Enable uart debug helper code"
+    default n
+    help
+      Build uart helper code used during debugging, such as
+      register/state dump functions.
+
+endif

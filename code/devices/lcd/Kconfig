@@ -1,0 +1,11 @@
+menu "LCD panels"
+
+source "code/devices/lcd/kwh035/Kconfig"
+source "code/devices/lcd/fw050/Kconfig"
+source "code/devices/lcd/tft050_v30a05t/Kconfig"
+source "code/devices/lcd/fw050tft_v30a21c/Kconfig"
+source "code/devices/lcd/fw070tft_v40m12/Kconfig"
+source "code/devices/lcd/tft070_v50a03t/Kconfig"
+source "code/devices/lcd/st7102/Kconfig"
+
+endmenu

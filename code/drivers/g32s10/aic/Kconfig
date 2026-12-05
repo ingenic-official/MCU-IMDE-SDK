@@ -1,0 +1,8 @@
+config DRIVER_AIC
+    bool "AIC driver"
+    select DRIVER_CPM
+    default n
+    help
+      Build the Audio Interface Controller driver. This module handles
+      digital audio data transfer between memory and the CODEC over the I2S
+      bus, supporting both standard I2S and MSB-aligned I2S formats.

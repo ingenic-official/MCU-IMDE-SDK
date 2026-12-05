@@ -1,0 +1,25 @@
+menuconfig MIDDLEWARE_AUDIO_ADAPTER
+    bool "Audio controller adapters and links"
+    default n
+    help
+      Build the common middleware interface for audio controllers.
+
+if MIDDLEWARE_AUDIO_ADAPTER
+
+config MIDDLEWARE_AUDIO_ADAPTER_AIC
+    bool "G32S10 AIC controller adapter"
+    select DRIVER_AIC
+    default n
+    help
+      Build the adapter that exposes HAL_AIC through the common audio
+      controller interface.
+
+config MIDDLEWARE_AUDIO_ADAPTER_PWMA
+    bool "G32S10 PWMA controller adapter"
+    select DRIVER_PWMA
+    default n
+    help
+      Build the adapter that exposes HAL_PWMA through the common audio
+      controller interface.
+
+endif

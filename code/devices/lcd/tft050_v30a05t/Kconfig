@@ -1,0 +1,6 @@
+menuconfig DEVICE_LCD_TFT050_V30A05T
+    bool "TFT050_V30A05T 480x854 MIPI DSI panel"
+    depends on DRIVER_DPU && DRIVER_DSI
+    help
+      TFT050_V30A05T TFT panel (ST7701S controller) via MIPI DSI.
+      480x854 resolution, 25 Hz, RGB888 output, 2 data lanes.

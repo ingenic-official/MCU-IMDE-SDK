@@ -1,0 +1,84 @@
+menu "Network services"
+
+config NET_WIFI_SERVICE
+    bool "Wi-Fi station service"
+    depends on BUILD_CORE_V1
+    depends on MIDDLEWARE_NET_ADAPTER_WIFI
+    select THIRD_PARTY_CJSON
+    default n
+    help
+      Station reconnection state machine on top of the SDK Wi-Fi netif
+      adapter: saved profiles, automatic reconnection with failover, retry
+      back-off, scan hold, and the connect-result notification used by the
+      BLE provisioning channel.
+
+config NET_BLE_SERVICE
+    bool "BLE capability layer"
+    depends on BUILD_CORE_V1
+    depends on MIDDLEWARE_NET_ADAPTER_BLE
+    select THIRD_PARTY_CJSON
+    default n
+    help
+      Framed BLE command protocol (8-byte header plus JSON body) and the
+      Wi-Fi provisioning command on top of the SDK BLE adapter (im_ble_* in
+      code/middleware/net/net_adapter/wireless/ble).
+      A BLE controller driver publishes its im_ble_ops_t table with
+      im_ble_register_ops(); without one the radio calls report
+      IM_ERR_NOT_READY.
+
+config NET_BLE_WIFI_PROV
+    bool "BLE Wi-Fi provisioning command"
+    depends on NET_BLE_SERVICE && NET_WIFI_SERVICE
+    default y
+    help
+      Accept the Wi-Fi credentials the phone sends as JSON in command 0x0101,
+      save them as a profile and ask the Wi-Fi service to connect.
+
+config NET_BUILD_EXAMPLES
+    bool "Build network service examples"
+    depends on BUILD_CORE_V1 && (NET_WIFI_SERVICE || NET_BLE_SERVICE || MIDDLEWARE_NET_ADAPTER_WIFI)
+    default n
+    help
+      Select one network service example application.  The selected example is
+      compiled as the firmware application; unrelated examples are not
+      compiled.
+
+if NET_BUILD_EXAMPLES
+
+choice
+    prompt "Network service example selection"
+    default NET_EXAMPLE_NONE
+
+config NET_EXAMPLE_NONE
+    bool "None"
+
+config NET_EXAMPLE_WIFI
+    bool "Wi-Fi service"
+    depends on NET_WIFI_SERVICE
+    help
+      Show the minimal station flow: save the configured network, start the
+      service and let it join and reconnect by itself. The application only
+      subscribes to the join result.
+
+config NET_EXAMPLE_WIFI_DRIVER
+    bool "Wi-Fi driver (direct adapter connect)"
+    depends on MIDDLEWARE_NET_ADAPTER_WIFI
+    help
+      Connect through the Wi-Fi netif adapter directly, without the station
+      service: init/start the adapter, register its event callback and call
+      im_net_wifi_connect(); the callback logs the result. No retry, failover
+      or saved profile.
+
+config NET_EXAMPLE_BLE
+    bool "BLE service (Wi-Fi provisioning)"
+    depends on NET_BLE_SERVICE && NET_WIFI_SERVICE
+    help
+      Show how a product provisions Wi-Fi over BLE: the phone sends the
+      credentials over the framed command and the example keeps BLE
+      available after the link is up, so it can be provisioned again.
+
+endchoice
+
+endif
+
+endmenu

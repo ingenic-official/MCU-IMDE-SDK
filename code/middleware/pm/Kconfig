@@ -1,0 +1,8 @@
+config MIDDLEWARE_PM
+    bool "Power-management middleware"
+    default n
+    depends on SOC_SERIES_G32S10
+    select DRIVER_PM
+    help
+      Build the common PM transaction manager and the G32S10 AON/CPM
+      low-power mode implementation.

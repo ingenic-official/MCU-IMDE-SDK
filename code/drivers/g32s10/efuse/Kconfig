@@ -1,0 +1,17 @@
+config DRIVER_EFUSE
+    bool "EFUSE driver"
+    depends on SOC_SERIES_G32S10 && DRIVER_GPIO
+    default n
+    help
+      Build the G32S10 EFUSE HAL driver module.
+
+if DRIVER_EFUSE
+
+config EFUSE_ENABLE_DEBUG_HELPERS
+    bool "Enable efuse debug helper code"
+    default n
+    help
+      Build efuse helper code used during debugging, such as
+      register/state dump functions.
+
+endif

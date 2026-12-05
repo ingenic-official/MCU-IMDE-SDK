@@ -1,0 +1,21 @@
+config APP_BT
+    bool "Bluetooth audio"
+    select APPLICATION_HOME
+    select DEVICE_WIRELESS
+    select MIDDLEWARE_MSC
+    select MIDDLEWARE_SHELL
+    select MIDDLEWARE_NET_LWIP
+    select MIDDLEWARE_NET_ADAPTER
+    select MIDDLEWARE_NET_ADAPTER_WIFI
+    select MIDDLEWARE_AUDIO_CORE
+    select MIDDLEWARE_AUDIO_ADAPTER
+    select MIDDLEWARE_AUDIO_ADAPTER_PWMA
+    default n
+    help
+      Enable the home-page Bluetooth audio application. Select the SKW6621
+      wireless chip and factory A2DP role under Devices / Wireless Devices.
+      The application can switch roles at runtime and persists the last
+      successful role. Applications do not automatically enable the launcher.
+
+comment "Select the SKW6621 wireless chip under Devices / Wireless Devices"
+    depends on APP_BT && !WIRELESS_SKW6621

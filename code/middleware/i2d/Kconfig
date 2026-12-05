@@ -1,0 +1,10 @@
+menu "I2D Middleware"
+
+config MIDDLEWARE_I2D
+    bool "I2D image conversion middleware"
+    depends on DRIVER_I2D && OS_API
+    help
+      Build the I2D middleware with IRQ registration, IRQ-woken blocking wait,
+      timeout handling, and cache maintenance.
+
+endmenu

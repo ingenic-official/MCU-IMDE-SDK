@@ -1,0 +1,11 @@
+config BOARD_G32S103_SMART_TRACK
+    bool "G32S103 smart track board"
+    select BSP_PINMUX if DRIVER_GPIO
+    select MIDDLEWARE_I2C if DEVICE_SENSOR_GC032A_DVP
+    select DRIVER_GPIO if DEVICE_SENSOR_GC032A_DVP
+    help
+      The board has a single 8-bit DVP camera on CIM1/I2C1, a ULN2802
+      step-motor driver on PWM0-PWM3, a 16 Mbit SPI NOR boot flash, battery
+      voltage sense on ADC1 channel 7 (pad ADC_BAT_PC15, shell ADC15), two
+      front-panel LEDs, a soft power latch on PB21 and a power-switch input
+      on PB22.

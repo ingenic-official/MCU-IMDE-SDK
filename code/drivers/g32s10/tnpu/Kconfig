@@ -1,0 +1,7 @@
+config DRIVER_TNPU
+    bool "TNPU driver"
+    default n
+    select DRIVER_CPM
+    help
+      Build the NPU driver. This module provides support for the
+      neural processing unit hardware acceleration.

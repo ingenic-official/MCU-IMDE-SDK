@@ -1,0 +1,6 @@
+menuconfig DEVICE_LCD_ST7102
+    bool "ST7102 5\" 480x854 MIPI DSI panel"
+    depends on DRIVER_DPU && DRIVER_DSI
+    help
+      ST7102 TDDI panel via MIPI DSI interface.
+      480x854 resolution, 60 Hz, RGB888 output, 2 data lanes.

@@ -1,0 +1,11 @@
+menu "I2C Middleware"
+
+config MIDDLEWARE_I2C
+    bool "I2C device middleware"
+    depends on (DRIVER_I2C || DRIVER_GPIO_I2C) && OS_API
+    help
+      Build the device-oriented I2C middleware. It provides old-SDK-like
+      device registration and transfer APIs on top of hardware or GPIO I2C
+      backend buses.
+
+endmenu

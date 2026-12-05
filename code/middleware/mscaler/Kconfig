@@ -1,0 +1,12 @@
+menu "MSCALER Middleware"
+
+config MIDDLEWARE_MSCALER
+    bool "MSCALER conversion middleware"
+    depends on DRIVER_MSCALER && OS_API
+    help
+      Build the interrupt-driven MSCALER conversion middleware. It provides
+      synchronous single-frame conversion and a callback-driven stream API,
+      registers the SoC scaler IRQ, waits for the HAL frame-end callback, and
+      serializes access to the singleton scaler hardware.
+
+endmenu

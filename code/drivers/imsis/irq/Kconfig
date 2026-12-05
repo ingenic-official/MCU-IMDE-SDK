@@ -1,0 +1,22 @@
+menuconfig DRIVER_IRQ
+    bool "IRQ driver"
+    help
+      Build the IRQ dispatch framework and CPU interrupt helper APIs.
+
+if DRIVER_IRQ
+
+config IRQ_SIMPLE_DISPATCH
+    bool "Use application-provided IRQ dispatch"
+    default n
+    help
+      Enable this option to bypass the built-in IRQ handler registry.
+      The application must provide im_irq_dispatch() and route IRQs itself.
+
+config IRQ_ENABLE_DEBUG_HELPERS
+    bool "Enable irq debug helper code"
+    default n
+    help
+      Build irq helper code used during debugging, such as
+      interrupt registry and state dump functions.
+
+endif

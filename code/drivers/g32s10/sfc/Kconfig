@@ -1,0 +1,7 @@
+config DRIVER_SFC
+    bool "SFC driver"
+    default n
+    help
+      Build the SPI Flash Controller driver. This module acts as an SPI
+      master for controlling SPI flash devices, supporting both CPU control
+      mode and DMA mode for data transfer.

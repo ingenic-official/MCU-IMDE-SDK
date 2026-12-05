@@ -1,0 +1,6 @@
+config BOARD_EXAMPLE
+    bool "Example board"
+    select BSP_PINMUX if DRIVER_GPIO
+    help
+      Template board symbol. Rename this symbol and its prompt when creating
+      a concrete board BSP.

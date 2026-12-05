@@ -1,0 +1,68 @@
+menu "Applications"
+
+# Applications select the UI modules they use. The launcher is one consumer
+# of the home page; shared UI and application pages do not enable it.
+
+config APPLICATION_LAUNCHER
+    bool "Application launcher"
+    depends on BUILD_CORE_V1
+    select APPLICATION_HOME
+    default n
+    help
+      Start the board and LVGL task, then open the home page. Applications
+      and shared UI modules can be built without this startup path.
+
+config APPLICATION_COMMON_UI
+    bool
+    select OS_API
+    select OS
+    select THIRD_PARTY_CJSON
+    select DRIVER_IRQ
+    select DRIVER_DPU
+    select DRIVER_DSI
+    select MIDDLEWARE_FB
+    select MIDDLEWARE_INPUT
+    select MIDDLEWARE_LVGL
+    select MIDDLEWARE_LVGL_V8
+    select DEVICE_LCD_TFT050_V30A05T
+    select DEVICE_TOUCH_GT9XX
+    select DFS
+    default n
+
+config APPLICATION_SERVICES_HMI
+    bool
+    depends on APPLICATION_COMMON_UI && COMPONENT_HMI
+    default y
+
+config APPLICATION_HOME
+    bool "Home page and navigation"
+    depends on BUILD_CORE_V1
+    select APPLICATION_COMMON_UI
+    select APPLICATION_STATUS_BAR
+    default n
+
+# Optional home page placeholder entries. TTS is also shown when APP_TTS is
+# enabled, in which case it opens the text reader application.
+config APP_HOME_ENTRY_AUDIO
+    bool "Home entry: audio (placeholder)"
+    depends on APPLICATION_HOME
+    default n
+
+config APP_HOME_ENTRY_SCANCODE
+    bool "Home entry: scan code (placeholder)"
+    depends on APPLICATION_HOME
+    default n
+
+config APPLICATION_STATUS_BAR
+    bool "Status bar"
+    depends on BUILD_CORE_V1
+    select APPLICATION_COMMON_UI
+    default n
+
+# Each application owns app/<name>/Kconfig next to its sources. Discover them
+# instead of maintaining a central list, so adding or removing an application
+# only touches its own directory. osource keeps an application optional: a
+# product checkout may ship only some of these directories.
+osource "app/*/Kconfig"
+
+endmenu

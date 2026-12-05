@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>搜索 G32S10X 文档</title>
+  <link rel="stylesheet" href="assets/styles/css.css">
+  <style>
+    body { margin: 0; color: #1d2736; background: #fff; font: 14px/1.6 Inter, system-ui, sans-serif; }
+    .search-top { position: sticky; top: 0; z-index: 2; display: flex; gap: 16px; align-items: center; padding: 18px 28px; border-bottom: 1px solid #e6ebf1; background: #fff; }
+    .search-top a { color: #21448d; text-decoration: none; white-space: nowrap; }
+    .search-top input { width: min(720px, 100%); padding: 11px 15px; border: 1px solid #d9e1eb; border-radius: 4px; font: inherit; }
+    .search-top input:focus { outline: 2px solid #dbe8fb; border-color: #6f91c8; }
+    .search-main { max-width: 960px; margin: 30px auto 72px; padding: 0 28px; }
+    .search-head { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; padding-bottom: 16px; border-bottom: 1px solid #e6ebf1; }
+    .search-head h1 { margin: 0; font-size: 20px; }
+    .search-head p { margin: 0; color: #8490a0; font-size: 12px; }
+    .search-list { margin-top: 18px; border: 1px solid #e6ebf1; }
+    .search-result { display: block; padding: 18px 20px; border-bottom: 1px solid #edf1f5; color: inherit; text-decoration: none; }
+    .search-result:last-child { border-bottom: 0; }
+    .search-result:hover { background: #f7faff; }
+    .search-result h2 { margin: 0 0 5px; font-size: 16px; }
+    .search-result .context { display: block; color: #5f6c7d; font-size: 12px; }
+    .search-result .summary { display: block; margin-top: 7px; color: #7a8492; font-size: 13px; line-height: 1.7; }
+    mark { padding: 0 1px; color: #5f4b16; background: #fff0b5; }
+    .empty { margin: 30px 0; color: #7b8593; }
+    .more { display: block; width: 100%; padding: 14px; border: 0; border-top: 1px solid #e6ebf1; background: #fbfcfe; color: #5f6c7d; cursor: pointer; }
+  </style>
+
+<style id="offline-polish-style">
+  html { scroll-behavior: auto !important; }
+  #my_header_0001_0 {
+    background: rgba(255, 255, 255, .96) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: 0 1px 3px rgba(29, 39, 54, .06) !important;
+  }
+  #my_header_0001_0 .search-box input { transition: none !important; }
+  #my_header_0001_0 .search-box input:focus { box-shadow: 0 0 0 2px rgba(8, 59, 148, .12) !important; }
+  .offline-hidden { display: none !important; }
+  .docs-sidebar-left, .docs-sidebar-right, #docs, .markdown-body { scroll-behavior: auto !important; }
+  .docs-sidebar-right { max-height: calc(100vh - 88px); overflow-y: auto; }
+  .docs-sidebar-right.offline-toc-empty { display: none !important; }
+  .docs-wrapper:has(.docs-sidebar-right.offline-toc-empty) .docs-main-content { margin-right: 0 !important; }
+  .docs-sidebar-right .toc-list { max-height: calc(100vh - 150px); overflow-y: auto; padding-right: 4px; }
+  .docs-sidebar-right .toc-link { white-space: normal; overflow-wrap: anywhere; }
+  .toc-link.active { color: #083b94 !important; border-left-color: #083b94 !important; background: #edf3ff !important; }
+  .offline-tree-caret {
+    width: 7px;
+    height: 7px;
+    margin: 0 4px 0 2px;
+    border-right: 1.5px solid #7b8797;
+    border-bottom: 1.5px solid #7b8797;
+    transform: rotate(-45deg);
+    transition: transform .16s ease;
+    flex: 0 0 auto;
+  }
+  .tree-node.expanded > .tree-title .offline-tree-caret { transform: rotate(45deg); }
+  .docs-main-content { padding-top: 36px !important; }
+  .site-footer { background-image: none !important; background: #23354e !important; }
+  #docs img { content-visibility: auto; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  }
+</style>
+</head>
+<body>
+  <header class="search-top">
+    <a href="index.html">← 返回文档</a>
+    <input id="q" type="search" autofocus placeholder="搜索当前 G32S10X 文档">
+  </header>
+  <main class="search-main">
+    <div class="search-head"><h1 id="query">搜索</h1><p id="meta"></p></div>
+    <div class="search-list" id="results"></div>
+    <p class="empty" id="empty" hidden>没有匹配的 G32S10X 文档</p>
+  </main>
+  <script src="assets/scripts/offline-search-index.js"></script>
+  <script>
+    (() => {
+      const input = document.getElementById('q');
+      const results = document.getElementById('results');
+      const query = document.getElementById('query');
+      const meta = document.getElementById('meta');
+      const empty = document.getElementById('empty');
+      const pages = window.__G32S10X_SEARCH_INDEX__ || [];
+      let shown = 0;
+      let matches = [];
+      const escapeHtml = (value) => String(value || '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const highlight = (value, needle) => {
+        const lower = value.toLowerCase();
+        let result = '';
+        let cursor = 0;
+        let at = lower.indexOf(needle);
+        while (at >= 0) {
+          result += escapeHtml(value.slice(cursor, at)) + '<mark>' + escapeHtml(value.slice(at, at + needle.length)) + '</mark>';
+          cursor = at + needle.length;
+          at = lower.indexOf(needle, cursor);
+        }
+        return result + escapeHtml(value.slice(cursor));
+      };
+      const excerpt = (page, needle) => {
+        const text = page.text || '';
+        const titleHit = (page.title || '').toLowerCase().indexOf(needle);
+        const bodyHit = text.toLowerCase().indexOf(needle);
+        const hit = bodyHit >= 0 ? bodyHit : titleHit;
+        if (hit < 0) return '';
+        const start = Math.max(0, hit - 36);
+        const end = Math.min(text.length, hit + needle.length + 88);
+        const snippet = (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
+        return bodyHit >= 0 ? snippet : '标题匹配 · ' + ((page.title || '') + ' ' + text).slice(0, 140);
+      };
+      const append = () => {
+        const end = Math.min(matches.length, shown + 20);
+        for (let index = shown; index < end; index += 1) {
+          const page = matches[index];
+          const link = document.createElement('a');
+          link.className = 'search-result';
+          link.href = page.path;
+          const title = document.createElement('h2');
+          title.innerHTML = highlight(page.title || page.path, input.value.trim().toLowerCase());
+          const contextText = excerpt(page, input.value.trim().toLowerCase());
+          const context = document.createElement('span');
+          context.className = 'context';
+          context.textContent = page.path;
+          const summary = document.createElement('span');
+          summary.className = 'summary';
+          summary.innerHTML = highlight(contextText, input.value.trim().toLowerCase());
+          link.append(title, context, summary);
+          results.appendChild(link);
+        }
+        shown = end;
+        meta.textContent = '找到 ' + matches.length + ' 个结果，已显示 ' + shown + ' 条';
+        results.querySelector('.more')?.remove();
+        if (shown < matches.length) {
+          const more = document.createElement('button');
+          more.className = 'more';
+          more.textContent = '加载更多（还有 ' + (matches.length - shown) + ' 条）';
+          more.addEventListener('click', append);
+          results.appendChild(more);
+        }
+      };
+      const render = () => {
+        const needle = input.value.trim().toLowerCase();
+        history.replaceState(null, '', needle ? '?q=' + encodeURIComponent(needle) : location.pathname);
+        results.replaceChildren();
+        empty.hidden = true;
+        query.textContent = needle ? '搜索：' + input.value.trim() : '搜索';
+        if (!needle) { meta.textContent = ''; return; }
+        matches = pages.filter((page) => (page.title || '').toLowerCase().includes(needle) || (page.text || '').toLowerCase().includes(needle));
+        shown = 0;
+        append();
+        empty.hidden = Boolean(matches.length);
+      };
+      input.addEventListener('input', render);
+      const initial = new URLSearchParams(location.search).get('q');
+      if (initial) { input.value = initial; render(); }
+      input.focus();
+    })();
+  </script>
+
+<script id="offline-polish-runtime">
+(() => {
+  const offlineHost = /^(?:127\.0\.0\.1|localhost)$/.test(location.hostname)
+    || location.protocol === 'file:';
+  if (!offlineHost) return;
+
+  document.querySelectorAll('img:not([loading])').forEach((image) => {
+    image.setAttribute('loading', 'lazy');
+    image.setAttribute('decoding', 'async');
+  });
+  document.querySelectorAll('.overview-section .section-heading h2').forEach((heading, index) => {
+    heading.id = index === 0 ? 'features' : index === 1 ? 'product-matrix' : 'offline-section-' + (index + 1);
+  });
+
+  const toc = document.querySelector('.docs-sidebar-right');
+  const article = document.querySelector('article.markdown-body');
+  if (toc && article) {
+    const headings = [...article.querySelectorAll('h2[id], h3[id]')]
+      .filter((heading) => heading.id && heading.textContent.trim());
+    const list = toc.querySelector('.toc-list');
+    if (headings.length && list) {
+      list.replaceChildren();
+      for (const heading of headings) {
+        const item = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = '#' + heading.id;
+        link.className = 'toc-link';
+        link.textContent = heading.textContent.trim();
+        item.appendChild(link);
+        list.appendChild(item);
+      }
+      toc.classList.remove('offline-toc-empty');
+    } else {
+      toc.classList.add('offline-toc-empty');
+    }
+    if (headings.length) {
+      const links = [...toc.querySelectorAll('.toc-link')];
+      const update = (index) => {
+        links.forEach((link, linkIndex) => link.classList.toggle('active', linkIndex === index));
+      };
+      const observer = new IntersectionObserver((entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((left, right) => left.boundingClientRect.top - right.boundingClientRect.top)[0];
+        if (visible) update(headings.indexOf(visible.target));
+      }, { rootMargin: '-88px 0px -65% 0px', threshold: 0 });
+      headings.forEach((heading) => observer.observe(heading));
+      update(0);
+      toc.addEventListener('click', (event) => {
+        const link = event.target.closest?.('a.toc-link');
+        if (!link) return;
+        const target = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+        if (!target) return;
+        event.preventDefault();
+        target.scrollIntoView({ behavior: 'instant', block: 'start' });
+        update(headings.indexOf(target));
+      });
+    }
+  }
+
+  const table = document.querySelector('.matrix-table-wrap');
+  if (table) table.style.height = '';
+})();
+</script>
+</body>
+</html>

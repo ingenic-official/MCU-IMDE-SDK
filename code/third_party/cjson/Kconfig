@@ -1,0 +1,4 @@
+config THIRD_PARTY_CJSON
+    bool
+    help
+      Build the cJSON third-party source files.

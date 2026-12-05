@@ -1,0 +1,474 @@
+# CONFIG_BSP_BOARD is not set
+
+#
+# Common
+#
+
+#
+# Build Options
+#
+# CONFIG_SDK_OPTIMIZATION_NONE is not set
+# CONFIG_SDK_OPTIMIZATION_O1 is not set
+# CONFIG_SDK_OPTIMIZATION_O2 is not set
+# CONFIG_SDK_OPTIMIZATION_O3 is not set
+CONFIG_SDK_OPTIMIZATION_SIZE=y
+# CONFIG_SDK_OPTIMIZATION_FAST is not set
+CONFIG_SDK_OPTIMIZATION_FLAG="-Os"
+# end of Build Options
+
+#
+# Runtime Checks
+#
+CONFIG_SDK_PARAM_CHECK=y
+CONFIG_SDK_HAL_PARAM_CHECK=y
+# CONFIG_SDK_LL_PARAM_CHECK is not set
+CONFIG_SDK_STATE_CHECK=y
+CONFIG_SDK_INTERNAL_CHECK=y
+CONFIG_SDK_PARAM_CHECK_RECORD=y
+# CONFIG_SDK_PARAM_CHECK_DEBUG_BREAK is not set
+CONFIG_SDK_ASSERT_ENABLE=y
+CONFIG_SDK_ASSERT_HALT=y
+# end of Runtime Checks
+
+#
+# Logging
+#
+CONFIG_SDK_LOG_COMPILETIME_LEVEL=3
+CONFIG_SDK_LOG_LINE_BUFFER_SIZE=256
+CONFIG_SDK_LOG_QUEUE_DEPTH=1
+# CONFIG_SDK_LOG_TIMESTAMP_SEC_US is not set
+CONFIG_SDK_LOG_TIMESTAMP_HHMMSS_US=y
+# CONFIG_SDK_LOG_INCLUDE_FUNCTION is not set
+# end of Logging
+
+#
+# Debug Options
+#
+# CONFIG_SDK_ENABLE_DEBUG_HELPERS is not set
+# end of Debug Options
+# end of Common
+
+#
+# Libraries
+#
+# CONFIG_LIB_FILLCPY is not set
+# CONFIG_LIB_RING_MEM is not set
+# CONFIG_LIB_RING_BUFFER is not set
+# end of Libraries
+
+#
+# SoC
+#
+CONFIG_SOC_SERIES_G32S10=y
+
+#
+# Core Images
+#
+CONFIG_BUILD_CORE_V0=y
+# CONFIG_BUILD_CORE_V1 is not set
+CONFIG_SDK_TARGET_CMAKE_FILE="cmake/targets/g32s10/core_v0.cmake"
+CONFIG_SDK_CMAKE_TOOLCHAIN_FILE="cmake/toolchains/riscv32-unknown-elf.cmake"
+
+#
+# V0 P0 Boot Memory
+#
+CONFIG_G32S10_V0_MEM_START=0x1000000
+CONFIG_G32S10_V0_MEM_SIZE=0x1000000
+CONFIG_G32S10_V0_STACK_SIZE=8192
+CONFIG_G32S10_V0_UNCACHE_MEM_SIZE=4096
+# end of V0 P0 Boot Memory
+
+#
+# V0 Run Memory
+#
+# CONFIG_G32S10_V0_RUN_IN_PSRAM is not set
+CONFIG_G32S10_V0_RUN_IN_SRAM_ONLY=y
+CONFIG_G32S10_V0_SRAM_START=0x12000000
+CONFIG_G32S10_V0_SRAM_SIZE=0x10000
+# end of V0 Run Memory
+# end of Core Images
+
+#
+# Diagnostics
+#
+# CONFIG_G32S10_V0_STACKTRACE_SYMBOLS is not set
+# end of Diagnostics
+
+#
+# G32S10 V0 Options
+#
+CONFIG_G32S10_V0_IPC=y
+CONFIG_IRQ_OWNER_SYNC=y
+CONFIG_IRQ_ACC_MODE=y
+# end of G32S10 V0 Options
+
+#
+# Firmware Packaging
+#
+# CONFIG_FIRMWARE_PREPEND_SPL is not set
+# end of Firmware Packaging
+# end of SoC
+
+#
+# OS
+#
+CONFIG_OS_API=y
+# CONFIG_OS is not set
+CONFIG_OS_BACKEND_BAREMETAL=y
+# end of OS
+
+#
+# Drivers
+#
+
+#
+# G32S10 Drivers
+#
+# CONFIG_DRIVER_TNPU is not set
+CONFIG_DRIVER_CPM=y
+CONFIG_CPM_ENABLE_STUB=y
+# CONFIG_CPM_PSRAM_HREADY_WAIT is not set
+CONFIG_DRIVER_AON=y
+CONFIG_DRIVER_PM=y
+# CONFIG_DRIVER_USB_PHY is not set
+CONFIG_DRIVER_GPIO=y
+
+#
+# PLIC Driver
+#
+CONFIG_DRIVER_PLIC=y
+# CONFIG_PLIC_ENABLE_DEBUG_HELPERS is not set
+CONFIG_DRIVER_PLIC_V0=y
+# end of PLIC Driver
+
+# CONFIG_DRIVER_PWM is not set
+CONFIG_DRIVER_UART=y
+# CONFIG_UART_ENABLE_DEBUG_HELPERS is not set
+# CONFIG_DRIVER_ADC is not set
+# CONFIG_DRIVER_SFC is not set
+# CONFIG_DRIVER_AIC is not set
+# CONFIG_DRIVER_BUS_MONITOR is not set
+# CONFIG_DRIVER_CAN is not set
+# CONFIG_DRIVER_MSCALER is not set
+
+#
+# JPEG Drivers
+#
+
+#
+# JPEGE
+#
+# CONFIG_DRIVER_JPEGE is not set
+# end of JPEGE
+
+#
+# JPEGD
+#
+# CONFIG_DRIVER_JPEGD is not set
+# end of JPEGD
+# end of JPEG Drivers
+
+# CONFIG_DRIVER_EFUSE is not set
+# CONFIG_DRIVER_TCU is not set
+# CONFIG_DRIVER_OST is not set
+# CONFIG_DRIVER_NEMC is not set
+# CONFIG_DRIVER_TPC is not set
+# CONFIG_DRIVER_WDT is not set
+# CONFIG_DRIVER_VIC is not set
+# CONFIG_DRIVER_I2C is not set
+CONFIG_DRIVER_DMA=y
+# CONFIG_DMA_ENABLE_DEBUG_HELPERS is not set
+# CONFIG_DRIVER_SPI is not set
+# CONFIG_DRIVER_DPU is not set
+# CONFIG_DRIVER_DSI is not set
+# CONFIG_DRIVER_I2D is not set
+# CONFIG_DRIVER_DTRNG is not set
+# CONFIG_DRIVER_HASH is not set
+# CONFIG_DRIVER_PWMA is not set
+# CONFIG_DRIVER_MSC is not set
+# CONFIG_DRIVER_MAC is not set
+# CONFIG_DRIVER_RSA is not set
+# CONFIG_DRIVER_AES is not set
+
+#
+# V0 Small-Core Driver
+#
+CONFIG_G32S10_V0_FRAMEWORK=y
+CONFIG_G32S10_V0_TIMER=y
+# end of V0 Small-Core Driver
+
+# CONFIG_DRIVER_SPI_SLV is not set
+# CONFIG_DRIVER_IPU is not set
+# end of G32S10 Drivers
+
+#
+# IMSIS Drivers
+#
+CONFIG_DRIVER_IRQ=y
+# CONFIG_IRQ_SIMPLE_DISPATCH is not set
+# CONFIG_IRQ_ENABLE_DEBUG_HELPERS is not set
+CONFIG_DRIVER_CONSOLE=y
+CONFIG_DRIVER_CONSOLE_UART_PREINITIALIZED=y
+CONFIG_DRIVER_CONSOLE_UART0=y
+# CONFIG_DRIVER_CONSOLE_UART1 is not set
+CONFIG_DRIVER_CONSOLE_UART_BAUD_RATE_BPS=115200
+CONFIG_DRIVER_HRTIMER=y
+# CONFIG_DRIVER_GPIO_I2C is not set
+# CONFIG_DRIVER_GPIO_SPI is not set
+# end of IMSIS Drivers
+# end of Drivers
+
+#
+# Third Party
+#
+# CONFIG_THIRD_PARTY_LIBMAD is not set
+# CONFIG_THIRD_PARTY_LIBSAMPLERATE is not set
+# CONFIG_THIRD_PARTY_AF_RESAMPLE is not set
+# CONFIG_THIRD_PARTY_NOTCH_FILTER is not set
+# CONFIG_THIRD_PARTY_OPUS is not set
+# end of Third Party
+
+#
+# Devices
+#
+
+#
+# Audio codec devices
+#
+# CONFIG_DEVICE_AUDIO_CODEC_ICODEC is not set
+# CONFIG_DEVICE_AUDIO_CODEC_ES8311 is not set
+# CONFIG_DEVICE_AUDIO_CODEC_FPGA_INNER is not set
+# end of Audio codec devices
+
+#
+# LCD panels
+#
+# end of LCD panels
+
+#
+# Touch panels
+#
+# end of Touch panels
+
+#
+# MAC PHY Devices
+#
+# CONFIG_DEVICE_MAC_PHY_LAN8720A is not set
+# end of MAC PHY Devices
+
+#
+# Wireless Devices
+#
+# CONFIG_DEVICE_WIRELESS is not set
+# end of Wireless Devices
+
+#
+# Camera sensors
+#
+# end of Camera sensors
+# end of Devices
+
+#
+# Middleware
+#
+CONFIG_MIDDLEWARE_PM=y
+CONFIG_MIDDLEWARE_CLK=y
+
+#
+# Shell Middleware
+#
+CONFIG_MIDDLEWARE_SHELL=y
+CONFIG_MIDDLEWARE_SHELL_CONSOLE_IO=y
+# CONFIG_MIDDLEWARE_SHELL_IO_MUX is not set
+CONFIG_MIDDLEWARE_SHELL_LINE_SIZE=128
+CONFIG_MIDDLEWARE_SHELL_ARG_MAX=16
+CONFIG_MIDDLEWARE_SHELL_HISTORY_DEPTH=8
+CONFIG_MIDDLEWARE_SHELL_OUTPUT_BUFFER_SIZE=256
+CONFIG_MIDDLEWARE_SHELL_IDLE_DELAY_MS=10
+
+#
+# Built-in Commands
+#
+CONFIG_MIDDLEWARE_SHELL_CMD_HELP=y
+CONFIG_MIDDLEWARE_SHELL_CMD_HISTORY=y
+CONFIG_MIDDLEWARE_SHELL_CMD_ECHO=y
+CONFIG_MIDDLEWARE_SHELL_CMD_DEVMEM=y
+CONFIG_MIDDLEWARE_SHELL_CMD_GPIO=y
+
+#
+# System monitor commands
+#
+CONFIG_MIDDLEWARE_SHELL_SYSMONITOR_MAX_TASKS=32
+CONFIG_MIDDLEWARE_SHELL_CMD_FREE=y
+CONFIG_MIDDLEWARE_SHELL_CMD_UPTIME=y
+# end of System monitor commands
+# end of Built-in Commands
+# end of Shell Middleware
+
+#
+# Filesystem
+#
+# CONFIG_DFS is not set
+# end of Filesystem
+
+# CONFIG_STORAGE_PARTITION is not set
+# CONFIG_MIDDLEWARE_MSC is not set
+
+#
+# Framebuffer Middleware
+#
+# end of Framebuffer Middleware
+
+#
+# Network Middleware
+#
+
+#
+# lwIP Middleware
+#
+# end of lwIP Middleware
+
+#
+# Network Adapter Middleware
+#
+CONFIG_MIDDLEWARE_NETIF=y
+# end of Network Adapter Middleware
+# end of Network Middleware
+
+#
+# PWM Middleware
+#
+# end of PWM Middleware
+
+#
+# JPEG Middleware
+#
+
+#
+# JPEGE
+#
+# end of JPEGE
+
+#
+# JPEGD
+#
+# end of JPEGD
+# end of JPEG Middleware
+
+#
+# MSCALER Middleware
+#
+# end of MSCALER Middleware
+
+#
+# Step Motor Middleware
+#
+# end of Step Motor Middleware
+
+#
+# MSCALER to JPEGE Middleware
+#
+# end of MSCALER to JPEGE Middleware
+
+#
+# SPI Middleware
+#
+# end of SPI Middleware
+
+#
+# TNPU Middleware
+#
+# end of TNPU Middleware
+
+#
+# WDT Control Middleware
+#
+# CONFIG_MIDDLEWARE_WDT is not set
+# end of WDT Control Middleware
+
+#
+# RSA Middleware
+#
+# end of RSA Middleware
+
+#
+# HASH Middleware
+#
+# end of HASH Middleware
+
+#
+# TPC Middleware
+#
+# end of TPC Middleware
+
+#
+# AES Middleware
+#
+# end of AES Middleware
+
+#
+# I2D Middleware
+#
+# end of I2D Middleware
+
+#
+# SFC Middleware
+#
+# end of SFC Middleware
+
+#
+# Camera middleware
+#
+# end of Camera middleware
+
+#
+# UART Middleware
+#
+# CONFIG_MIDDLEWARE_UART is not set
+# end of UART Middleware
+
+#
+# I2C Middleware
+#
+# end of I2C Middleware
+
+#
+# Audio Middleware
+#
+# CONFIG_MIDDLEWARE_AUDIO_ADAPTER is not set
+# CONFIG_MIDDLEWARE_AUDIO_STREAM is not set
+# CONFIG_MIDDLEWARE_AUDIO_CORE is not set
+# end of Audio Middleware
+
+#
+# DMA Middleware
+#
+# CONFIG_MIDDLEWARE_DMA is not set
+# end of DMA Middleware
+
+#
+# ADC Middleware
+#
+# end of ADC Middleware
+
+#
+# IPU Middleware
+#
+# end of IPU Middleware
+
+#
+# CAN Middleware
+#
+# end of CAN Middleware
+
+#
+# Input Middleware
+#
+# CONFIG_MIDDLEWARE_INPUT is not set
+# end of Input Middleware
+
+#
+# LVGL Middleware
+#
+# end of LVGL Middleware
+# end of Middleware
