@@ -5,6 +5,8 @@
 
   <p><strong>君正 G32S10X 系列 MCU 固件开发套件</strong></p>
 
+  <p><strong>简体中文</strong> | <a href="README.en.md">English</a></p>
+
   <p>
     <a href="https://github.com/ingenic-official/MCU-Sunflower/tree/v1.0-rc"><img src="https://img.shields.io/badge/version-v1.0--rc-0B6BCB" alt="版本 v1.0-rc"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0B6BCB" alt="Apache-2.0 许可证"></a>
