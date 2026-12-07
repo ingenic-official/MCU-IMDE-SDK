@@ -1,0 +1,21 @@
+menu "V0 Small-Core Driver"
+    depends on BUILD_CORE_V0 || G32S10_V1_BOOT_V0
+
+config G32S10_V0_FRAMEWORK
+    bool "Enable V0 small-core LL/HAL driver"
+    default y
+    help
+      Build the V0 small-core complex driver under code/drivers/g32s10/v0.
+      This driver owns the V0 LL and HAL layers after the P0 startup ABI has
+      entered the V0 image.
+
+config G32S10_V0_TIMER
+    bool "Enable V0 CLINT timer"
+    depends on G32S10_V0_FRAMEWORK
+    default y
+    help
+      Enable the V0 systick backend under code/soc/g32s10/system/timer.
+      This provides raw timer count access, compare deadline programming,
+      busy-wait delays, and the V0 im_time/im_systick binding.
+
+endmenu

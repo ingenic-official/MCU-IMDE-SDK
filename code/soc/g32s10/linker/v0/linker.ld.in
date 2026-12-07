@@ -1,0 +1,199 @@
+OUTPUT_ARCH(riscv)
+ENTRY(_reset_entry)
+
+v0_stack_size = @CONFIG_G32S10_V0_STACK_SIZE@;
+v0_uncache_mem_size = @CONFIG_G32S10_V0_UNCACHE_MEM_SIZE@;
+irq_stack_size = 4096;
+
+MEMORY
+{
+    PSRAM (rwx) : ORIGIN = @CONFIG_G32S10_V0_MEM_START@, LENGTH = @CONFIG_G32S10_V0_MEM_SIZE@
+    SRAM_TEXT (rwx) : ORIGIN = @CONFIG_G32S10_V0_SRAM_START@, LENGTH = @CONFIG_G32S10_V0_SRAM_TEXT_SIZE@
+    SRAM_DATA (rw)  : ORIGIN = @CONFIG_G32S10_V0_SRAM_START@ + @CONFIG_G32S10_V0_SRAM_TEXT_SIZE@, LENGTH = @CONFIG_G32S10_V0_SRAM_SIZE@ - @CONFIG_G32S10_V0_SRAM_TEXT_SIZE@ - @SDK_V0_PM_RESERVED_SIZE@
+    /* PM builds reserve the final 1 KiB and expose V0's first 64-byte
+     * partition here. Both configured sizes are zero when PM is disabled. */
+    PM_SRAM (rw) : ORIGIN = @CONFIG_G32S10_V0_SRAM_START@ + @CONFIG_G32S10_V0_SRAM_SIZE@ - @SDK_V0_PM_RESERVED_SIZE@, LENGTH = @SDK_V0_PM_PARTITION_SIZE@
+}
+
+PHDRS
+{
+    text PT_LOAD FLAGS(5);
+    data PT_LOAD FLAGS(6);
+    bss PT_LOAD FLAGS(6);
+    sram_text PT_LOAD FLAGS(5);
+    sram_data PT_LOAD FLAGS(6);
+    sram_bss PT_LOAD FLAGS(6);
+    pm_ctx PT_LOAD FLAGS(6);
+}
+
+SECTIONS
+{
+    .text :
+    {
+        __start = .;
+        KEEP(*(.start_section*))
+        KEEP(*(.text.v0_abi*))
+        __text_start = .;
+        KEEP(*(.text.acc_irq_handlers*))
+        *(.text*)
+        *(.rodata*)
+        *(.srodata*)
+        . = ALIGN(4);
+        __stacktrace_symbol_index_start = .;
+        KEEP(*(SORT(.stacktrace_symbol_index*)))
+        __stacktrace_symbol_index_end = .;
+        KEEP(*(SORT(.stacktrace_symbol_str*)))
+        . = ALIGN(4);
+        __text_end = .;
+    } > PSRAM :text
+
+    .data :
+    {
+        . = ALIGN(4);
+        PROVIDE(__global_pointer$ = . + 0x800);
+        KEEP(*(.v0_abi*))
+        *(.data*)
+        *(.sdata*)
+        . = ALIGN(4);
+    } > PSRAM :data
+
+    .got :
+    {
+        . = ALIGN(4);
+        *(.got*)
+    } > PSRAM :data
+
+    .preinit_array :
+    {
+        . = ALIGN(4);
+        __preinit_array_start = .;
+        KEEP(*(.preinit_array))
+        __preinit_array_end = .;
+    } > PSRAM :data
+
+    .init_array :
+    {
+        . = ALIGN(4);
+        PROVIDE(__init_array_start = .);
+        KEEP(*(SORT(.init_array.*)))
+        KEEP(*(.init_array))
+        PROVIDE(__init_array_end = .);
+    } > PSRAM :data
+
+    .fini_array :
+    {
+        . = ALIGN(4);
+        __fini_array_start = .;
+        KEEP(*(.fini_array))
+        __fini_array_end = .;
+    } > PSRAM :data
+
+    .sram_text :
+    {
+        __sram_text_start = .;
+        KEEP(*(.sram_text_vector*))
+        KEEP(*(.sram_text_exception*))
+        *(.sram_text*)
+        __sram_text_end = .;
+    } > SRAM_TEXT AT> PSRAM :sram_text
+
+    __sram_text_load_start = LOADADDR(.sram_text);
+    __sram_text_load_end = LOADADDR(.sram_text) + SIZEOF(.sram_text);
+
+    .sram_data :
+    {
+        __sram_data_start = .;
+        KEEP(*(.sram_data*))
+        __sram_data_end = .;
+    } > SRAM_DATA AT> PSRAM :sram_data
+
+    .pm_ctx (NOLOAD) :
+    {
+        . = ALIGN(4);
+        KEEP(*(.pm_ctx))
+    } > PM_SRAM :pm_ctx
+
+    .pm_hal_ctx (NOLOAD) :
+    {
+        . = ALIGN(4);
+        KEEP(*(.pm_hal_ctx))
+    } > PM_SRAM :pm_ctx
+
+    ASSERT((SIZEOF(.pm_ctx) + SIZEOF(.pm_hal_ctx)) <= LENGTH(PM_SRAM),
+           "V0 PM metadata exceeds the V0 retention SRAM partition")
+
+    __sram_data_load_start = LOADADDR(.sram_data);
+    __sram_data_load_end = LOADADDR(.sram_data) + SIZEOF(.sram_data);
+    __image_copy_end = __sram_data_load_end;
+
+    .sram_bss (NOLOAD) :
+    {
+        __sram_bss_start = .;
+        *(.sram_bss*)
+        __sram_bss_end = .;
+        . = ALIGN(16);
+        _irq_stack_start = .;
+        . = . + irq_stack_size;
+        _irq_stack_end = .;
+        . = ALIGN(8);
+        user_stack_mem = .;
+        _user_stack_start = .;
+        . = . + v0_stack_size;
+        _user_stack_end = .;
+    } > SRAM_DATA :sram_bss
+
+    .bss __image_copy_end (NOLOAD) :
+    {
+        . = ALIGN(4);
+        __bss_start = .;
+        *(.sbss*)
+        *(.bss*)
+        *(COMMON)
+        . = ALIGN(4);
+        __bss_end = .;
+    } > PSRAM :bss
+
+    .uncache_mem (NOLOAD) : ALIGN(4K)
+    {
+        uncache_mem = .;
+        . += v0_uncache_mem_size;
+    } > PSRAM :bss
+
+    .user_heap (NOLOAD) :
+    {
+        . = ALIGN(8);
+        _user_heap_start = .;
+        . = ORIGIN(PSRAM) + LENGTH(PSRAM);
+        _user_heap_end = .;
+        _end = .;
+    } > PSRAM :bss
+
+    /DISCARD/ :
+    {
+        *(.dynbss)
+        *(.dynstr)
+        *(.dynamic)
+        *(.interp)
+        *(.hash)
+        *(.gnu.*)
+        *(.plt)
+        *(.got.plt)
+        *(.rel.plt)
+        *(.rel.dyn)
+        *(.comment*)
+        *(.eh_frame*)
+        *(.eh_frame_hdr*)
+    }
+}
+
+ASSERT(_reset_entry == _start, "V0 _reset_entry must alias _start")
+ASSERT(main_entry == _reset_entry + 0x80, "V0 main_entry must stay at _reset_entry + 0x80")
+ASSERT(__image_copy_end <= __bss_start, "V0 image copy end must precede BSS")
+ASSERT(ORIGIN(SRAM_TEXT) == 0x12000000, "V0 realtime code banks must start at 0x12000000")
+ASSERT(LENGTH(SRAM_TEXT) == 0x8000, "V0 realtime code banks must be low 32 KiB")
+ASSERT(ORIGIN(SRAM_DATA) == 0x12008000, "V0 realtime data banks must start at 0x12008000")
+ASSERT((ORIGIN(SRAM_DATA) + LENGTH(SRAM_DATA)) == ORIGIN(PM_SRAM), "V0 realtime data banks must end before the PM retention window")
+ASSERT(LENGTH(PM_SRAM) == @SDK_V0_PM_PARTITION_SIZE@, "V0 PM metadata partition size mismatch")
+ASSERT((ORIGIN(PM_SRAM) + @SDK_V0_PM_RESERVED_SIZE@) == 0x12010000, "The V0 SRAM and PM retention windows must end at 0x12010000")
+ASSERT((__sram_text_start >= ORIGIN(SRAM_TEXT)) && (__sram_text_end <= (ORIGIN(SRAM_TEXT) + LENGTH(SRAM_TEXT))), "V0 realtime code must stay in low SRAM banks")
+ASSERT((__sram_data_start >= ORIGIN(SRAM_DATA)) && (_user_stack_end <= (ORIGIN(SRAM_DATA) + LENGTH(SRAM_DATA))), "V0 realtime data and stack must stay in high SRAM banks")

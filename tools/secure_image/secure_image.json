@@ -1,0 +1,32 @@
+{
+    "cfg_path": "",
+    "crypto": {
+        "private_key_path": "",
+        "aes_key": "",
+        "aes_iv": "",
+        "aes_mode": null,
+        "aes_key_cfg_mode": null,
+        "spl_body_encrypt": false
+    },
+    "partitions": [
+        {
+            "name": "uboot",
+            "offset": "0x0",
+            "size": "0x800000"
+        },
+        {
+            "name": "fs",
+            "offset": "0x800000",
+            "size": "0x2800000"
+        },
+        {
+            "name": "data",
+            "offset": "0x3000000",
+            "size": "0x5000000"
+        }
+    ],
+    "protect": [
+        "fs"
+    ],
+    "schema_version": 1
+}

@@ -1,0 +1,4 @@
+mainmenu "SDK Configuration"
+
+source "code/Kconfig"
+source "tools/secure_image/secure_image.Kconfig"

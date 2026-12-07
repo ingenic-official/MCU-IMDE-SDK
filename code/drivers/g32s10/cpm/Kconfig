@@ -1,0 +1,27 @@
+menuconfig DRIVER_CPM
+    bool "CPM driver"
+    default y
+    help
+      Build the clock and gate driver for the G32S10 clock and power
+      management controller.
+
+if DRIVER_CPM
+
+config CPM_ENABLE_STUB
+    bool "Build cpm HAL as stub"
+    default n
+    help
+      Build CPM HAL APIs as no-op stubs. When enabled, CPM public APIs keep
+      their symbols for link compatibility but do not access CPM/AON hardware.
+
+config CPM_PSRAM_HREADY_WAIT
+    bool "Make PSRAM AHB2AXI wait for the AXI handshake before HREADY"
+    default n
+    help
+      Set MPRIO0.CH5_HREADY_SEL (bit30) and CH6_HREADY_SEL (bit31) so the PSRAM
+      AHB2AXI bridge returns HREADY only after the AXI write handshake. Both
+      bits must be set: while either bit is 0 the bridge can return HREADY
+      early, and a DMA master may get its completion interrupt before the data
+      it wrote can be read back. The reset value of both bits is 0.
+
+endif

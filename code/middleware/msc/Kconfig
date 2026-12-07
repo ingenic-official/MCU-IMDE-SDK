@@ -1,0 +1,14 @@
+menuconfig MIDDLEWARE_MSC
+    bool "SD/eMMC/SDIO protocol and storage stack"
+    select DRIVER_MSC
+    select DRIVER_GPIO
+    select DRIVER_CPM
+    select DRIVER_IRQ
+    select DRIVER_HRTIMER
+    select STORAGE_PARTITION
+    select OS_API
+    default n
+    help
+      Build the MSC protocol, block-storage, and partition integration.
+      Board device registration and controller pin selection remain fixed in
+      the BSP; this option does not select an attachment or pin group.

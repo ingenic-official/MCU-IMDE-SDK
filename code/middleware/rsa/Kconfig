@@ -1,0 +1,10 @@
+menu "RSA Middleware"
+
+config MIDDLEWARE_RSA
+    bool "RSA raw modular-exponentiation middleware"
+    depends on DRIVER_RSA && OS_API
+    help
+      Build the synchronous raw RSA modular-exponentiation middleware.
+      RSA completion uses the controller IRQ and an internal thread waiter;
+
+endmenu

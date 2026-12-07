@@ -1,0 +1,39 @@
+menu "Time services"
+
+config TIME_SERVICE
+    bool "Time capability layer"
+    depends on BUILD_CORE_V1
+    depends on MIDDLEWARE_NET_LWIP
+    select THIRD_PARTY_CJSON
+    default n
+    help
+      NTP client, timezone handling, the local-time facade and a
+      synchronisation worker that owns the query/retry/back-off policy. The
+      SDK has no hardware RTC, so the service keeps a software UTC clock
+      anchored to the monotonic timebase; it becomes valid after the first
+      NTP sync and is read through the im_time_* API (libc time() is not
+      overridden). When the network service component is enabled the worker
+      also waits for the Wi-Fi link before each attempt.
+
+config TIME_PERSIST
+    bool "Persist the configuration"
+    depends on TIME_SERVICE
+    default y
+    help
+      Keep the time configuration (auto-sync switch, NTP server and timezone)
+      in /data/time_config.json. With this off the component never touches the
+      filesystem: every value lives in RAM, survives only until reset, and the
+      application must set the NTP server on each boot.
+
+config TIME_BUILD_EXAMPLES
+    bool "Build time service examples"
+    depends on TIME_SERVICE && BUILD_CORE_V1 && NET_WIFI_SERVICE
+    default n
+    help
+      Build the time service example application: join the configured Wi-Fi
+      network, start the sync worker (which queries NTP immediately and
+      retries on failure), then print the current UTC and local time once a
+      minute. The Wi-Fi driver and service must be enabled, which the example
+      defconfig does.
+
+endmenu

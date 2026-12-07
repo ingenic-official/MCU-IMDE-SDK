@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>官网文档暂未完成</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;background:#f7f9fc;color:#1d2736;font:15px/1.8 system-ui,sans-serif}main{max-width:680px;margin:12vh auto;padding:32px;border:1px solid #e2e8f0;background:#fff}code{color:#21448d}a{color:#21448d}</style>
+
+<style id="offline-polish-style">
+  html { scroll-behavior: auto !important; }
+  #my_header_0001_0 {
+    background: rgba(255, 255, 255, .96) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: 0 1px 3px rgba(29, 39, 54, .06) !important;
+  }
+  #my_header_0001_0 .search-box input { transition: none !important; }
+  #my_header_0001_0 .search-box input:focus { box-shadow: 0 0 0 2px rgba(8, 59, 148, .12) !important; }
+  .offline-hidden { display: none !important; }
+  .docs-sidebar-left, .docs-sidebar-right, #docs, .markdown-body { scroll-behavior: auto !important; }
+  .docs-sidebar-right { max-height: calc(100vh - 88px); overflow-y: auto; }
+  .docs-sidebar-right.offline-toc-empty { display: none !important; }
+  .docs-wrapper:has(.docs-sidebar-right.offline-toc-empty) .docs-main-content { margin-right: 0 !important; }
+  .docs-sidebar-right .toc-list { max-height: calc(100vh - 150px); overflow-y: auto; padding-right: 4px; }
+  .docs-sidebar-right .toc-link { white-space: normal; overflow-wrap: anywhere; }
+  .toc-link.active { color: #083b94 !important; border-left-color: #083b94 !important; background: #edf3ff !important; }
+  .offline-tree-caret {
+    width: 7px;
+    height: 7px;
+    margin: 0 4px 0 2px;
+    border-right: 1.5px solid #7b8797;
+    border-bottom: 1.5px solid #7b8797;
+    transform: rotate(-45deg);
+    transition: transform .16s ease;
+    flex: 0 0 auto;
+  }
+  .tree-node.expanded > .tree-title .offline-tree-caret { transform: rotate(45deg); }
+  .docs-main-content { padding-top: 36px !important; }
+  .site-footer { background-image: none !important; background: #23354e !important; }
+  #docs img { content-visibility: auto; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  }
+</style>
+</head><body><main><h1>官网文档暂未完成</h1>
+<p>该入口在官网当前 G32S10X 版本中指向尚未发布的页面。</p>
+<p><a href="./index.html">返回 G32S10X 文档首页</a></p>
+</main>
+<script id="offline-polish-runtime">
+(() => {
+  const offlineHost = /^(?:127\.0\.0\.1|localhost)$/.test(location.hostname)
+    || location.protocol === 'file:';
+  if (!offlineHost) return;
+
+  document.querySelectorAll('img:not([loading])').forEach((image) => {
+    image.setAttribute('loading', 'lazy');
+    image.setAttribute('decoding', 'async');
+  });
+  document.querySelectorAll('.overview-section .section-heading h2').forEach((heading, index) => {
+    heading.id = index === 0 ? 'features' : index === 1 ? 'product-matrix' : 'offline-section-' + (index + 1);
+  });
+
+  const toc = document.querySelector('.docs-sidebar-right');
+  const article = document.querySelector('article.markdown-body');
+  if (toc && article) {
+    const headings = [...article.querySelectorAll('h2[id], h3[id]')]
+      .filter((heading) => heading.id && heading.textContent.trim());
+    const list = toc.querySelector('.toc-list');
+    if (headings.length && list) {
+      list.replaceChildren();
+      for (const heading of headings) {
+        const item = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = '#' + heading.id;
+        link.className = 'toc-link';
+        link.textContent = heading.textContent.trim();
+        item.appendChild(link);
+        list.appendChild(item);
+      }
+      toc.classList.remove('offline-toc-empty');
+    } else {
+      toc.classList.add('offline-toc-empty');
+    }
+    if (headings.length) {
+      const links = [...toc.querySelectorAll('.toc-link')];
+      const update = (index) => {
+        links.forEach((link, linkIndex) => link.classList.toggle('active', linkIndex === index));
+      };
+      const observer = new IntersectionObserver((entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((left, right) => left.boundingClientRect.top - right.boundingClientRect.top)[0];
+        if (visible) update(headings.indexOf(visible.target));
+      }, { rootMargin: '-88px 0px -65% 0px', threshold: 0 });
+      headings.forEach((heading) => observer.observe(heading));
+      update(0);
+      toc.addEventListener('click', (event) => {
+        const link = event.target.closest?.('a.toc-link');
+        if (!link) return;
+        const target = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+        if (!target) return;
+        event.preventDefault();
+        target.scrollIntoView({ behavior: 'instant', block: 'start' });
+        update(headings.indexOf(target));
+      });
+    }
+  }
+
+  const table = document.querySelector('.matrix-table-wrap');
+  if (table) table.style.height = '';
+})();
+</script>
+</body></html>

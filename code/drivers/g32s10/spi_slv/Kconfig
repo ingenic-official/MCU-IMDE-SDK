@@ -1,0 +1,16 @@
+menuconfig DRIVER_SPI_SLV
+    bool "SPI_SLV driver"
+    default n
+    select DRIVER_CPM
+    help
+      Enable the G32S10 SPI_SLV controller driver.
+
+if DRIVER_SPI_SLV
+
+config SPI_SLV_ENABLE_DEBUG_HELPERS
+    bool "SPI_SLV debug helper APIs"
+    default n
+    help
+      Enable optional SPI_SLV register dump helpers in the HAL layer.
+
+endif

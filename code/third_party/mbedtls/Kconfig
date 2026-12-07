@@ -1,0 +1,8 @@
+config THIRD_PARTY_MBEDTLS
+    bool "Enable mbed TLS 2.25 third-party library"
+    default n
+    help
+      Build the mbed TLS 2.25 third-party source files. Selected automatically
+      by COMPONENT_ALIYUN_SDK; enable it directly to share the library with
+      other modules. A configuration without COMPONENT_ALIYUN_SDK must provide
+      its own "long HAL_Random(void)" for the entropy source.

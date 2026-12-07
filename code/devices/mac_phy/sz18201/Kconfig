@@ -1,0 +1,6 @@
+config DEVICE_MAC_PHY_SZ18201
+    bool "SZ18201 Ethernet PHY device"
+    select DEVICE_MAC_PHY
+    default n
+    help
+      Build the MotorComm SZ18201 external Ethernet PHY device driver.

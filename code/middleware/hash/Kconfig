@@ -1,0 +1,14 @@
+menu "HASH Middleware"
+
+config MIDDLEWARE_HASH
+    bool "HASH streaming middleware"
+    depends on DRIVER_HASH && OS_API
+    help
+      Build the synchronous HASH middleware.
+      The middleware accepts byte-oriented streaming input and uses HASH DMA,
+      MRD IRQ, and an internal thread waiter for synchronous completion.
+      DMA staging buffers are caller-owned; padding, tail handling, cache
+      maintenance, address conversion, timeout, and digest formatting remain
+      in middleware.
+
+endmenu

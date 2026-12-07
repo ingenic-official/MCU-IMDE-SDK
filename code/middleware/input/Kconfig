@@ -1,0 +1,12 @@
+menu "Input Middleware"
+
+config MIDDLEWARE_INPUT
+    bool "Input event framework"
+    depends on OS_API
+    help
+      Build the device-oriented input event framework. Device drivers
+      (touch panels, keys...) register named input devices and report events
+      into a per-device FIFO; applications open a device by name and block
+      until an event is available.
+
+endmenu

@@ -1,0 +1,10 @@
+config DEVICE_SENSOR_SC035_DVP
+    bool "SC035HGS DVP camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_I2C
+    default n
+    help
+      Build the SC035HGS DVP sensor core for 640x480 RAW8 capture.
+      The sensor runs its 10-bit RAW internally, but CON3 only carries D0-D7,
+      so the DVP port and the camera middleware see 8-bit RAW. Board resources
+      are provided by the BSP camera port; the CIM/ISP pair follows the camera
+      index the board registers the sensor under.

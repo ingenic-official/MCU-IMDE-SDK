@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "kconfig": "app/Kconfig",
+  "defconfigRoots": [
+    "app/config"
+  ]
+}

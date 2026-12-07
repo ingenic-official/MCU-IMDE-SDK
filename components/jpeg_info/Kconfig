@@ -1,0 +1,39 @@
+menu "JPEG info and picture store"
+
+config JPEG_INFO
+    bool "JPEG info and picture store"
+    depends on BUILD_CORE_V1
+    default n
+    help
+      Build the JPEG info and picture store components.
+
+if JPEG_INFO
+
+config JPEG_INFO_PROTO
+    bool "JPEG info protocol"
+    default y
+    help
+      Build the APP15 JPEG metadata protocol library.
+
+config PIC_STORE
+    bool "Picture store"
+    depends on SOC_SERIES_G32S10 && BUILD_CORE_V1 && OS && OS_BACKEND_FREERTOS && DFS
+    default n
+    help
+      Build the asynchronous JPEG/NV12 picture store. The application supplies
+      the YYYYMMDD date and hour for each stored frame; the store does not read
+      the board RTC.
+
+config JPEG_INFO_BUILD_EXAMPLES
+    bool "Build component examples"
+    depends on JPEG_INFO_PROTO && PIC_STORE && BUILD_CORE_V1
+    depends on !IMVF_BUILD_EXAMPLES
+    depends on DFS && DFS_ELMFAT && MIDDLEWARE_MSC
+    default n
+    help
+      Build the JPEG info and picture store examples as the firmware
+      application. Edit main.c to choose which example runs.
+
+endif
+
+endmenu

@@ -1,0 +1,257 @@
+menu "IMVF video framework"
+
+config IMVF
+    bool "IMVF runtime"
+    depends on BUILD_CORE_V1
+    default y
+    help
+      Build the IMVF graph, camera capture, frame lifetime and subscriber
+      runtime. IMVF uses the current SDK middleware APIs.
+
+if IMVF
+
+config IMVF_ENABLE_CAMERA
+    bool "Camera capture backend"
+    depends on MIDDLEWARE_CAMERA
+    default y
+
+config IMVF_ENABLE_JPEGD
+    bool "JPEG software decoder backend"
+    select THIRD_PARTY_JPEG_TURBO
+    select OS_API
+    default n
+    help
+      Build the synchronous JPEG decoder service and its TurboJPEG backend.
+      Output formats are NV12, NV21, YUYV, I420, RGB888, RGB565, and ARGB8888.
+      The caller owns the output buffer. JPEGD hardware is not required.
+
+config IMVF_ENABLE_H264D
+    bool "H.264 software decoder backend"
+    depends on !OS_FREERTOS_USE_HEAP4
+    select THIRD_PARTY_TINYH264
+    default n
+
+config IMVF_ENABLE_JPEGE
+    bool "JPEG encoder backend"
+    depends on MIDDLEWARE_JPEGE
+    default y
+
+config IMVF_ENABLE_H264_SW
+    bool "H.264 software encoder"
+    depends on THIRD_PARTY_X264
+
+config IMVF_ENABLE_I2D
+    bool "I2D processing"
+    depends on MIDDLEWARE_I2D
+    default n
+
+config IMVF_ENABLE_SCALER
+    bool "Scaler processing"
+    depends on MIDDLEWARE_MSCALER
+    default n
+
+config IMVF_ENABLE_DISPLAY
+    bool "Display pipeline"
+    depends on MIDDLEWARE_FB
+    default n
+
+config IMVF_ENABLE_IPU
+    bool "IPU display composition"
+    depends on IMVF_ENABLE_DISPLAY && MIDDLEWARE_IPU
+    default n
+
+config IMVF_ENABLE_LVGL
+    bool "LVGL display layer adapter"
+    depends on IMVF_ENABLE_DISPLAY && MIDDLEWARE_LVGL
+    default n
+    help
+      Version-neutral provider and output handoff for the selected LVGL port.
+      The configured display backend determines which compositions are supported.
+
+config IMVF_ENABLE_OSD
+    bool "Software OSD box drawing"
+    default n
+    help
+      Draw boxes into writable NV12, NV21, GREY, RGB565, or ARGB8888 images.
+      Standalone drawing does not require camera, display, or hardware IPU.
+      The display pipeline can also render submitted OSD boxes when enabled.
+
+config IMVF_ENABLE_DEBUG
+    bool "Frame debug capture"
+    depends on DFS
+    default n
+
+config IMVF_ENABLE_IMG_CIRCULAR_BUFFER
+    bool "Image circular buffer"
+    default y
+
+config IMVF_BUILD_EXAMPLES
+    bool "Build IMVF examples"
+    depends on IMVF && BUILD_CORE_V1
+    default n
+    help
+      Select one IMVF example application.  The selected example is compiled
+      as the firmware application; unrelated examples are not compiled.
+
+if IMVF_BUILD_EXAMPLES
+
+choice
+    prompt "IMVF example selection"
+    default IMVF_EXAMPLE_NONE
+
+config IMVF_EXAMPLE_CAM_I2D_LVGL
+    bool "Camera1 I2D + LVGL borrowed UI"
+    depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && MIDDLEWARE_LVGL
+    select IMVF_ENABLE_LVGL
+    depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D
+    help
+      Compile only im_vf_cam_i2d_lvgl.c. It starts automatically and reports memory;
+      no mode switching or example shell command is required.
+
+config IMVF_EXAMPLE_EXTERNAL_I2D_LVGL
+    bool "External pixel STREAM + static LVGL borrowed UI"
+    depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && MIDDLEWARE_LVGL
+    select IMVF_ENABLE_LVGL
+    depends on IMVF_ENABLE_I2D
+    help
+      Compile only im_vf_external_i2d_lvgl.c. It starts automatically and reports memory;
+      no mode switching or example shell command is required.
+
+config IMVF_EXAMPLE_IMAGE_LVGL
+    bool "Static IMAGE + LVGL borrowed UI"
+    depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && MIDDLEWARE_LVGL
+    select IMVF_ENABLE_LVGL
+    help
+      Compile only im_vf_image_lvgl.c. It starts automatically and reports memory;
+      no mode switching or example shell command is required.
+
+config IMVF_EXAMPLE_PROVIDER_LVGL
+    bool "Independent PROVIDER + LVGL borrowed UI"
+    depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && MIDDLEWARE_LVGL
+    select IMVF_ENABLE_LVGL
+    help
+      Compile only im_vf_provider_lvgl.c. It starts automatically and reports memory;
+      no mode switching or example shell command is required.
+
+config IMVF_EXAMPLE_LVGL_DISPLAY
+    bool "LVGL-only display, no STREAM"
+    depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && MIDDLEWARE_LVGL
+    select IMVF_ENABLE_LVGL
+    help
+      Compile only im_vf_lvgl_display.c. It starts automatically and reports memory;
+      no mode switching or example shell command is required.
+
+config IMVF_EXAMPLE_EXTERNAL_I2D_LVGL_COPY
+    bool "External pixel STREAM + explicit LVGL UI copy"
+    depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && MIDDLEWARE_LVGL
+    select IMVF_ENABLE_LVGL
+    depends on IMVF_ENABLE_I2D
+    help
+      Compile only im_vf_external_i2d_lvgl_copy.c. It starts automatically and reports memory;
+      no mode switching or example shell command is required.
+
+config IMVF_EXAMPLE_EXTERNAL_I2D_LVGL_CACHED
+    bool "SD JPEG decode + cached external STREAM + LVGL"
+    depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && MIDDLEWARE_LVGL
+    select IMVF_ENABLE_LVGL
+    depends on IMVF_ENABLE_I2D && IMVF_ENABLE_JPEGD
+    depends on DFS && DFS_MSC_ADAPTER && MIDDLEWARE_MSC
+    help
+      Read photo_01.jpg and photo_02.jpg from /mscblk1p0, decode each JPEG to
+      NV12, rotate with I2D, and compose with dynamic LVGL UI through IPU.
+      Files must be color 640x480 JPEGs. The UI refreshes independently
+      between photos using the latest decoded video cache.
+
+config IMVF_EXAMPLE_NONE
+    bool "None"
+
+config IMVF_EXAMPLE_X264
+    bool "x264 examples"
+    depends on IMVF_ENABLE_H264_SW && DFS
+config IMVF_EXAMPLE_H264_DECODE
+    bool "H.264 decode"
+    depends on IMVF_ENABLE_H264D && DFS && MIDDLEWARE_MSC && OS_BACKEND_FREERTOS
+
+config IMVF_EXAMPLE_JPEGD
+    bool "JPEG software decode to RAW files"
+    depends on IMVF_ENABLE_JPEGD && DFS
+    help
+      Decode one JPEG and save one RAW file in the selected output format.
+      Select the output format with JPEGD_OUTPUT_FORMAT in im_vf_jpegd_example.c.
+
+config IMVF_EXAMPLE_CAM_RAW
+    bool "Camera raw"
+    depends on IMVF_ENABLE_CAMERA
+
+config IMVF_EXAMPLE_EXTERNAL_INPUT
+    bool "External image data input"
+    help
+      Submit one embedded image through the public Graph input API and
+      receive it in an input-stage subscriber. No camera, display or SD
+      card is required. Set the sample file and its image layout directly
+      in im_vf_external_input.c.
+
+config IMVF_EXAMPLE_CAM_JPEGE
+    bool "Camera JPEG"
+    depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_JPEGE
+
+config IMVF_EXAMPLE_CAM_DUAL_RAW_UVC
+    bool "Dual camera RAW circular buffer to MJPEG UVC"
+    depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_SCALER && IMVF_ENABLE_JPEGE
+    depends on IMVF_ENABLE_IMG_CIRCULAR_BUFFER
+    depends on DEVICE_SENSOR_GC0308_DVP && BOARD_G32S107_EVB
+    depends on USB_GADGET_UVC
+    help
+      Capture two GC0308 DVP cameras as full-rate RAW NV12 streams. The
+      IMVF subscribers copy frames into two application circular buffers;
+      one business worker drains both buffers, scales only the selected
+      source to 1280x960, encodes JPEG and sends MJPEG through UVC.
+
+config IMVF_EXAMPLE_CAM_I2D
+    bool "Camera I2D"
+    depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D
+
+config IMVF_EXAMPLE_CAM_MULTI_STREAM
+    bool "Camera multi stream"
+    depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D
+
+config IMVF_EXAMPLE_CAM_I2D_DISPLAY_JPEGE
+    bool "Camera I2D display JPEG"
+    depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D && IMVF_ENABLE_DISPLAY && IMVF_ENABLE_JPEGE && IMVF_ENABLE_OSD
+
+config IMVF_EXAMPLE_CAM_I2D_SCALER_DISPLAY
+    bool "Camera I2D scaler display"
+    depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D && IMVF_ENABLE_SCALER && IMVF_ENABLE_DISPLAY
+
+config IMVF_EXAMPLE_CAM_I2D_IPU_DISPLAY
+    bool "Camera I2D IPU display"
+    depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D && IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && IMVF_ENABLE_OSD
+
+config IMVF_EXAMPLE_CAM_I2D_IPU_UI_OVERLAY
+    bool "Camera I2D IPU UI overlay"
+    depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D && IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && IMVF_ENABLE_OSD && MIDDLEWARE_LVGL
+    select IMVF_ENABLE_LVGL
+
+config IMVF_EXAMPLE_CAM_I2D_DISPLAY_OSD
+    bool "Camera I2D display OSD"
+    depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D && IMVF_ENABLE_DISPLAY && IMVF_ENABLE_OSD
+
+endchoice
+
+if IMVF_EXAMPLE_JPEGD
+
+config IMVF_JPEGD_EXAMPLE_INPUT_FILE
+    string "Input JPEG path"
+    default "/mscblk1p0/jpeg_b.jpg"
+
+config IMVF_JPEGD_EXAMPLE_OUTPUT_DIR
+    string "RAW output directory (must already exist)"
+    default "/mscblk1p0"
+
+endif
+
+endif
+
+endif
+
+endmenu

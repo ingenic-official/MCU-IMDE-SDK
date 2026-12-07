@@ -1,0 +1,9 @@
+config DEVICE_AUDIO_CODEC_ICODEC
+    bool "G32S10 internal audio codec device"
+    default n
+    depends on SOC_SERIES_G32S10
+    select DEVICE_AUDIO_CODEC
+    select DRIVER_AIC
+    select DRIVER_ICODEC
+    help
+      Build the audio codec device adapter for the G32S10 internal ADC codec.

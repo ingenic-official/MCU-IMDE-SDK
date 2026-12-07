@@ -1,0 +1,10 @@
+menu "TPC Middleware"
+
+config MIDDLEWARE_TPC
+    bool "TPC print-task middleware"
+    depends on DRIVER_TPC && DRIVER_IRQ && OS_API
+    help
+      Build the task-oriented TPC middleware with cyclic DMA window handling,
+      IRQ event delivery, timeout handling, and board platform adapters.
+
+endmenu

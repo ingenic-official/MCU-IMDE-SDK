@@ -1,0 +1,131 @@
+menu "Bluetooth services"
+
+config BT_SERVICE
+    bool "Bluetooth capability layer"
+    depends on BUILD_CORE_V1
+    depends on MIDDLEWARE_BT
+    select THIRD_PARTY_CJSON
+    default n
+    help
+      Capability layer on top of the SDK Bluetooth driver abstraction
+      (im_bt_ops_t in code/middleware/net/net_adapter/wireless/bt): persisted
+      enable switch, boot-time start policy, status aggregation and the audio
+      playback port.
+
+      The shell `bt` command and the application HMI call this layer, so the
+      same policy applies whether Bluetooth is turned on from the console or
+      from the settings page. A controller driver publishes its im_bt_ops_t
+      table with im_bt_register_ops(); without one the service reports
+      IM_ERR_NOT_READY and can be initialised again later.
+
+config BT_SERVICE_LINK_KEY_STORE_PERSIST
+    bool "Persist Classic link keys under /data"
+    depends on BT_SERVICE
+    depends on DFS
+    default y
+    help
+      Store pairings in /data/bt_link_keys.bin so a peer keeps its bond across
+      reboots. This requires a filesystem and a writable /data mount.
+
+      Without DFS or with this option disabled the store keeps the bonds in
+      RAM only: pairing and reconnects work until the next boot, and no file
+      I/O is attempted. That is the right choice for a product that has no
+      filesystem, and it avoids the "cannot create link-key file" warning.
+
+config BT_SERVICE_AUTO_DISCOVERABLE
+    bool "Stop advertising while a peer is connected"
+    depends on BT_SERVICE
+    depends on BT_SERVICE_AUDIO_SINK
+    default y
+    help
+      The service stops advertising when an ACL link comes up and resumes it
+      when the link drops, so a second peer cannot connect while the first one
+      is active. The backend reports the link events; a backend without event
+      support keeps advertising as before.
+
+      The manual `bt discoverable on|off` command still works, but the next
+      link transition applies the automatic policy again.
+
+config BT_SERVICE_BUILD_EXAMPLES
+    bool "Build Bluetooth service examples"
+    depends on BT_SERVICE
+    depends on BT_SERVICE_AUDIO_SINK || BT_SERVICE_AUDIO_SOURCE
+    default n
+    help
+      Compile one of the examples under components/bt/examples as the firmware
+      application. Select the directory with -D SDK_APP_DIR at configure time;
+      the example follows the A2DP role selected by the defconfig.
+
+if BT_SERVICE_BUILD_EXAMPLES
+
+choice
+    prompt "Bluetooth service example"
+    default BT_SERVICE_EXAMPLE_SINK
+    help
+      The Sink example turns the board into a speaker; the Source example
+      scans for a peer and streams to it. Sink needs BT_SERVICE_AUDIO_SINK,
+      Source needs BT_SERVICE_AUDIO_SOURCE. WIRELESS_SKW6621_BT builds both
+      capabilities; each example chooses its startup role explicitly.
+
+config BT_SERVICE_EXAMPLE_SINK
+    bool "A2DP Sink speaker"
+    depends on BT_SERVICE_AUDIO_SINK
+
+config BT_SERVICE_EXAMPLE_SOURCE
+    bool "A2DP Source transmitter"
+    depends on BT_SERVICE_AUDIO_SOURCE
+
+endchoice
+
+endif # BT_SERVICE_BUILD_EXAMPLES
+
+config BT_SERVICE_AUDIO_SINK
+    bool "Bluetooth audio sink playback capability"
+    depends on BT_SERVICE
+    depends on IMAF && IMAF_PLAYER && IMAF_FORMAT_CONVERT
+    default n
+    help
+      Build the PCM playback port used by an A2DP Sink role. It feeds decoded
+      Bluetooth audio (44.1/48 kHz stereo) into an IMAF Player stream; the
+      Player owns the input queue, format conversion, prefill and underrun
+      policy, and this port only applies the AVRCP volume and maps the
+      Bluetooth stream lifecycle to player open/close.
+
+      The application/board owns the shared Player and initialises it with the
+      board output format; the port never configures the hardware. Format
+      conversion lets the Bluetooth source rate and channel count differ from
+      that output.
+
+      This is the single boundary between Bluetooth and audio; the Bluetooth
+      profile code does not call the Player directly.
+
+config BT_SERVICE_AUDIO_SOURCE
+    bool "Bluetooth audio source role"
+    depends on BT_SERVICE
+    depends on IMAF
+    select IMAF_DECODER
+    select THIRD_PARTY_LIBMAD
+    select IMAF_MP3_DECODER
+    select THIRD_PARTY_AF_RESAMPLE
+    select IMAF_FORMAT_CONVERT
+    default n
+    help
+      The capability layer drives an A2DP Source: it exposes Classic device
+      scanning and connection, and sends selected WAV/MP3/S16LE PCM files over SBC.
+      Pairing opens A2DP but does not start playback before a file is selected.
+
+      Both capabilities are compiled for SKW6621. Runtime role switching
+      releases the old endpoint before creating the new one.
+
+config BT_SERVICE_AUDIO_SINK_VOLUME_BOOST
+    int "Bluetooth sink volume boost (%)"
+    depends on BT_SERVICE_AUDIO_SINK
+    range 100 200
+    default 150
+    help
+      Extra gain applied to Bluetooth PCM in addition to the peer's AVRCP
+      absolute volume. 100 is the unboosted level; the default 150 makes the
+      loudest phone setting 1.5x louder. Samples are saturated, so clipping
+      is bounded rather than wrapping. Lower this if loud music distorts.
+
+endmenu

@@ -1,0 +1,10 @@
+menu "Devices"
+
+source "code/devices/codec/Kconfig"
+source "code/devices/lcd/Kconfig"
+source "code/devices/touch/Kconfig"
+source "code/devices/mac_phy/Kconfig"
+source "code/devices/wireless/Kconfig"
+source "code/devices/camera/Kconfig"
+
+endmenu

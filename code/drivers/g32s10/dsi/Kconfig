@@ -1,0 +1,17 @@
+config DRIVER_DSI
+    bool "MIPI DSI driver"
+    default n
+    select DRIVER_CPM
+    help
+      Build the G32S10 MIPI DSI host and D-PHY TX driver.
+
+if DRIVER_DSI
+
+config DSI_ENABLE_DEBUG_HELPERS
+    bool "Enable DSI debug helper code"
+    default n
+    help
+      Build DSI helper code used during debugging, such as
+      register/state dump functions.
+
+endif

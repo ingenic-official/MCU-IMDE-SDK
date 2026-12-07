@@ -1,0 +1,4 @@
+config DRIVER_ICODEC
+    bool
+    help
+      Build the G32S10 internal ADC codec driver.

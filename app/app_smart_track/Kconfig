@@ -1,0 +1,58 @@
+config APP_SMART_TRACK
+    bool "Smart-track detection"
+    depends on BUILD_CORE_V1
+    # The detection pages use the home navigation and shared UI modules.
+    select APPLICATION_HOME
+    select COMPONENT_HMI
+    # Camera capture chain: VIC -> camera middleware -> GC0308 sensor.
+    select DRIVER_VIC
+    select DRIVER_I2C
+    select MIDDLEWARE_I2C
+    select DRIVER_IRQ
+    select MIDDLEWARE_CAMERA
+    select DEVICE_SENSOR_GC0308_DVP
+    select IMVF
+    select IMVF_ENABLE_CAMERA
+    select IMVF_ENABLE_JPEGE
+    select IMVF_ENABLE_IMG_CIRCULAR_BUFFER
+    select IMAE
+    # JPEG encoder chain used by snapshot capture.
+    select DRIVER_JPEGE
+    select MIDDLEWARE_JPEGE
+    # Inference and image processing chain.
+    select ENABLE_AIE
+    select SAVE_AIE_CONTEXT
+    select DRIVER_I2D
+    select DRIVER_IPU
+    select DRIVER_TNPU
+    select DRIVER_PWM
+    select DRIVER_TCU
+    select MIDDLEWARE_I2D
+    select MIDDLEWARE_IPU
+    select MIDDLEWARE_TNPU
+    select IMVF_ENABLE_I2D
+    select IMVF_ENABLE_DISPLAY
+    select IMVF_ENABLE_IPU
+    select IMVF_ENABLE_LVGL
+    select IMVF_ENABLE_OSD
+    select COMPONENT_ALGORITHM
+    select COMPONENT_ALGORITHM_MULTI_OBJ
+    # Pan/tilt motors and their storage.
+    select MIDDLEWARE_MSC
+    select MIDDLEWARE_STEP_MOTOR
+    select DFS_MSC_ADAPTER
+    select DFS_ELMFAT
+    # Snapshot store and profiling helpers.
+    select JPEG_INFO
+    select JPEG_INFO_PROTO
+    select PIC_STORE
+    select DEBUG_TOOLS
+    select DEBUG_TOOLS_TIME_STATS
+    default n
+    help
+      Smart-track detection application: GC0308 camera, AIE/TNPU inference,
+      image processing, pan/tilt motors and the detection pages. Can be
+      combined with System settings; UVC must be selected alone.
+
+comment "Smart track needs the IMVF camera backend"
+    depends on APP_SMART_TRACK && !IMVF

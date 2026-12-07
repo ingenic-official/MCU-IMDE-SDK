@@ -1,0 +1,7 @@
+menuconfig DEVICE_LCD_FW070TFT_V40M12
+    bool "FW070TFT-V40M12 7\" 1024x600 MIPI DSI panel"
+    depends on DRIVER_DPU && DRIVER_DSI && OS
+    select DRIVER_GPIO
+    help
+      FW070TFT-V40M12 with a JD9165BA controller. Uses RGB888 video
+      over two MIPI DSI data lanes (D0/D1).

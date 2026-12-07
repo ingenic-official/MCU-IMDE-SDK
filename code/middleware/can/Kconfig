@@ -1,0 +1,11 @@
+menu "CAN Middleware"
+
+config MIDDLEWARE_CAN
+    bool "CAN transfer middleware"
+    depends on DRIVER_CAN && OS_API && DRIVER_IRQ && !IRQ_SIMPLE_DISPATCH
+    select MIDDLEWARE_DMA
+    help
+      Build the CAN middleware with polling, interrupt, DMA, timeout,
+      waiter, receive-queue and cache management.
+
+endmenu

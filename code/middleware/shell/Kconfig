@@ -1,0 +1,356 @@
+menu "Shell Middleware"
+
+config MIDDLEWARE_SHELL
+    bool "Shell middleware"
+    default y if DRIVER_CONSOLE
+    help
+      Build the modular middleware shell. The default backend uses the IMSIS
+      console driver, but the shell core is designed around an IO adapter.
+
+config MIDDLEWARE_SHELL_CONSOLE_IO
+    bool "Use console driver as shell IO"
+    depends on MIDDLEWARE_SHELL && DRIVER_CONSOLE
+    default y
+    help
+      Bind the default shell IO adapter to driver_console.
+
+config MIDDLEWARE_SHELL_IO_MUX
+    bool "Shell IO multiplexer (console plus sessions)"
+    depends on MIDDLEWARE_SHELL
+    default n
+    select LIB_RING_MEM
+    help
+      Route the shell IO through a multiplexer that merges the console with up
+      to four byte-stream sessions. Output is forwarded to the console and to
+      every session, so all terminals share one shell instance (one command
+      table, one line being edited at a time). Required by the telnet backend,
+      which feeds remote sessions into the same shell. Session queues are
+      lib/ring_mem byte FIFOs (LIB_RING_MEM).
+
+config MIDDLEWARE_SHELL_IO_TELNET
+    bool "Serve the shell over telnet"
+    depends on MIDDLEWARE_SHELL_IO_MUX && MIDDLEWARE_NET_LWIP
+    select MIDDLEWARE_NET_LWIP_TELNET
+    default n
+    help
+      Register the shell as the consumer of the telnet server middleware
+      (code/middleware/net/lwip/telnet), so a telnet client gets the same
+      command line as the serial console. Console and telnet sessions share one
+      shell instance, so only one line is edited at a time and output is shown
+      on every attached terminal. This option only wires the sessions into the
+      shell IO multiplexer; whether the server listens at boot is a network
+      policy, see CONFIG_MIDDLEWARE_NET_LWIP_TELNET_AUTOSTART.
+
+config MIDDLEWARE_SHELL_TASK
+    bool
+    default y if MIDDLEWARE_SHELL && OS
+    help
+      Create a shell task from im_shell_start() when OS support is enabled.
+
+config MIDDLEWARE_SHELL_LINE_SIZE
+    int "Shell input line size"
+    depends on MIDDLEWARE_SHELL
+    range 32 512
+    default 128
+
+config MIDDLEWARE_SHELL_ARG_MAX
+    int "Shell max argument count"
+    depends on MIDDLEWARE_SHELL
+    range 4 32
+    default 16
+
+config MIDDLEWARE_SHELL_HISTORY_DEPTH
+    int "Shell history depth"
+    depends on MIDDLEWARE_SHELL
+    range 0 32
+    default 8
+
+config MIDDLEWARE_SHELL_OUTPUT_BUFFER_SIZE
+    int "Shell printf buffer size"
+    depends on MIDDLEWARE_SHELL
+    range 64 1024
+    default 256
+
+config MIDDLEWARE_SHELL_IDLE_DELAY_MS
+    int "Shell idle delay in milliseconds"
+    depends on MIDDLEWARE_SHELL
+    range 1 1000
+    default 10
+
+config MIDDLEWARE_SHELL_TASK_STACK_SIZE
+    int "Shell task stack size in bytes"
+    depends on MIDDLEWARE_SHELL_TASK
+    range 1024 32768
+    default 4096
+
+menu "Built-in Commands"
+    depends on MIDDLEWARE_SHELL
+
+config MIDDLEWARE_SHELL_CMD_HELP
+    bool "help command"
+    default y
+
+config MIDDLEWARE_SHELL_CMD_HISTORY
+    bool "history command"
+    default y
+
+config MIDDLEWARE_SHELL_CMD_ECHO
+    bool "echo command"
+    default y
+
+config MIDDLEWARE_SHELL_CMD_DEVMEM
+    bool "devmem command"
+    default y
+    help
+      Enable a debug command that directly reads or writes memory/register
+      addresses. Keep this disabled in production firmware.
+
+config MIDDLEWARE_SHELL_CMD_GPIO
+    bool "gpio commands"
+    depends on DRIVER_GPIO
+    default y
+    help
+      Enable shell commands for GPIO level, function, and pad attribute
+      inspection and configuration.
+
+menu "System monitor commands"
+    depends on MIDDLEWARE_SHELL
+
+config MIDDLEWARE_SHELL_SYSMONITOR_MAX_TASKS
+    int "system monitor maximum tasks"
+    range 8 64
+    default 32
+    help
+      Static task capacity shared by top and thread_list, including OS tasks.
+      Exceeding this limit reports an error instead of showing partial data.
+      Reduce this value to save RAM on products with fewer tasks.
+
+config MIDDLEWARE_SHELL_CMD_FREE
+    bool "free command"
+    default y
+    help
+      Enable a command that displays allocator-specific heap statistics.
+
+config MIDDLEWARE_SHELL_CMD_THREAD_LIST
+    bool "thread_list command"
+    depends on OS && OS_BACKEND_FREERTOS
+    default y
+    help
+      Enable a diagnostic command that lists FreeRTOS task states and runtime.
+
+config MIDDLEWARE_SHELL_CMD_TOP
+    bool "top command"
+    depends on OS && OS_BACKEND_FREERTOS
+    default y
+    help
+      Enable a task CPU runtime monitor with foreground and background modes.
+
+config MIDDLEWARE_SHELL_SYSMONITOR_TOP_INTERVAL_S
+    int "top default sampling interval in seconds"
+    depends on MIDDLEWARE_SHELL_CMD_TOP
+    range 1 3600
+    default 3
+    help
+      Default interval used by top when -d is not specified. The top command
+      can override this value for one invocation with -d seconds.
+
+config MIDDLEWARE_SHELL_CMD_UPTIME
+    bool "uptime command"
+    default y
+    help
+      Enable a command that displays monotonic system uptime.
+
+config MIDDLEWARE_SHELL_CMD_CAT_CLK
+    bool "cat_clk command"
+    depends on SOC_SERIES_G32S10 && MIDDLEWARE_CLK && !CPM_ENABLE_STUB
+    default y
+    help
+      Enable the Linux-style cat_clk command for the G32S10 CPM clock tree.
+
+endmenu
+
+config MIDDLEWARE_SHELL_CMD_NEMC
+    bool "nemc commands"
+    depends on DRIVER_NEMC
+    default n
+    help
+      Enable a shell command that dumps NEMC registers for diagnostics.
+
+config MIDDLEWARE_SHELL_CMD_EFUSE
+    bool "efuse commands"
+    depends on MIDDLEWARE_EFUSE
+    default y
+    help
+      Enable the efuse_tool command: dump every EFUSE segment, read or program
+      bytes at an absolute OTP offset, or run the scboot provisioning flow.
+      A transfer must stay inside one logical segment, and programming is
+      irreversible.
+
+config MIDDLEWARE_SHELL_CMD_PWM
+    bool "pwm commands"
+    depends on MIDDLEWARE_PWM
+    default y
+    help
+      Enable shell commands for PWM output configuration and updates.
+
+config MIDDLEWARE_SHELL_CMD_I2C
+    bool "i2c commands"
+    depends on DRIVER_I2C && DRIVER_GPIO && DRIVER_CPM
+    default y
+    help
+      Enable I2C bus scan and master read/write diagnostic commands.
+
+config MIDDLEWARE_SHELL_CMD_ADC
+    bool "adc commands"
+    depends on MIDDLEWARE_ADC
+    default y
+    help
+      Enable ADC diagnostic commands backed by the ADC acquisition middleware.
+
+config MIDDLEWARE_SHELL_CMD_TPC
+    bool "TPC commands"
+    depends on MIDDLEWARE_TPC
+    default y
+    help
+      Enable TPC diagnostic shell commands backed by the TPC middleware.
+
+config MIDDLEWARE_SHELL_CMD_TCU
+    bool "tcu commands"
+    depends on DRIVER_TCU
+    default n
+    help
+      Enable the TCU register dump diagnostic command.
+
+config MIDDLEWARE_SHELL_CMD_MSC
+    bool "MSC commands"
+    depends on MIDDLEWARE_MSC
+    default n
+    help
+      Enable direct SD/eMMC byte read and write diagnostic commands.
+
+config MIDDLEWARE_SHELL_CMD_SPI
+    bool "spi commands"
+    depends on DRIVER_SPI && MIDDLEWARE_SPI && DRIVER_GPIO
+    default y
+    help
+      Enable SPI full-duplex read/write diagnostics through a logical SPI bus.
+      Software GPIO chip select and backend hardware chip select are both supported.
+
+config MIDDLEWARE_SHELL_CMD_HASH
+    bool "hash command"
+    depends on MIDDLEWARE_HASH && DFS
+    default n
+    help
+      Enable file HASH digest diagnostics through HASH middleware.
+
+config MIDDLEWARE_SHELL_CMD_SPI_SLV
+    bool "spi_slv command"
+    depends on MIDDLEWARE_SPI_SLV && MIDDLEWARE_SHELL_TASK
+    default y
+    help
+      Enable the interrupt-driven SPI_SLV read/write diagnostic command.
+
+config MIDDLEWARE_SHELL_CMD_USB
+    bool "usb command"
+    depends on USB_DRIVER
+    default y
+    help
+      Enable the USB command.
+
+config MIDDLEWARE_SHELL_CMD_PING
+    bool "ping command"
+    depends on MIDDLEWARE_NET_LWIP
+    default y
+    help
+      Enable an lwIP raw-socket ICMP echo command for network diagnostics.
+
+config MIDDLEWARE_SHELL_CMD_NET_INFO
+    bool "net_info command"
+    depends on MIDDLEWARE_NET_LWIP
+    default y
+    help
+      Enable a command that lists lwIP network interfaces and their IP
+      configuration.
+
+config MIDDLEWARE_SHELL_CMD_NET_CONFIG
+    bool "net_config command"
+    depends on MIDDLEWARE_NET_LWIP
+    default y
+    help
+      Enable a command that configures lwIP network interfaces at runtime
+      (static IPv4 address, interface up/down, default route interface).
+
+config MIDDLEWARE_SHELL_CMD_IPERF
+    bool "iperf command"
+    depends on MIDDLEWARE_NET_LWIP
+    default y
+    help
+      Enable a lightweight lwIP socket throughput test command.
+
+config MIDDLEWARE_SHELL_CMD_TFTP
+    bool "tftp command"
+    depends on MIDDLEWARE_NET_LWIP && DFS
+    depends on MIDDLEWARE_NET_TFTP_CLIENT || MIDDLEWARE_NET_TFTP_SERVER
+    default n
+    help
+      Enable the `tftp` command, a thin CLI over the TFTP network service
+      (code/middleware/net/lwip/tftp/im_tftp.c). The available subcommands
+      follow the enabled roles: `tftp get` / `tftp put` need
+      CONFIG_MIDDLEWARE_NET_TFTP_CLIENT, while `tftp start` (peer downloads and
+      uploads below CONFIG_MIDDLEWARE_NET_TFTP_ROOT_DIR) needs
+      CONFIG_MIDDLEWARE_NET_TFTP_SERVER. The lwIP TFTP app keeps a single
+      transfer state, so only one transfer runs at a time.
+
+config MIDDLEWARE_SHELL_CMD_MAC_PHY
+    bool "mac_phy command"
+    depends on MIDDLEWARE_NET_ADAPTER_ETH
+    default y
+    help
+      Enable an Ethernet PHY MDIO register debug command for the active lwIP
+      Ethernet netif.
+
+config MIDDLEWARE_SHELL_CMD_WIFI
+    bool "wifi command"
+    depends on MIDDLEWARE_NET_ADAPTER_WIFI
+    default y
+    help
+      Enable a WiFi control and diagnostics shell command
+      (mode, scan, scan_results, join, ap, get_rssi, get_link_info, etc.).
+
+config MIDDLEWARE_SHELL_CMD_BT
+    bool "bt command"
+    depends on BT_SERVICE
+    default y
+    help
+      Enable the unified Bluetooth control command. One `bt <action>` command
+      covers every backend: init/on/off, status, discoverable, connect,
+      disconnect, pair, forget and volume. The driver registers an im_bt_ops_t
+      table and the bt_service capability layer owns the persisted switch, so
+      the command does not depend on the chip vendor.
+
+config IPU_ENABLE_SHELL_COMMAND
+    bool "Enable IPU shell command"
+    depends on DRIVER_IPU
+    default n
+    help
+      Enable the IPU shell command for file-based OSD/CSC processing and
+      in-memory self-tests.
+
+config MIDDLEWARE_SHELL_CMD_DFS
+    bool "dfs commands"
+    depends on DFS
+    default y
+    help
+      Register direct filesystem commands such as ls, cd, pwd, mkdir, rm, cp,
+      mv, write, mkfs, and df.
+
+config MIDDLEWARE_SHELL_CMD_BUS_MONITOR
+    bool "bus_monitor command"
+    depends on DRIVER_BUS_MONITOR
+    default y
+    help
+      Display Bus Monitor channel counters and optional estimated bandwidth.
+
+endmenu
+
+endmenu

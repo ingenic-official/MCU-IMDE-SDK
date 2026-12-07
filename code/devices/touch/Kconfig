@@ -1,0 +1,7 @@
+menu "Touch panels"
+
+source "code/devices/touch/ft6236/Kconfig"
+source "code/devices/touch/gt9xx/Kconfig"
+source "code/devices/touch/st7102/Kconfig"
+
+endmenu

@@ -1,0 +1,402 @@
+menu "Common"
+
+menu "Build Options"
+
+choice SDK_OPTIMIZATION_LEVEL
+    prompt "Compiler optimization level"
+    default SDK_OPTIMIZATION_SIZE
+    help
+      Select the C compiler optimization flag used for firmware sources.
+
+config SDK_OPTIMIZATION_NONE
+    bool "No optimization (-O0)"
+    help
+      Disable compiler optimization.
+
+config SDK_OPTIMIZATION_DEBUG
+    bool "Optimize for debugging (-Og)"
+    help
+      Enable optimizations suitable for source-level debugging.
+
+config SDK_OPTIMIZATION_O1
+    bool "Optimize (-O1)"
+    help
+      Enable basic compiler optimization.
+
+config SDK_OPTIMIZATION_O2
+    bool "Optimize more (-O2)"
+    help
+      Enable the common speed optimization level.
+
+config SDK_OPTIMIZATION_O3
+    bool "Optimize most (-O3)"
+    help
+      Enable more aggressive speed optimizations.
+
+config SDK_OPTIMIZATION_SIZE
+    bool "Optimize for size (-Os)"
+    help
+      Optimize code size. This is the default firmware build behavior.
+
+config SDK_OPTIMIZATION_FAST
+    bool "Optimize fast (-Ofast)"
+    help
+      Enable aggressive optimizations that may relax strict language rules.
+
+endchoice
+
+config SDK_OPTIMIZATION_FLAG
+    string
+    default "-O0" if SDK_OPTIMIZATION_NONE
+    default "-Og" if SDK_OPTIMIZATION_DEBUG
+    default "-O1" if SDK_OPTIMIZATION_O1
+    default "-O2" if SDK_OPTIMIZATION_O2
+    default "-O3" if SDK_OPTIMIZATION_O3
+    default "-Ofast" if SDK_OPTIMIZATION_FAST
+    default "-Os"
+
+endmenu
+
+menu "Runtime Checks"
+
+config SDK_PARAM_CHECK
+    bool "Enable shared parameter-check framework"
+    default y
+    help
+      Enable the common parameter-check macros and failure recording hooks.
+
+config SDK_HAL_PARAM_CHECK
+    bool "Enable HAL parameter checks"
+    default y
+    depends on SDK_PARAM_CHECK
+    help
+      Keep public HAL argument validation enabled.
+
+config SDK_LL_PARAM_CHECK
+    bool "Enable LL parameter checks"
+    default n
+    depends on SDK_PARAM_CHECK
+    help
+      Enable runtime LL argument validation. Disable this for tighter hot-path
+      timing once higher layers already guarantee valid inputs.
+
+config SDK_STATE_CHECK
+    bool "Enable state checks"
+    default y
+    depends on SDK_PARAM_CHECK
+    help
+      Enable runtime state-machine consistency checks (IM_*_STATE_CHECK_*).
+      These verify that a module is in the expected state before an operation
+      proceeds. Disable to drop state checks in fully validated call paths.
+
+config SDK_INTERNAL_CHECK
+    bool "Enable internal invariant checks"
+    default y
+    depends on SDK_PARAM_CHECK
+    help
+      Enable SDK-internal invariant checks (IM_*_INTERNAL_CHECK_*). These
+      guard invariants that callers cannot influence directly, such as
+      internal buffer indices and ownership state.
+
+config SDK_PARAM_CHECK_RECORD
+    bool "Record parameter-check failure metadata"
+    default y
+    depends on SDK_PARAM_CHECK
+    help
+      Keep the first and latest failed check metadata for diagnostics.
+
+config SDK_PARAM_CHECK_DEBUG_BREAK
+    bool "Call debug hook on parameter-check failure"
+    default n
+    depends on SDK_PARAM_CHECK
+    help
+      Call im_check_port_debug_break() after non-fatal parameter-check
+      failures. Keep this disabled for normal runtime error handling.
+
+config SDK_ASSERT_ENABLE
+    bool "Enable SDK assertions"
+    default y
+    help
+      Enable IM_ASSERT() and IM_UNREACHABLE() runtime checks.
+
+config SDK_ASSERT_HALT
+    bool "Halt on SDK assertion failure"
+    default y
+    depends on SDK_ASSERT_ENABLE
+    help
+      Enter im_check_port_panic() after an assertion failure.
+
+endmenu
+
+menu "Logging"
+
+# The logger is not interrupt safe: a line is formatted into a buffer on the
+# caller stack, the formatted queue is serialized through the backend lock, and
+# the storage sink enters DFS or the medium driver, which may both wait for the
+# device. IM_LOG*() must not be called from interrupt context; interrupts that
+# must stay short should record a flag or a counter and log it from task context.
+
+config SDK_LOG_COMPILETIME_LEVEL
+    int "Compile-time log level"
+    range 0 5
+    default 3
+    help
+      Maximum log level compiled into IM_LOG* macros.
+      0=ASSERT, 1=ERROR, 2=WARN, 3=INFO, 4=DEBUG, 5=VERBOSE.
+
+config SDK_LOG_LINE_BUFFER_SIZE
+    int "Log line buffer size"
+    range 64 4096
+    default 512
+    help
+      Per-line formatting buffer size in bytes, including the trailing NUL.
+
+config SDK_LOG_QUEUE_DEPTH
+    int "Maximum queued log lines"
+    range 1 128
+    default 64
+    help
+      Maximum number of formatted log lines that can wait for backend
+      output. Each slot holds one full line buffer, so 64 lines cost about
+      32 KiB with the default 512-byte line size. Lines logged while a
+      storage medium is not mounted or initialized remain here for in-order
+      replay. When full, the oldest boot lines are kept and later lines are
+      still sent to serial and counted as dropped.
+
+choice SDK_LOG_TIMESTAMP_FORMAT
+    prompt "Log timestamp format"
+    default SDK_LOG_TIMESTAMP_SEC_US
+    help
+      Select how the IM_LOG prefix renders the log timestamp. Both layouts
+      keep the full microsecond resolution and only differ in how the
+      seconds field is laid out.
+
+config SDK_LOG_TIMESTAMP_SEC_US
+    bool "Seconds with microseconds ([<sec>.<us>])"
+    help
+      Render the timestamp as seconds since boot with a microsecond
+      fraction, for example "[4295.123456]".
+
+config SDK_LOG_TIMESTAMP_HHMMSS_US
+    bool "Wall-clock style ([<hh>:<mm>:<ss>.<us>])"
+    help
+      Render the timestamp as hours, minutes and seconds since boot with a
+      microsecond fraction, for example "[01:11:35.123456]".
+
+endchoice
+
+config SDK_LOG_INCLUDE_FUNCTION
+    bool "Include function name in log prefix"
+    default n
+    help
+      Include __func__ in formatted log prefixes.
+
+config SDK_LOG_OUTPUT_SERIAL
+    bool "Serial console log output"
+    default y
+    help
+      Compile the serial console sink in. Lines are written through
+      im_log_port_output(), which a board can override. The output
+      destination is fixed at build time and cannot be changed at runtime.
+
+config SDK_LOG_OUTPUT_STORAGE
+    bool "Storage medium log output (eMMC/SD/flash)"
+    default n
+    depends on MIDDLEWARE_MSC || MIDDLEWARE_SFC_NOR || MIDDLEWARE_SFC_NAND
+    help
+      Compile the storage sink in: formatted lines are stored on the
+      selected medium. Both outputs are independent, so enable serial,
+      storage, or both; the choice is made at build time and cannot be
+      changed at runtime. Disabling both makes the default backend a silent
+      sink; use SDK_LOG_COMPILETIME_LEVEL or im_log_set_enabled() to drop
+      the formatting cost as well.
+
+if SDK_LOG_OUTPUT_STORAGE
+
+choice SDK_LOG_STORAGE_MEDIUM
+    prompt "Log storage medium"
+    default SDK_LOG_STORAGE_MEDIUM_EMMC if MIDDLEWARE_MSC
+    default SDK_LOG_STORAGE_MEDIUM_FLASH
+    help
+      Physical medium that carries the log: an eMMC or SD card partition
+      handled by the MSC middleware, or a NOR/NAND flash partition. The file
+      backend mounts it (mscblk0pN / mscblk1pN / the flash partition), the
+      raw backend writes it directly.
+
+config SDK_LOG_STORAGE_MEDIUM_EMMC
+    bool "eMMC"
+    depends on MIDDLEWARE_MSC
+
+config SDK_LOG_STORAGE_MEDIUM_SD
+    bool "SD card"
+    depends on MIDDLEWARE_MSC
+
+config SDK_LOG_STORAGE_MEDIUM_FLASH
+    bool "Flash (NOR/NAND partition)"
+    depends on MIDDLEWARE_SFC_NOR || MIDDLEWARE_SFC_NAND
+
+endchoice
+
+choice SDK_LOG_STORAGE_BACKEND
+    prompt "Log storage format"
+    default SDK_LOG_STORAGE_BACKEND_RAW if SDK_LOG_STORAGE_MEDIUM_FLASH && (MIDDLEWARE_SFC_NOR || MIDDLEWARE_SFC_NAND) && !DFS
+    default SDK_LOG_STORAGE_BACKEND_FS
+    help
+      Text files are readable through a mounted filesystem at run time; raw
+      writes the lines straight into the partition with no filesystem in the
+      path.
+
+config SDK_LOG_STORAGE_BACKEND_FS
+    bool "Text file on a mounted DFS filesystem"
+    depends on DFS
+
+config SDK_LOG_STORAGE_BACKEND_RAW
+    bool "Raw ring written directly to the storage partition"
+    depends on ((SDK_LOG_STORAGE_MEDIUM_EMMC || SDK_LOG_STORAGE_MEDIUM_SD) && MIDDLEWARE_MSC) || (SDK_LOG_STORAGE_MEDIUM_FLASH && (MIDDLEWARE_SFC_NOR || MIDDLEWARE_SFC_NAND))
+    help
+      The partition named by SDK_LOG_STORAGE_RAW_DEVICE is used as a ring of
+      units, each stamped with a 12-byte header (magic, sequence number and
+      filled length); when a unit fills up the ring moves on and the oldest
+      unit is erased (flash) or overwritten (eMMC/SD). A dump tool sorts the
+      units by their sequence number to restore the log in time order. Point
+      it at a partition that no filesystem mounts and no other module writes.
+
+endchoice
+
+if SDK_LOG_STORAGE_BACKEND_FS
+
+config SDK_LOG_STORAGE_FILE_PATH
+    string "Log file path"
+    default "/mscblk0p0/log/elog.txt" if SDK_LOG_STORAGE_MEDIUM_EMMC
+    default "/mscblk1p0/log/elog.txt" if SDK_LOG_STORAGE_MEDIUM_SD
+    default "/log/elog.txt" if SDK_LOG_STORAGE_MEDIUM_FLASH
+    help
+      Absolute DFS path of the active log file. Parent directories are
+      created automatically. For flash media this must name a partition
+      that is actually mounted, e.g. /<partition_name>/log/elog.txt. The
+      first path component must be the mount point; this keeps startup lines
+      from being written into the ramdisk directory before the real volume is
+      mounted.
+
+config SDK_LOG_STORAGE_FILE_MAX_SIZE
+    int "Maximum log file size in bytes"
+    range 0 16777216
+    default 1048576
+    help
+      Rotate the log file once it reaches this size. 0 disables size based
+      rotation.
+
+config SDK_LOG_STORAGE_FILE_COUNT
+    int "Rotated log file count"
+    range 1 16
+    default 3
+    help
+      Number of older rotated log files to keep (file.1 .. file.N).
+
+config SDK_LOG_STORAGE_FSYNC_EVERY_LINE
+    bool "Synchronize the log file after every line"
+    default n
+    help
+      Call fsync() after each accepted line so a power loss keeps the most
+      recent line. This adds one medium synchronization per line and slows
+      down logging.
+
+endif
+
+if SDK_LOG_STORAGE_BACKEND_RAW
+
+config SDK_LOG_STORAGE_RAW_DEVICE
+    string "Log partition name"
+    default "log"
+    depends on SDK_LOG_STORAGE_MEDIUM_FLASH
+    help
+      Flash partition (NOR or NAND) that carries the log, by the name the
+      Burner parameter block gives it.
+
+config SDK_LOG_STORAGE_RAW_MSC_PARTITION
+    int "eMMC/SD partition index"
+    depends on SDK_LOG_STORAGE_MEDIUM_EMMC || SDK_LOG_STORAGE_MEDIUM_SD
+    range 0 7
+    default 0
+    help
+      Index of the card partition used by the ring, as in mscblkNpX. Use a
+      partition that no filesystem mounts: when DFS is enabled the MSC
+      adapter auto-mounts every partition it can, so an unformatted one is
+      the safe choice.
+
+config SDK_LOG_STORAGE_RAW_MSC_MAX_KIB
+    int "Maximum eMMC/SD RAW ring size (KiB)"
+    depends on SDK_LOG_STORAGE_MEDIUM_EMMC || SDK_LOG_STORAGE_MEDIUM_SD
+    range 128 2097152
+    default 8192
+    help
+      Upper bound for the RAW ring on eMMC/SD, in KiB. The effective ring
+      uses the smaller of this value and the partition size, then divides it
+      into at most 256 units. Each unit is at least 32 KiB and is rounded up
+      to the card logical block size. A smaller value makes the full-ring
+      wrap test practical without writing a large card.
+
+endif
+
+endif
+
+endmenu
+
+menu "Debug Options"
+
+config SDK_GDB_DEBUG_INFO
+    bool "Generate GDB debug information (-ggdb)"
+    default n
+    help
+      Generate debug information for GDB independently of the optimization
+      level. This does not configure or enable JTAG/CJTAG hardware.
+
+      -O0 -ggdb
+        Step through startup or register setup line by line.
+        Code can be larger, which matters for V0 SRAM-only builds.
+
+      -Og -ggdb
+        Use for everyday debugging with some optimization.
+
+      -O1 -ggdb
+        Investigate behavior in an optimized build. Stepping may jump
+        between lines, and some variables may be optimized out.
+
+      Either -g or -ggdb is sufficient for source-level debugging. With
+      -ggdb enabled, there is no need to add -g manually.
+      Disabling this option does not remove debug information requested by
+      the CMake build type (for example, Debug).
+
+config SDK_KEEP_FRAME_POINTER
+    bool "Keep frame pointer (-fno-omit-frame-pointer)"
+    default n
+    help
+      Keep frame pointers to assist stack unwinding during debugging.
+      This can increase code size and register pressure.
+
+config SDK_ENABLE_DEBUG_HELPERS
+    bool "Enable debug helper code"
+    default n
+    help
+      Build module-internal helper code used during debugging, such as
+      register/state dump functions.
+
+config SDK_GENERATE_DISASM
+    bool "Generate annotated disassembly (.disasm)"
+    default n
+    help
+      Generate an objdump disassembly with source annotations for firmware
+      images. This is useful for debugging and code-size analysis, but can
+      add significant time and disk usage to routine builds.
+
+config SDK_GENERATE_DUMP
+    bool "Generate instruction-only disassembly (.dump)"
+    default n
+    help
+      Generate an instruction-only objdump disassembly for the primary
+      firmware image. This is usually redundant with the annotated .disasm
+      and can be enabled separately when a source-free dump is needed.
+
+endmenu
+
+endmenu

@@ -1,0 +1,19 @@
+menu "SoC"
+
+choice
+    prompt "SoC Series"
+    default SOC_SERIES_G32S10
+
+config SOC_SERIES_G32S10
+    bool "G32S10"
+    select DRIVER_IRQ
+    help
+      Select the G32S10 SoC series.
+
+endchoice
+
+if SOC_SERIES_G32S10
+    source "code/soc/g32s10/Kconfig"
+endif
+
+endmenu

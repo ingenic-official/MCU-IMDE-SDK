@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/../../.." && pwd)"
+IMDE_DIR="${PROJECT_ROOT}/tools/imde"
+
+# Detect platform
+case "$(uname -s)" in
+    Linux)   _PLATFORM="linux" ;;
+    Darwin)
+        _PLATFORM="macos"
+        if [ "$(uname -m)" = "arm64" ]; then
+            _PLATFORM="macos-arm64"
+        fi
+        ;;
+    MINGW*|MSYS*|CYGWIN*) _PLATFORM="windows" ;;
+    *)       _PLATFORM="unknown" ;;
+esac
+
+# Bundled python paths
+_BUNDLED_PYTHON_DIR="${PROJECT_ROOT}/tools/python/${_PLATFORM}"
+if [ "${_PLATFORM}" = "windows" ]; then
+    _BUNDLED_PYTHON="${_BUNDLED_PYTHON_DIR}/python.exe"
+else
+    _BUNDLED_PYTHON="${_BUNDLED_PYTHON_DIR}/bin/python3"
+fi
+
+# Use bundled python if available
+if [ -f "${_BUNDLED_PYTHON}" ]; then
+    export PATH="${_BUNDLED_PYTHON_DIR}/bin:${_BUNDLED_PYTHON_DIR}:${PATH}"
+    exec "${_BUNDLED_PYTHON}" "${IMDE_DIR}/imde.py" --project-dir "${PROJECT_ROOT}" "$@"
+fi
+
+# Try system python
+if command -v python3 >/dev/null 2>&1 && python3 -c "import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)" >/dev/null 2>&1; then
+    PYTHON=python3
+elif command -v python >/dev/null 2>&1 && python -c "import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)" >/dev/null 2>&1; then
+    PYTHON=python
+else
+    # No usable python found — download bundled python
+    echo "IMDE: Python 3.10+ not found. Downloading bundled Python..." >&2
+
+    # Map platform to archive name — sync with imde.json python.packagesByPlatform
+    case "${_PLATFORM}" in
+        windows) _ARCHIVE="cpython-3.10.15+20241016-x86_64-pc-windows-msvc-install_only.tar.gz" ;;
+        linux)   _ARCHIVE="cpython-3.10.15+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz" ;;
+        macos)        _ARCHIVE="cpython-3.10.15+20241016-x86_64-apple-darwin-install_only.tar.gz" ;;
+        macos-arm64)  _ARCHIVE="cpython-3.10.20+20260510-aarch64-apple-darwin-install_only.tar.gz" ;;
+        *)
+            echo "error: unsupported platform '${_PLATFORM}'. Install Python 3.10+ manually." >&2
+            exit 1
+            ;;
+    esac
+
+    _URL="ftp://ingenic_mcu@ftp.ingenic.com.cn/Ingenic-MCU/IMDE/python/${_ARCHIVE}"
+    _FTP_HOST="${IMDE_FTP_HOST:-ftp.ingenic.com.cn}"
+    _FTP_FALLBACK="${IMDE_FTP_ADDRESS:-60.173.195.78}"
+    _URL_FALLBACK="${_URL//${_FTP_HOST}/${_FTP_FALLBACK}}"
+    _TMP_ARCHIVE="${_BUNDLED_PYTHON_DIR}/${_ARCHIVE}"
+
+    mkdir -p "${_BUNDLED_PYTHON_DIR}"
+
+    # Download from the company FTP. Keep the password in the environment only.
+    _FTP_USER="${IMDE_FTP_USERNAME:-ingenic_mcu}"
+    _FTP_PASSWORD="${IMDE_FTP_PASSWORD:-}"
+    if command -v curl >/dev/null 2>&1; then
+        _curl_rc=0
+        _curl_log="$(mktemp)"
+        curl --fail --show-error --user "${_FTP_USER}:${_FTP_PASSWORD}" --progress-bar -o "${_TMP_ARCHIVE}" "${_URL}" 2>"${_curl_log}" || _curl_rc=$?
+        if [ "${_curl_rc}" -ne 0 ] && grep -Eqi 'resolve|name or service|getaddrinfo|connection refused|timed out|unreachable' "${_curl_log}"; then
+            echo "IMDE: FTP host unreachable; retrying via fallback address..." >&2
+            rm -f "${_TMP_ARCHIVE}"
+            if ! curl --fail --user "${_FTP_USER}:${_FTP_PASSWORD}" --progress-bar -o "${_TMP_ARCHIVE}" "${_URL_FALLBACK}"; then
+                rm -f "${_curl_log}" "${_TMP_ARCHIVE}"
+                exit 1
+            fi
+        elif [ "${_curl_rc}" -ne 0 ]; then
+            cat "${_curl_log}" >&2
+            rm -f "${_curl_log}"
+            exit "${_curl_rc}"
+        fi
+        rm -f "${_curl_log}"
+    elif command -v wget >/dev/null 2>&1; then
+        _wget_rc=0
+        _wget_log="$(mktemp)"
+        wget --ftp-user="${_FTP_USER}" --ftp-password="${_FTP_PASSWORD}" -q --show-progress -O "${_TMP_ARCHIVE}" "${_URL}" 2>"${_wget_log}" || _wget_rc=$?
+        if [ "${_wget_rc}" -ne 0 ] && grep -Eqi 'resolve|name or service|getaddrinfo|connection refused|timed out|unreachable' "${_wget_log}"; then
+            echo "IMDE: FTP host unreachable; retrying via fallback address..." >&2
+            rm -f "${_TMP_ARCHIVE}"
+            if ! wget --ftp-user="${_FTP_USER}" --ftp-password="${_FTP_PASSWORD}" -q --show-progress -O "${_TMP_ARCHIVE}" "${_URL_FALLBACK}"; then
+                rm -f "${_wget_log}" "${_TMP_ARCHIVE}"
+                exit 1
+            fi
+        elif [ "${_wget_rc}" -ne 0 ]; then
+            cat "${_wget_log}" >&2
+            rm -f "${_wget_log}"
+            exit "${_wget_rc}"
+        fi
+        rm -f "${_wget_log}"
+    else
+        echo "error: neither curl nor wget found. Install Python 3.10+ manually." >&2
+        exit 1
+    fi
+
+    # Extract (strip top-level directory)
+    tar -xzf "${_TMP_ARCHIVE}" -C "${_BUNDLED_PYTHON_DIR}" --strip-components=1
+    rm -f "${_TMP_ARCHIVE}"
+
+    if [ ! -f "${_BUNDLED_PYTHON}" ]; then
+        echo "error: python extraction failed. Check ${_BUNDLED_PYTHON_DIR}" >&2
+        exit 1
+    fi
+
+    echo "IMDE: Python installed to ${_BUNDLED_PYTHON_DIR}" >&2
+    PYTHON="${_BUNDLED_PYTHON}"
+    export PATH="${_BUNDLED_PYTHON_DIR}/bin:${_BUNDLED_PYTHON_DIR}:${PATH}"
+fi
+
+exec "${PYTHON}" "${IMDE_DIR}/imde.py" --project-dir "${PROJECT_ROOT}" "$@"

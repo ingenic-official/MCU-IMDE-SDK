@@ -1,0 +1,6 @@
+# Official MicroPython sources are restored from the pinned delivery package.
+/micropython/
+
+# Preparation script bytecode and temporary staging directories.
+__pycache__/
+/.micropython-prepare-*/

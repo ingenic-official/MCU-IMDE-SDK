@@ -1,0 +1,6 @@
+if(NOT CONFIG_MIDDLEWARE_SPI OR NOT CONFIG_DRIVER_GPIO_SPI)
+    message(FATAL_ERROR
+        "The GPIO SPI example requires CONFIG_MIDDLEWARE_SPI=y and CONFIG_DRIVER_GPIO_SPI=y")
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/main/CMakeLists.txt")

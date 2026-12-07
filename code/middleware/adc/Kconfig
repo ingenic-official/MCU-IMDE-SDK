@@ -1,0 +1,28 @@
+menu "ADC Middleware"
+
+config MIDDLEWARE_ADC
+    bool "ADC acquisition middleware"
+    depends on DRIVER_ADC && OS_API
+    select DRIVER_DMA
+    help
+      Build the caller-owned ADC acquisition middleware. It provides a
+      consistent im_adc API for polling, interrupt, and DMA result delivery,
+      including initialization, sampling requests, wait/stop control,
+      runtime status and error queries, and analog-watchdog notifications.
+
+      SINGLE acquires one channel-list frame. FINITE fills the caller buffer
+      and completes. CONTINUOUS is available only in DMA mode: SEQ1 cyclically
+      writes the caller-provided 4-byte-aligned buffer and reports each full
+      buffer through FRAME_READY while remaining BUSY until stop, deinit, or
+      error. Continuous requests use im_adc_start() and the callback; they do
+      not use im_adc_read() or im_adc_wait(). DMA buffers must remain valid and
+      4-byte aligned until acquisition stops.
+
+      The current middleware accepts software-triggered requests only.
+      TCU/PWM trigger enum values are reserved for future support. DMA and
+      monitor callbacks normally run in interrupt context; callbacks must not
+      block or call start, read, wait, stop, or deinit. This middleware uses
+      the ADC HAL's DMA support directly and does not register or own a
+      PDMA IRQ; it does not require MIDDLEWARE_DMA.
+
+endmenu

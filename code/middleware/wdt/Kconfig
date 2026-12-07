@@ -1,0 +1,14 @@
+menu "WDT Control Middleware"
+
+config MIDDLEWARE_WDT
+    bool "WDT control middleware"
+    select DRIVER_WDT
+    select DRIVER_CPM
+    select DRIVER_IRQ
+    select OS
+    help
+      Build the singleton WDT control middleware. It configures HP_WDT or
+      LP_WDT, forwards feed and stop operations through the WDT HAL, and
+      manages the HP_WDT IRQ registration for interrupt-then-reset mode.
+
+endmenu

@@ -1,0 +1,4 @@
+set(SDK_TARGET_BUILD_V0_IMAGE ON)
+set(SDK_TARGET_INCLUDE_V0_DRIVER ON)
+
+include("${CMAKE_CURRENT_LIST_DIR}/core_v1_common.cmake")

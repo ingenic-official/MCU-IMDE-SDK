@@ -1,0 +1,35 @@
+menu "u8g2"
+
+config THIRD_PARTY_U8G2
+    bool "u8g2 monochrome graphics library"
+    depends on MIDDLEWARE_I2C && OS_API
+    help
+      Port u8g2 to the SDK I2C device API. The pinned upstream u8g2 source
+      and the Ingenic SDK adapter are kept in code/third_party/u8g2.
+
+      This option builds the u8g2 core plus the SDK display adapter.
+      Use im_u8g2_ssd1306_*() for SSD1306 panels.
+
+config THIRD_PARTY_U8G2_SSD1306
+    bool "SSD1306 128x64 I2C display"
+    depends on THIRD_PARTY_U8G2
+    default y
+    help
+      Build the SSD1306 128x64 adapter. The caller supplies a registered
+      im_i2c_device_t at 7-bit address 0x3C or 0x3D and an optional active-low
+      reset GPIO. The adapter uses a 1 KiB full-frame buffer and a 32-byte I2C
+      transaction buffer.
+
+config THIRD_PARTY_U8G2_EXAMPLE
+    bool "u8g2 SSD1306 I2C1 example (PB24/PB25)"
+    depends on THIRD_PARTY_U8G2_SSD1306
+    default n
+    help
+      Build an in-tree example that registers I2C1 on PB24/PB25, probes an
+      SSD1306 at 7-bit address 0x3C and renders a small test frame.
+
+      The selected board must route PB24/PB25 to I2C1. Both the G32S103
+      OpenProject EVB and G32S103 SK SLT pinmuxes do this. Connect an SSD1306
+      module with I2C pull-ups before flashing this example.
+
+endmenu

@@ -1,0 +1,31 @@
+if WIRELESS_ATBM
+
+config WIRELESS_ATBM_DEVICE
+    hex "ATBM Device ID"
+    default 0x6162
+    help
+      ATBM chip device ID for driver matching.
+      Set to 0x6162 for ATBM6162 (OCEANUS).
+
+config WIRELESS_ATBM_BLE
+    bool "Enable ATBM BLE"
+    select MIDDLEWARE_NET_ADAPTER_BLE
+    default n
+    help
+      Build the BLE backend for the ATBM6162 combo radio.
+
+      The vendor NimBLE 4.2 host is built from source
+      (ble_host/nimble_v42) together with the ATBM combo BLE data path
+      (CONFIG_WIFI_BT_COMB).  im_ble_atbm6162.c adds the JZ provisioning
+      GATT service and starts the host once the WiFi driver has brought up
+      the shared SDIO transport; BLE and WiFi therefore share that
+      transport and enabling BLE requires WIRELESS_ATBM and a successful
+      WiFi driver init at runtime.
+
+config WIRELESS_ATBM_BUSNUM
+    int "SDIO Bus Number"
+    default 0
+    help
+      MSC0 controller index used for the ATBM6162.
+
+endif  # WIRELESS_ATBM

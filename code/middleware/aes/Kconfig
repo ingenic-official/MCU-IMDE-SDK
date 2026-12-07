@@ -1,0 +1,34 @@
+menu "AES Middleware"
+
+config MIDDLEWARE_AES
+    bool "AES synchronous middleware"
+    depends on DRIVER_AES && OS_API
+    help
+      Build the synchronous AES middleware.
+      The middleware accepts block-aligned ECB/CBC requests on both SoCs and
+      CTR requests on SoCs whose AES HAL supports CTR. Unsupported modes are
+      rejected by the selected HAL with IM_ERR_UNSUPPORTED.
+      Every segment's ASSA/ASSTC/ASDA/ASDTC/ASBNUM register window is written
+      by the CPU directly by default, or through the IM DMA (PDMA) middleware
+      when MIDDLEWARE_AES_REG_WINDOW_PDMA is enabled; only that option needs
+      MIDDLEWARE_DMA. DMA staging buffers are caller-owned; cache maintenance,
+      address conversion, timeout, CBC IV chaining across segments, and
+      EFUSE-key preparation remain in middleware.
+
+config MIDDLEWARE_AES_REG_WINDOW_PDMA
+    bool "Write the AES segment register window through the IM DMA middleware"
+    depends on MIDDLEWARE_AES
+    default n
+    select MIDDLEWARE_DMA
+    help
+      Disabled (default): the CPU writes the five ASSA/ASSTC/ASDA/ASDTC/ASBNUM
+      words in register order itself. AES does not claim a PDMA channel, so it
+      can run next to heavy PDMA users (PDMA copy stress, SPI-SLV DMA, ...)
+      without failing im_aes_init() with IM_ERR_BUSY, and MIDDLEWARE_DMA is not
+      pulled in.
+
+      Enabled: that window is handed to the IM DMA (PDMA) middleware, which
+      writes it and reports completion through the PDMA interrupt
+      (aes_dma_window_done()). Enabling this selects MIDDLEWARE_DMA.
+
+endmenu

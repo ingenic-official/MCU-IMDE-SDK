@@ -1,0 +1,15 @@
+# Called by the outer firmware compatibility target, never by standalone demo.
+if(NOT EXISTS "${BTSTACK_SOURCE}" OR IS_DIRECTORY "${BTSTACK_SOURCE}")
+    message(FATAL_ERROR "swtbt_stack SDK archive is missing: ${BTSTACK_SOURCE}")
+endif()
+get_filename_component(_btstack_source "${BTSTACK_SOURCE}" ABSOLUTE)
+get_filename_component(_btstack_destination "${BTSTACK_DESTINATION}" ABSOLUTE)
+message(STATUS "swtbt_stack SDK archive: ${_btstack_source}")
+message(STATUS "swtbt_stack firmware archive: ${_btstack_destination}")
+if(NOT _btstack_source STREQUAL _btstack_destination)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${_btstack_source}" "${_btstack_destination}" RESULT_VARIABLE _btstack_copy_status)
+    if(NOT _btstack_copy_status EQUAL 0)
+        message(FATAL_ERROR "Could not stage swtbt_stack SDK archive: ${_btstack_copy_status}")
+    endif()
+endif()

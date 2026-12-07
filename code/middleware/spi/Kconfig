@@ -1,0 +1,14 @@
+menu "SPI Middleware"
+
+config MIDDLEWARE_SPI
+    bool "SPI device middleware"
+    depends on DRIVER_SPI || DRIVER_GPIO_SPI
+    depends on !DRIVER_SPI || (OS_API && DRIVER_IRQ && !IRQ_SIMPLE_DISPATCH)
+    select MIDDLEWARE_DMA if DRIVER_SPI
+    help
+      Build the device-oriented SPI middleware on top of hardware or GPIO SPI
+      backend buses. Hardware SPI supports polling, interrupt, and DMA modes;
+      GPIO SPI provides synchronous software transfers through the same device
+      API.
+
+endmenu

@@ -1,0 +1,60 @@
+# VOXA is an audio package, so it is kept outside the TNPU vision menu below.
+# The prebuilt library uses the hard-float ilp32f ABI and AIE instructions, so
+# build it with ENABLE_FPU and ENABLE_AIE both set: without ENABLE_AIE the core
+# starts with XS off and the first voxa_aie_* instruction traps.
+config COMPONENT_ALGORITHM_VOXA
+    bool "VOXA audio 3A pipeline (capture)"
+    default n
+    depends on ENABLE_FPU
+    help
+      Vendor VOXA audio front end (HPF/HDR/AEC/ANR/AGC/VAD/...) used by the
+      IMAF capture 3A path. Links g32s10/voxa/lib/g32/libvoxa.a.
+
+config COMPONENT_ALGORITHM_TTS
+    bool "TTS speech synthesis"
+    depends on BUILD_CORE_V1 && MIDDLEWARE_TNPU && OS_POSIX
+    depends on ENABLE_FPU && ENABLE_AIE && SAVE_FPU_CONTEXT && SAVE_AIE_CONTEXT
+    select OS_POSIX_PTHREAD
+    select OS_POSIX_PTHREAD_COND
+    default n
+    help
+      Link the TTS handle API and shared Uranus runtime. Model registration
+      information is bundled in the models. The SDK uses POSIX threads,
+      mutexes and condition variables.
+
+config TTS_BUILD_OFFLINE_SAMPLE
+    bool "Build the TTS offline WAV sample"
+    depends on COMPONENT_ALGORITHM_TTS && BUILD_CORE_V1 && BOARD_G32S107_EVB
+    depends on MIDDLEWARE_MSC && DFS && DFS_ELMFAT
+    default n
+    help
+      Build the TTS offline WAV sample as the firmware application. The sample
+      reads text and models from /mscblk1p0/tts_test and saves synthesized PCM
+      to tts_out.wav on the SD card.
+
+menuconfig COMPONENT_ALGORITHM
+    bool "Algorithm components (TNPU vision)"
+    default n
+    depends on ENABLE_AIE && MIDDLEWARE_TNPU
+    help
+      Select optional TNPU vision algorithm components.
+
+if COMPONENT_ALGORITHM
+
+config COMPONENT_ALGORITHM_FACE
+    bool "Face detection, recognition and liveness"
+    default n
+    depends on OS_POSIX_SCHED
+
+config COMPONENT_ALGORITHM_MULTI_OBJ
+    bool "Multi-object detection (gesture and ReID)"
+    default n
+
+config COMPONENT_ALGORITHM_KWS
+    bool "Keyword spotting (KWS)"
+    default n
+    depends on ENABLE_AIE && MIDDLEWARE_TNPU
+    help
+      Offline keyword spotting for 16 kHz mono PCM input.
+
+endif # COMPONENT_ALGORITHM

@@ -1,0 +1,22 @@
+config APP_TTS
+    bool "Text reader application"
+    depends on BUILD_CORE_V1
+    select APPLICATION_HOME
+    select COMPONENT_HMI
+    select MIDDLEWARE_AUDIO_CORE
+    select IMAF
+    select IMAF_PLAYER
+    select DEBUG_TOOLS
+    select DEBUG_TOOLS_TIME_STATS
+    select DFS_YAFFS
+    select DFS_ELMFAT
+    select MIDDLEWARE_MSC
+    select DRIVER_TNPU
+    select MIDDLEWARE_TNPU
+    select OS_POSIX
+    select COMPONENT_ALGORITHM_TTS
+    select ENABLE_FPU
+    select ENABLE_AIE
+    select SAVE_FPU_CONTEXT
+    select SAVE_AIE_CONTEXT
+    default n

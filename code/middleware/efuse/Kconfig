@@ -1,0 +1,16 @@
+menu "EFUSE Middleware"
+
+config MIDDLEWARE_EFUSE
+    bool "EFUSE middleware"
+    depends on DRIVER_EFUSE && DRIVER_CPM && DRIVER_GPIO
+    default y
+    help
+      Read, program and dump the EFUSE through one API: absolute OTP byte
+      offsets validated against the logical segment table, a caller-chosen
+      VDDQ pin per transfer, and the secure subsystem helper's scboot flow
+      (32-byte RSA modulus into SCBOOT plus the PROT enable bits).
+
+      Programming is one-time and irreversible. Dumping uses a read-only
+      handle and touches no GPIO.
+
+endmenu

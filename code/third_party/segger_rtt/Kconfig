@@ -1,0 +1,6 @@
+config THIRD_PARTY_SEGGER_RTT
+    bool "Enable SEGGER RTT for Debug"
+    default n
+    help
+      Build SEGGER Real-Time Transfer (RTT) and its formatted output API.
+      Applications can include SEGGER_RTT.h to exchange data with a debug probe.

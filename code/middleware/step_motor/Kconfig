@@ -1,0 +1,43 @@
+menu "Step Motor Middleware"
+
+config MIDDLEWARE_STEP_MOTOR
+    bool "Unified step motor middleware"
+    depends on DRIVER_TCU && DRIVER_CPM && DRIVER_IRQ
+    depends on !IRQ_SIMPLE_DISPATCH
+    depends on DRIVER_PWM || (SOC_SERIES_G32S10 && DRIVER_GPIO)
+    help
+      One public motion API, using a compile-time selected PWM sine or
+      GPIO eight-state half-step backend. No runtime hot switching.
+
+if MIDDLEWARE_STEP_MOTOR
+
+choice
+    prompt "Step motor drive backend"
+    default MIDDLEWARE_STEP_MOTOR_BACKEND_PWM if DRIVER_PWM
+    default MIDDLEWARE_STEP_MOTOR_BACKEND_GPIO
+
+config MIDDLEWARE_STEP_MOTOR_BACKEND_PWM
+    bool "PWM sine microstep"
+    depends on DRIVER_PWM
+
+config MIDDLEWARE_STEP_MOTOR_BACKEND_GPIO
+    bool "GPIO eight-state half-step"
+    depends on SOC_SERIES_G32S10 && DRIVER_GPIO
+    help
+      Uses the same logical units as PWM: one half-step is 32 logical
+      steps. No PWM carrier, adjustable holding, precharge or duty ramp.
+      Owns IRQ_TCU exclusively; supports one physical motor.
+
+endchoice
+
+config MIDDLEWARE_STEP_MOTOR_MAX_INSTANCES
+    int "Maximum simultaneous step motor instances"
+    range 1 8
+    default 1 if MIDDLEWARE_STEP_MOTOR_BACKEND_GPIO
+    default 4
+    help
+      Number of statically allocated MID contexts. The GPIO backend still
+      supports only one physical motor because it exclusively owns IRQ_TCU.
+
+endif
+endmenu

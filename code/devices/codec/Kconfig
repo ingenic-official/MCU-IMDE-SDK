@@ -1,0 +1,9 @@
+menu "Audio codec devices"
+
+config DEVICE_AUDIO_CODEC
+    bool
+
+source "code/devices/codec/icodec/Kconfig"
+source "code/devices/codec/es8311/Kconfig"
+
+endmenu

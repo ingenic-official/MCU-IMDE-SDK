@@ -1,0 +1,9 @@
+config DEVICE_SENSOR_GC2145_DVP
+    bool "GC2145 DVP camera sensor (1600x1200 YUYV)"
+    depends on MIDDLEWARE_CAMERA && DRIVER_I2C
+    default n
+    help
+      Build the GC2145 driver with a fixed 1600x1200 DVP YUYV mode.
+      The board provides the I2C target at 7-bit address 0x3c, GPIOs
+      and a 24 MHz master clock. PCLK and stream outputs are enabled
+      separately. FPS, global gain and exposure controls are supported.

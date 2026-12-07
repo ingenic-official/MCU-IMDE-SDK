@@ -1,0 +1,9 @@
+menu "IMSIS Drivers"
+
+source "code/drivers/imsis/irq/Kconfig"
+source "code/drivers/imsis/console/Kconfig"
+source "code/drivers/imsis/hrtimer/Kconfig"
+source "code/drivers/imsis/i2c/Kconfig"
+source "code/drivers/imsis/spi/Kconfig"
+
+endmenu

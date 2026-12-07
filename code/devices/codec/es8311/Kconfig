@@ -1,0 +1,8 @@
+config DEVICE_AUDIO_CODEC_ES8311
+    bool "ES8311 audio codec device"
+    default n
+    select DEVICE_AUDIO_CODEC
+    help
+      Build the ES8311 audio codec device. The board supplies an initialized
+      common I2C control bus and optional speaker-amplifier control
+      operations.

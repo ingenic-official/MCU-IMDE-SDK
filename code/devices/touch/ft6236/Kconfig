@@ -1,0 +1,8 @@
+config DEVICE_TOUCH_FT6236
+    bool "FT6236 capacitive touch panel"
+    depends on MIDDLEWARE_INPUT && MIDDLEWARE_I2C && DRIVER_GPIO && DRIVER_IRQ
+    help
+      Build the FT6236 / FT6236U capacitive touch controller driver. This
+      controller family is commonly paired with 3.5" 320x480 modules such as
+      KWH035. The board supplies the registered I2C device plus optional
+      power, reset, and interrupt GPIO signals through touch_panel_config_t.

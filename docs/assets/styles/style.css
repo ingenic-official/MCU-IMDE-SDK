@@ -1,0 +1,27 @@
+
+:root{
+    --titleFS30: .32rem;
+}
+:root {
+	--primary-blue: #083b94;
+	--primary-hover: #062b70;
+	--bg-gray: #F4F6F9;
+	--border-color: #E5E8EF;
+	--text-title: #1D2129;
+	--text-desc: #4E5969;
+	--text-muted: #86909C;
+	--card-white: #FFFFFF;
+}
+
+
+/* body{font-size: 0;} */
+
+/* ================================== */
+/* 3. 全局图标与滤镜                    */
+/* ================================== */
+img.icon-main, img.icon-arrow, img.search-icon, img.icon-linear, .widget-title img {
+	width: 18px !important; height: 18px !important;
+	object-fit: contain; flex-shrink: 0;
+	filter: invert(61%) sepia(8%) saturate(464%) hue-rotate(176deg) brightness(92%) contrast(89%);
+	transition: filter 0.2s ease;
+}

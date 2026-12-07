@@ -1,0 +1,11 @@
+menu "JPEGE"
+
+config MIDDLEWARE_JPEGE
+    bool "JPEGE encoding middleware"
+    depends on DRIVER_JPEGE && OS_API
+    help
+      Build the interrupt-driven JPEGE encoding middleware. It registers the
+      SoC JPEG_ENC IRQ, waits for HAL JPEGE callbacks, maps hardware events to
+      SDK error codes, and serializes access to the singleton encoder.
+
+endmenu

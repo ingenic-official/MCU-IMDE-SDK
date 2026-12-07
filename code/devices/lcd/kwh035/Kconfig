@@ -1,0 +1,28 @@
+menuconfig DEVICE_LCD_KWH035
+    bool "KWH035 3.5\" 320x480 SLCD panel"
+    depends on DRIVER_DPU
+    help
+      KWH035 Smart LCD panel via 8080 DBI interface.
+      320x480 resolution, 60 Hz, RGB565 output.
+
+if DEVICE_LCD_KWH035
+
+config DEVICE_LCD_KWH035_USE_TE
+    bool "Enable Tearing Effect (PA21)"
+    default y
+    help
+      Enable tearing effect via LCDC hardware trigger.
+
+choice
+    prompt "SLCD data bus width"
+    default DEVICE_LCD_KWH035_DATA_WIDTH_8
+    help
+      Select the SLCD data bus width for this panel.
+
+config DEVICE_LCD_KWH035_DATA_WIDTH_8
+    bool "8-bit"
+config DEVICE_LCD_KWH035_DATA_WIDTH_16
+    bool "16-bit"
+endchoice
+
+endif # DEVICE_LCD_KWH035

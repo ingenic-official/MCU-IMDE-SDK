@@ -1,0 +1,27 @@
+# Build identity of the fixed-configuration static SDK. Paths are informational.
+set(BTSTACK_SDK_PACKAGE_KIND "SOURCE_BUILD")
+set(BTSTACK_SDK_API_NAMESPACE "swtbt_stack")
+set(BTSTACK_SDK_HEADER_PROFILE "DEMO_PHASE1")
+set(BTSTACK_SDK_VERSION [==[1.0.0]==])
+set(BTSTACK_SDK_COMPILER_ID [==[GNU]==])
+set(BTSTACK_SDK_COMPILER_VERSION [==[12.1.0]==])
+set(BTSTACK_SDK_COMPILER [==[/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/../../tools/toolchains/riscv32-ingenic-g32s10-elf-tools-r1.0.5/bin/riscv32-unknown-elf-gcc]==])
+set(BTSTACK_SDK_COMPILER_TARGET [==[]==])
+set(BTSTACK_SDK_SYSTEM [==[Generic]==])
+set(BTSTACK_SDK_PROCESSOR [==[]==])
+set(BTSTACK_SDK_BUILD_TYPE [==[]==])
+set(BTSTACK_SDK_C_FLAGS [==[ -include /home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/include/config.h -isystem /home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/tools/toolchains/riscv32-ingenic-g32s10-elf-tools-r1.0.5/bin/../lib/gcc/riscv32-unknown-elf/12.1.0/include -isystem /home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/tools/toolchains/riscv32-ingenic-g32s10-elf-tools-r1.0.5/bin/../lib/gcc/riscv32-unknown-elf/12.1.0/include-fixed -fno-builtin -ffreestanding -nostdinc -nostdlib -I/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/include -I/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/ -std=gnu99 -Wno-enum-compare -fno-strict-aliasing -Wno-format-zero-length -Wall -Wstrict-prototypes -fno-stack-protector -Os -ffunction-sections -fdata-sections -march=rv32imafc_xingenicaie  -maie-vector-bits=128 -fsigned-char -fno-tree-vectorize -flax-vector-conversions -mabi=ilp32f -Wno-abi   -fpie -fno-builtin -fomit-frame-pointer -Wall -Wall  -static -nostartfiles -Iriscv1/include -Ios/freertos/include -Wl,--whole-archive -Wl,--no-whole-archive -fpie -Iriscv1/soc_g32s10x/include -Iriscv1/soc_g32s10x/mmc -Ios/freertos/include -Ifilesystem/include -DDFS_USING_WORKDIR -I/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/net/lwip/include -I/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/os/freertos/include -I/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/include/driver/network -Ithird_party/ -Ithird_party/cjson/ -isystem newlib_riscv/include]==])
+set(BTSTACK_SDK_C_FLAGS_DEBUG [==[-g]==])
+set(BTSTACK_SDK_C_FLAGS_RELEASE [==[-O3 -DNDEBUG]==])
+set(BTSTACK_SDK_C_FLAGS_RELWITHDEBINFO [==[-O2 -g -DNDEBUG]==])
+set(BTSTACK_SDK_C_FLAGS_MINSIZEREL [==[-Os -DNDEBUG]==])
+set(BTSTACK_SDK_EFFECTIVE_C_FLAGS [==[ -include /home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/include/config.h -isystem /home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/tools/toolchains/riscv32-ingenic-g32s10-elf-tools-r1.0.5/bin/../lib/gcc/riscv32-unknown-elf/12.1.0/include -isystem /home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/tools/toolchains/riscv32-ingenic-g32s10-elf-tools-r1.0.5/bin/../lib/gcc/riscv32-unknown-elf/12.1.0/include-fixed -fno-builtin -ffreestanding -nostdinc -nostdlib -I/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/include -I/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/ -std=gnu99 -Wno-enum-compare -fno-strict-aliasing -Wno-format-zero-length -Wall -Wstrict-prototypes -fno-stack-protector -Os -ffunction-sections -fdata-sections -march=rv32imafc_xingenicaie  -maie-vector-bits=128 -fsigned-char -fno-tree-vectorize -flax-vector-conversions -mabi=ilp32f -Wno-abi   -fpie -fno-builtin -fomit-frame-pointer -Wall -Wall  -static -nostartfiles -Iriscv1/include -Ios/freertos/include -Wl,--whole-archive -Wl,--no-whole-archive -fpie -Iriscv1/soc_g32s10x/include -Iriscv1/soc_g32s10x/mmc -Ios/freertos/include -Ifilesystem/include -DDFS_USING_WORKDIR -I/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/net/lwip/include -I/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/os/freertos/include -I/home/lc/tanpengtao/rtos_bluetooth_stack/Ingenic_freeRTOS-S10/g32s10m_wifi/fpga_test/opensource/freertos/include/driver/network -Ithird_party/ -Ithird_party/cjson/ -isystem newlib_riscv/include ]==])
+set(BTSTACK_SDK_COMPILE_DEFINITIONS "CONFIG_BT_BTSTACK_SDIO=1")
+set(BTSTACK_SDK_CONFIG_SHA256 "32114074d70e5ae94a7fef29c513fff251332fa8f415c66cf916dabc2fa07534")
+set(BTSTACK_SDK_SOURCE_CONFIG_SHA256 "11220862889a0220085333339c0fcc89b5040c80d3a409cc087c4692f4182be9")
+set(BTSTACK_SDK_PLATFORM_DEPENDENCIES
+    "Firmware supplies FreeRTOS, BSP/SDIO/OS functions and C runtime; demo additionally needs shell and DFS storage.")
+
+set(BTSTACK_SDK_LIBRARY_SHA256 "59af3f22666f52f153bb194f3bac9282f59d32b2544ff9ab6eb1cdb3a7683191")
+
+set(BTSTACK_SDK_PACKAGE_KIND "BINARY_DELIVERY")

@@ -1,0 +1,7 @@
+config THIRD_PARTY_X264
+    bool "Enable x264 H.264 software encoder"
+    default n
+    depends on BUILD_CORE_V1 && !OS_FREERTOS_USE_HEAP4
+    help
+      Build the 8-bit, single-thread x264 encoder with the SDK newlib heap.
+      Use the SDK ENABLE_AIE option to enable the Ingenic AIE128 backend.

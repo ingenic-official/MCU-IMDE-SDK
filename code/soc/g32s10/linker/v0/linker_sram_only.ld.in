@@ -1,0 +1,223 @@
+OUTPUT_ARCH(riscv)
+ENTRY(_reset_entry)
+
+v0_stack_size = @CONFIG_G32S10_V0_STACK_SIZE@;
+v0_uncache_mem_size = @CONFIG_G32S10_V0_UNCACHE_MEM_SIZE@;
+irq_stack_size = 4096;
+
+/*
+ * Complete V0 SRAM-only layout, matching the old SDK g32s10x_in_tcsm.lds
+ * model. The reset vector, startup code, read-only data, writable data, BSS,
+ * stack, uncached mailbox and heap all live inside the V0 SRAM window. The
+ * image header still reports _start as img_start, so the V1 boot loader copies
+ * the embedded V0 binary to this SRAM base and releases V0 from that address.
+ */
+MEMORY
+{
+    SRAM (rwx) : ORIGIN = @CONFIG_G32S10_V0_SRAM_START@,
+                 LENGTH = @CONFIG_G32S10_V0_SRAM_SIZE@ - @SDK_V0_PM_RESERVED_SIZE@
+    /* PM builds reserve the final 1 KiB and expose V0's first 64-byte
+     * partition here. Both configured sizes are zero when PM is disabled. */
+    PM_SRAM (rwx) : ORIGIN = @CONFIG_G32S10_V0_SRAM_START@ +
+                    @CONFIG_G32S10_V0_SRAM_SIZE@ - @SDK_V0_PM_RESERVED_SIZE@,
+                    LENGTH = @SDK_V0_PM_PARTITION_SIZE@
+}
+
+PHDRS
+{
+    text PT_LOAD FLAGS(5);
+    data PT_LOAD FLAGS(6);
+    bss PT_LOAD FLAGS(6);
+    pm_ctx PT_LOAD FLAGS(6);
+}
+
+SECTIONS
+{
+    .text :
+    {
+        __start = .;
+        KEEP(*(.start_section*))
+        KEEP(*(.text.v0_abi*))
+        __text_start = .;
+        KEEP(*(.text.acc_irq_handlers*))
+        *(.text*)
+        *(.rodata*)
+        *(.srodata*)
+        . = ALIGN(4);
+        __stacktrace_symbol_index_start = .;
+        KEEP(*(SORT(.stacktrace_symbol_index*)))
+        __stacktrace_symbol_index_end = .;
+        KEEP(*(SORT(.stacktrace_symbol_str*)))
+        . = ALIGN(4);
+        __text_end = .;
+    } > SRAM :text
+
+    .data :
+    {
+        . = ALIGN(4);
+        PROVIDE(__global_pointer$ = . + 0x800);
+        KEEP(*(.v0_abi*))
+        *(.data*)
+        *(.sdata*)
+        . = ALIGN(4);
+    } > SRAM :data
+
+    .got :
+    {
+        . = ALIGN(4);
+        *(.got*)
+    } > SRAM :data
+
+    .preinit_array :
+    {
+        . = ALIGN(4);
+        __preinit_array_start = .;
+        KEEP(*(.preinit_array))
+        __preinit_array_end = .;
+    } > SRAM :data
+
+    .init_array :
+    {
+        . = ALIGN(4);
+        PROVIDE(__init_array_start = .);
+        KEEP(*(SORT(.init_array.*)))
+        KEEP(*(.init_array))
+        PROVIDE(__init_array_end = .);
+    } > SRAM :data
+
+    .fini_array :
+    {
+        . = ALIGN(4);
+        __fini_array_start = .;
+        KEEP(*(.fini_array))
+        __fini_array_end = .;
+    } > SRAM :data
+
+    .pm_ctx (NOLOAD) :
+    {
+        . = ALIGN(4);
+        KEEP(*(.pm_ctx))
+    } > PM_SRAM :pm_ctx
+
+    .pm_hal_ctx (NOLOAD) :
+    {
+        . = ALIGN(4);
+        KEEP(*(.pm_hal_ctx))
+    } > PM_SRAM :pm_ctx
+
+    ASSERT((SIZEOF(.pm_ctx) + SIZEOF(.pm_hal_ctx)) <= LENGTH(PM_SRAM),
+           "V0 PM metadata exceeds the V0 retention SRAM partition")
+
+    /*
+     * File-backed tail of the image: the LP-retention stub's code and data.
+     * Empty unless the PM middleware is enabled. The leading alignment is also
+     * what keeps this section allocated in that empty case: an output section
+     * that matches no input and defines no symbol is dropped entirely, and the
+     * bare "." below would then still hold the address of the last memory
+     * region the linker visited (the V0 PM partition) instead of the end of the
+     * image.
+     */
+    .retention_stub :
+    {
+        . = ALIGN(4);
+        KEEP(*(.retention_stub.entry))
+        KEEP(*(.retention_stub.text))
+        KEEP(*(.retention_stub.data))
+    } > SRAM :text
+
+    /*
+     * Positional marker between the file-backed sections above and the NOLOAD
+     * sections below: __image_copy_end is simply the address the layout has
+     * reached here, independent of any section's name or size. V1 copies
+     * exactly this many bytes out of the embedded V0 bin, so nothing may be
+     * padded between it and the last file-backed byte: every file-backed
+     * section above already ends on a 4-byte boundary, which is what makes the
+     * ALIGN below a no-op rather than trailing padding (objcopy -O binary stops
+     * at the last section byte, not at this symbol).
+     */
+    . = ALIGN(4);
+    __image_copy_end = .;
+
+    /*
+     * The retention stub's run-time stack is not file-backed (like .bss), so it
+     * must follow __image_copy_end; its padding to 16 bytes is applied here
+     * rather than inside .retention_stub, where it would be counted as part of
+     * the copied image.
+     */
+    .retention_stub_stack (NOLOAD) :
+    {
+        . = ALIGN(16);
+        __retention_stub_stack_start = .;
+        . = . + @SDK_V0_RETENTION_STUB_STACK_SIZE@;
+        __retention_stub_stack_top = .;
+    } > SRAM :bss
+
+    .bss (NOLOAD) :
+    {
+        . = ALIGN(4);
+        __bss_start = .;
+        *(.sbss*)
+        *(.bss*)
+        *(COMMON)
+        . = ALIGN(4);
+        __bss_end = .;
+    } > SRAM :bss
+
+    .irq_stack (NOLOAD) :
+    {
+        . = ALIGN(16);
+        _irq_stack_start = .;
+        . = . + irq_stack_size;
+        _irq_stack_end = .;
+    } > SRAM :bss
+
+    .user_stack (NOLOAD) :
+    {
+        . = ALIGN(8);
+        user_stack_mem = .;
+        _user_stack_start = .;
+        . = . + v0_stack_size;
+        _user_stack_end = .;
+    } > SRAM :bss
+
+    .uncache_mem (NOLOAD) : ALIGN(4K)
+    {
+        uncache_mem = .;
+        . += v0_uncache_mem_size;
+    } > SRAM :bss
+
+    .user_heap (NOLOAD) :
+    {
+        . = ALIGN(8);
+        _user_heap_start = .;
+        . = ORIGIN(SRAM) + LENGTH(SRAM);
+        _user_heap_end = .;
+        _end = .;
+    } > SRAM :bss
+
+    /DISCARD/ :
+    {
+        *(.dynbss)
+        *(.dynstr)
+        *(.dynamic)
+        *(.interp)
+        *(.hash)
+        *(.gnu.*)
+        *(.plt)
+        *(.got.plt)
+        *(.rel.plt)
+        *(.rel.dyn)
+        *(.comment*)
+        *(.eh_frame*)
+        *(.eh_frame_hdr*)
+    }
+}
+
+ASSERT(_reset_entry == _start, "V0 _reset_entry must alias _start")
+ASSERT(main_entry == _reset_entry + 0x80, "V0 main_entry must stay at _reset_entry + 0x80")
+ASSERT(__image_copy_end <= __bss_start, "V0 SRAM-only image copy end must precede BSS")
+ASSERT(ORIGIN(SRAM) >= 0x12000000, "V0 SRAM-only base must not be below 0x12000000")
+ASSERT((ORIGIN(SRAM) + LENGTH(SRAM)) <= 0x12010000, "V0 SRAM-only window must not exceed 0x12010000")
+ASSERT(LENGTH(PM_SRAM) == @SDK_V0_PM_PARTITION_SIZE@, "V0 PM metadata partition size mismatch")
+ASSERT((ORIGIN(PM_SRAM) + @SDK_V0_PM_RESERVED_SIZE@) <= 0x12010000, "The V0 SRAM and PM retention windows must stay inside V0 SRAM")
+ASSERT(_user_heap_start <= _user_heap_end, "V0 SRAM-only image overflows the configured SRAM window")

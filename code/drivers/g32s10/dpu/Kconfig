@@ -1,0 +1,6 @@
+config DRIVER_DPU
+    bool "DPU driver"
+    default n
+    select DRIVER_IRQ
+    help
+      Build the G32S10 Display Processing Unit driver.

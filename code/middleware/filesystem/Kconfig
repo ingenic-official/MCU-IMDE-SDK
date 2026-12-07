@@ -1,0 +1,110 @@
+menu "Filesystem"
+
+menuconfig DFS
+    bool "Device filesystem"
+    depends on OS_API
+    default n
+    help
+      Build the DFS implementation migrated from the legacy FreeRTOS tree.
+
+if DFS
+
+config DFS_FILESYSTEMS_MAX
+    int "Max mounted filesystems"
+    range 1 32
+    default 10
+
+config DFS_FD_MAX
+    int "Max file descriptors"
+    range 4 1024
+    default 128
+
+config DFS_FILESYSTEM_TYPES_MAX
+    int "Max filesystem types"
+    range 1 16
+    default 3
+
+config DFS_USING_WORKDIR
+    bool "Working directory support"
+    default y
+
+config DFS_DUMP
+    bool "Enable DFS dump logs"
+    default n
+    help
+      Enable filesystem dump log sites. Dump output is compiled only when this
+      option and SDK_ENABLE_DEBUG_HELPERS are both enabled.
+
+config DFS_MOUNT_AUTO_FORMAT
+    bool "Automatically format a partition with no usable filesystem"
+    default n
+    help
+      When mount_fs() cannot find a usable filesystem and the caller allows
+      formatting for that filesystem type, print the reason, format the
+      partition and retry the mount once. Disable this option to make every
+      such failure a normal mount error: no partition is formatted
+      automatically and an explicit mkfs (shell command or factory tool)
+      must provision it. The RAM disk root is initialized with an explicit
+      mkfs because a freshly created RAM disk never carries a filesystem.
+
+menu "Filesystem Types"
+
+source "code/middleware/filesystem/elmfat/Kconfig"
+source "code/middleware/filesystem/yaffs/Kconfig"
+
+
+endmenu
+
+menu "Filesystem Devices"
+
+config DFS_MSC_ADAPTER
+    bool
+    depends on MIDDLEWARE_MSC
+    default y
+    help
+      Expose published SDK MSC block devices through DFS.
+
+# Internal capability selected by concrete RAM disk providers, such as
+# RAMDISK_DEVICE_ALLOC. Keep it hidden so users choose the provider instead
+# of this aggregate feature flag directly.
+config RAMDISK
+    bool
+    default y if DFS_ROOT_DEVICE_RAMDISK
+
+if DFS_ROOT_DEVICE_RAMDISK
+
+choice
+    prompt "RAM disk backing"
+    default RAMDISK_DEVICE_ALLOC
+
+config RAMDISK_DEVICE_ALLOC
+    bool "Allocate RAM disk from heap"
+
+config RAMDISK_DEVICE_MAPPED_PRE_LOAD
+    bool "Use loader preloaded RAM disk"
+    help
+      Use the memory area prepared by the loader at the top of the user heap.
+
+endchoice
+
+config RAMDISK_DEVICE_SIZE
+    int "Allocated RAM disk size in bytes"
+    depends on RAMDISK_DEVICE_ALLOC
+    range 73728 16777216
+    default 589824
+
+endif
+
+endmenu
+
+config DFS_SHELL_COMMANDS
+    bool "DFS shell commands"
+    depends on MIDDLEWARE_SHELL
+    default y
+    help
+      Register direct filesystem commands such as ls, cd, pwd, mkdir, rm, cp,
+      mv, write, mkfs, and df.
+
+endif
+
+endmenu

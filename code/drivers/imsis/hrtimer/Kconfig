@@ -1,0 +1,6 @@
+config DRIVER_HRTIMER
+    bool "High-resolution timer driver"
+    default n
+    help
+      Build the shared high-resolution timer driver on top of the SDK
+      systick one-shot event source.

@@ -1,0 +1,15 @@
+menuconfig APPLICATION_MICROPYTHON
+    bool "MicroPython application"
+    depends on THIRD_PARTY_MICROPYTHON && !APP_UVC_CAMERA
+    select MICROPYTHON_ASYNCIO
+    help
+      Run supervisor.py once and control cooperative single-file jobs with
+      START, STOP and REPLACE. Deploy the matching asyncio package and scripts.
+
+if APPLICATION_MICROPYTHON
+
+config MICROPYTHON_APP_STACK_SIZE
+    int "Thread stack size (bytes)"
+    default 98304
+
+endif

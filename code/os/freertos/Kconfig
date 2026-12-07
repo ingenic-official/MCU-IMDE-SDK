@@ -1,0 +1,61 @@
+config OS_FREERTOS_USE_HEAP4
+    bool "Use FreeRTOS heap_4 backend"
+    default n
+    help
+      Enable FreeRTOS heap_4 as the only active heap backend. When disabled,
+      FreeRTOS dynamic allocation is routed to the toolchain newlib heap.
+
+config OS_FREERTOS_TICK_HZ
+    int "FreeRTOS tick rate (Hz)"
+    default 1000
+    range 100 2000
+
+config OS_FREERTOS_MAX_PRIORITIES
+    int "FreeRTOS max priorities"
+    default 8
+    range 4 32
+
+config OS_FREERTOS_MINIMAL_STACK_WORDS
+    int "FreeRTOS minimal task stack (words)"
+    default 256
+    range 128 4096
+
+config OS_FREERTOS_TOTAL_HEAP_SIZE
+    int "FreeRTOS heap size (bytes)"
+    default 65536
+    range 8192 1048576
+
+config OS_FREERTOS_MAX_TASK_NAME_LEN
+    int "FreeRTOS max task name length"
+    default 32
+    range 8 64
+
+config OS_FREERTOS_USE_EVENT_GROUPS
+    bool "Enable FreeRTOS Event Group"
+    default n
+
+menuconfig OS_FREERTOS_USE_TIMERS
+    bool "Enable FreeRTOS software timers"
+    default n
+
+if OS_FREERTOS_USE_TIMERS
+
+config OS_FREERTOS_TIMER_TASK_PRIORITY
+    int "FreeRTOS timer daemon task priority"
+    default 2
+    range 0 7
+    help
+      Must be lower than OS_FREERTOS_MAX_PRIORITIES.
+
+config OS_FREERTOS_TIMER_QUEUE_LENGTH
+    int "FreeRTOS timer command queue length"
+    default 10
+    range 1 64
+
+config OS_FREERTOS_TIMER_TASK_STACK_WORDS
+    int "FreeRTOS timer daemon task stack (words)"
+    default 256
+    range 128 4096
+
+endif
+

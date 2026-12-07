@@ -1,0 +1,45 @@
+menu "IMAE automatic exposure"
+
+config IMAE
+    bool "IMAE automatic exposure service"
+    depends on MIDDLEWARE_CAMERA
+    default n
+    help
+      Automatic exposure control service: frame metering, target tracking and
+      the sensor/ISP programming that applies the result.
+
+config IMAE_ENABLE_DEBUG
+    bool "AE per-frame debug dumps"
+    depends on IMAE
+    default n
+    help
+      Compile in the per-frame AE debug dumps: [IM_AE][frame] from the tuning
+      layer, plus [HW_AE], [HW_AE][input] and [SOFT_AE] from the algorithm,
+      plus the [AE] notice emitted when a lower-multiplier step is clamped
+      because its decrease exceeded the available budget.
+      Each one prints several lines per frame, so keep this off in release
+      images and enable it only while tuning or debugging AE behaviour.
+
+# The component carries one example application, so this only controls whether
+# it is built. The SDK entry is shared with the other components' examples.
+config IMAE_BUILD_EXAMPLES
+    bool "Build IMAE example application"
+    depends on !IMVF_BUILD_EXAMPLES
+    depends on !JPEG_INFO_BUILD_EXAMPLES
+    depends on IMAE && BUILD_CORE_V1
+    depends on IMVF && IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D
+    depends on IMVF_ENABLE_DISPLAY
+    depends on DEVICE_SENSOR_GC0308_DVP
+    depends on DEVICE_LCD_FW050 || DEVICE_LCD_TFT050_V30A05T
+    depends on DFS && DFS_ELMFAT
+    help
+      Build examples/im_ae_by_imvf.c as the image entry: an IMVF graph owns
+      the camera, the rotation and the panel, and the application meters each
+      frame it receives from a subscription, then hands the metering box back
+      as an OSD box.
+
+# The example is one body. Which AE path it runs and where its policy comes from
+# are #defines at the top of its sources, so they are changed in those files
+# rather than in this menu.
+
+endmenu

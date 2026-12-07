@@ -1,0 +1,55 @@
+menuconfig OS_POSIX
+    bool "POSIX compatibility API"
+    depends on OS && OS_BACKEND_FREERTOS
+    default n
+    help
+      Build the POSIX subset ported from the fpga_test FreeRTOS SDK.
+
+if OS_POSIX
+
+config OS_POSIX_CLOCK
+    bool "POSIX clocks and sleep"
+    default y
+
+config OS_POSIX_SCHED
+    bool "POSIX scheduler API"
+    default y
+
+config OS_POSIX_PTHREAD
+    bool "POSIX threads and thread-specific data"
+    default y
+    select OS_POSIX_SCHED
+
+config OS_POSIX_PTHREAD_MUTEX
+    bool "POSIX mutexes"
+    default y
+    select OS_POSIX_CLOCK
+
+config OS_POSIX_PTHREAD_COND
+    bool "POSIX condition variables"
+    default y
+    select OS_POSIX_PTHREAD_MUTEX
+
+config OS_POSIX_PTHREAD_BARRIER
+    bool "POSIX barriers"
+    default y
+
+config OS_POSIX_SEM
+    bool "POSIX unnamed semaphores"
+    default y
+    select OS_POSIX_CLOCK
+
+config OS_POSIX_MQUEUE
+    bool "POSIX message queues"
+    default y
+    select OS_POSIX_SEM
+
+config OS_POSIX_TIMER
+    bool "POSIX high-resolution timers"
+    depends on BUILD_CORE_V1 && !BUILD_CORE_V0
+    default y
+    select OS_POSIX_CLOCK
+    select OS_POSIX_PTHREAD
+    select DRIVER_HRTIMER
+
+endif

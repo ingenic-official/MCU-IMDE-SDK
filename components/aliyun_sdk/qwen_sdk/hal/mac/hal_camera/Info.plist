@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist …>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.example.framegrab</string>
+  <key>NSCameraUsageDescription</key>
+  <string>命令行工具需要访问摄像头来抓取一帧</string>
+  <key>NSCameraUseContinuityCameraDeviceType</key>
+  <true/>
+</dict>
+</plist>

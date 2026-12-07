@@ -1,0 +1,4 @@
+config THIRD_PARTY_AF_RESAMPLE
+    bool "Enable af_resample third-party library"
+    help
+      Build the af_resample third-party source files.

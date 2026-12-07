@@ -1,0 +1,33 @@
+config THIRD_PARTY_MICROPYTHON
+    bool "Enable MicroPython 1.28 runtime"
+    default n
+    depends on OS_BACKEND_FREERTOS && DRIVER_CONSOLE
+    select DFS
+    help
+      Build MicroPython as an SDK component using FreeRTOS, console and DFS.
+      Supports source strings, script files and the interactive REPL.
+
+if THIRD_PARTY_MICROPYTHON
+
+config MICROPYTHON_ASYNCIO
+    bool "Enable MicroPython asyncio task support"
+    default n
+    help
+      Build the native _asyncio and select modules, standard streams and
+      a FreeRTOS wait hook. The application must also deploy the matching
+      asyncio Python package from the offline MicroPython source tree.
+      This enables cooperative Python tasks, not Python system threads.
+
+config MICROPYTHON_HEAP_SIZE
+    int "Python GC heap size in bytes"
+    default 131072
+
+config MICROPYTHON_STACK_LIMIT
+    int "Interpreter stack limit in bytes"
+    default 65536
+
+config MICROPYTHON_SCRIPT_MAX_SIZE
+    int "Maximum script size in bytes"
+    default 65536
+
+endif

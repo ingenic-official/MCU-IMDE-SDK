@@ -1,0 +1,38 @@
+/build
+
+# Downloaded host tools (never committed)
+tools/toolchains
+tools/make
+tools/python
+tools/cmake
+
+# Runtime-generated env snippets
+.vscode
+.toolchain_env.*
+.ninja_env.*
+.cmake_env.*
+
+# Bootstrap state
+.imde/
+
+# Extracted bundled wheels (generated at runtime)
+tools/imde/wheels/site-packages/
+
+# Build artifacts
+.config*
+.kconfig-cache
+__pycache__/
+*.pyc
+*.pyo
+$py.class
+
+# Developer-only tests (not shipped to end users)
+tools/imde/tests/
+
+# Developer tooling (ruff)
+tools/imde/pyproject.toml
+tools/imde/scripts/run_lint.py
+/.cache/
+
+# Internal board tests are not part of the public SDK.
+/test/

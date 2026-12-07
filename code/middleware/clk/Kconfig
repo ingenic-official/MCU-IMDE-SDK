@@ -1,0 +1,7 @@
+config MIDDLEWARE_CLK
+    bool "Clock middleware"
+    default y
+    depends on SOC_SERIES_G32S10
+    depends on DRIVER_CPM
+    help
+      Build the common clock middleware adapter for clock inspection and diagnostics.

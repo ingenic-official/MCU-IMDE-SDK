@@ -1,0 +1,7 @@
+config DRIVER_MSC
+    bool "MSC driver"
+    default n
+    help
+      Build the SD/eMMC controller driver. This module owns the MSC host
+      controller register interface, including transfer, interrupt, DMA,
+      tuning, eMMC control, and low-power control registers.

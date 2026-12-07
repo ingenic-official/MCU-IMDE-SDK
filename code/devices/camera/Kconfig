@@ -1,0 +1,14 @@
+menu "Camera sensors"
+
+source "code/devices/camera/gc0308/Kconfig"
+source "code/devices/camera/gc2145/Kconfig"
+source "code/devices/camera/gc0328/Kconfig"
+source "code/devices/camera/sc200ai/Kconfig"
+source "code/devices/camera/sc035_dvp/Kconfig"
+source "code/devices/camera/sc035_mipi/Kconfig"
+
+source "code/devices/camera/bf3067/Kconfig"
+source "code/devices/camera/tc6036/Kconfig"
+source "code/devices/camera/tc603a/Kconfig"
+
+endmenu

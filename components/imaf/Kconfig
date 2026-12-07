@@ -1,0 +1,209 @@
+menu "IMAF audio framework"
+
+config IMAF
+    bool "IMAF runtime"
+    depends on BUILD_CORE_V1
+    depends on MIDDLEWARE_AUDIO_CORE
+    depends on MIDDLEWARE_AUDIO_BOARD
+    default n
+    help
+      Build the reusable IMAF audio capture, playback, format conversion,
+      codec and container capability layers on the current Audio Core API.
+
+if IMAF
+
+config IMAF_FORMAT_CONVERT
+    bool "PCM format conversion"
+    depends on THIRD_PARTY_AF_RESAMPLE
+    default n
+
+config IMAF_DECODER
+    bool "Audio decoder facade"
+    default n
+
+config IMAF_MP3_DECODER
+    bool "MP3 decoder"
+    depends on IMAF_DECODER && THIRD_PARTY_LIBMAD
+    default n
+
+config IMAF_OPUS_DECODER
+    bool "Opus decoder"
+    depends on IMAF_DECODER && THIRD_PARTY_OPUS
+    default n
+
+config IMAF_ENCODER
+    bool "Audio encoder facade"
+    default n
+
+config IMAF_OPUS_ENCODER
+    bool "Opus encoder"
+    depends on IMAF_ENCODER && THIRD_PARTY_OPUS
+    default n
+
+config IMAF_PLAYER
+    bool "Audio player"
+    select LIB_RING_BUFFER
+    default y
+    help
+      The stream source keeps its input queue in the multi-reader ring buffer.
+      The library must be built whenever the Player is linked in.
+
+config IMAF_PLAYER_MIX
+    bool "Player software mixer"
+    depends on IMAF_PLAYER
+    default n
+
+config IMAF_CAP
+    bool "Audio capture"
+    default y
+
+config IMAF_CAP_3A
+    bool "Capture 3A processing"
+    depends on IMAF_CAP && COMPONENT_ALGORITHM_VOXA
+    default n
+    help
+      Build the VOXA based capture 3A path. Requires the VOXA algorithm
+      component; the runtime reads voxa.ini from the target filesystem when
+      one is enabled and otherwise uses the SDK default tuning.
+
+config IMAF_BUILD_EXAMPLES
+    bool "Build IMAF examples"
+    default n
+    help
+      Build one IMAF example application as the firmware application. The
+      selected example is compiled; the other examples are not. Each entry
+      below lists the Kconfig features it needs.
+
+if IMAF_BUILD_EXAMPLES
+
+choice IMAF_EXAMPLE
+    prompt "IMAF example selection"
+    default IMAF_EXAMPLE_NONE
+    help
+      Select the entry point called by components/imaf/example/main.c.
+
+config IMAF_EXAMPLE_NONE
+    bool "None"
+
+config IMAF_EXAMPLE_PLAY_STREAM
+    bool "Player: synthesize and stream PCM"
+    depends on IMAF_PLAYER
+    help
+      Feed a synthesized 16 kHz tone through the Player stream API. No
+      filesystem, capture or codec support.
+
+config IMAF_EXAMPLE_PLAY_FILE
+    bool "Player: PCM file"
+    depends on IMAF_PLAYER && DFS
+    help
+      Play a raw PCM file from the filesystem at the default format.
+
+config IMAF_EXAMPLE_PLAY_FILE_RATE
+    bool "Player: PCM file at its native sample rate"
+    depends on IMAF_PLAYER && DFS
+
+config IMAF_EXAMPLE_PLAY_INTERRUPT_RESUME
+    bool "Player: prompt interrupts background"
+    depends on IMAF_PLAYER && DFS
+    help
+      Play a background file, then let a prompt task take exclusive playback
+      and resume the background afterwards. Uses task priority, not mixing.
+
+config IMAF_EXAMPLE_PLAY_MIX
+    bool "Player: mix background and prompts"
+    depends on IMAF_PLAYER && IMAF_PLAYER_MIX && DFS
+
+config IMAF_EXAMPLE_PLAY_MP3_FILE
+    bool "Player: MP3 file"
+    depends on IMAF_PLAYER && IMAF_MP3_DECODER && DFS
+    help
+      Open an MP3 file with the Player file API; the Player decodes it.
+
+config IMAF_EXAMPLE_PLAY_MP3_STREAM
+    bool "Player: MP3 encoded stream"
+    depends on IMAF_PLAYER && IMAF_MP3_DECODER && DFS
+    help
+      Read an MP3 file in chunks and feed it through the Player stream API.
+
+config IMAF_EXAMPLE_PLAY_MP3_MIX
+    bool "Player: mix MP3 background with PCM prompt"
+    depends on IMAF_PLAYER && IMAF_PLAYER_MIX && IMAF_MP3_DECODER && DFS
+
+config IMAF_EXAMPLE_PLAY_OPUS_FILE
+    bool "Player: Ogg Opus file"
+    depends on IMAF_PLAYER && IMAF_OPUS_DECODER && IMAF_FORMAT_CONVERT && DFS
+    help
+      Opus decodes at 48 kHz; format conversion adapts it to the output.
+
+config IMAF_EXAMPLE_PLAY_OPUS_STREAM
+    bool "Player: Ogg Opus encoded stream"
+    depends on IMAF_PLAYER && IMAF_OPUS_DECODER && IMAF_FORMAT_CONVERT && DFS
+
+config IMAF_EXAMPLE_PLAY_OPUS_MP3_INTERRUPT
+    bool "Player: MP3 prompt interrupts Opus background"
+    depends on IMAF_PLAYER && IMAF_OPUS_DECODER && IMAF_MP3_DECODER
+    depends on IMAF_FORMAT_CONVERT && DFS
+
+config IMAF_EXAMPLE_CAP_WITHOUT_3A
+    bool "Capture: without 3A"
+    depends on IMAF_CAP
+    help
+      Ten seconds of capture, no 3A processing and no filesystem.
+
+config IMAF_EXAMPLE_CAP_WITH_3A
+    bool "Capture: with 3A"
+    depends on IMAF_CAP && IMAF_CAP_3A
+    help
+      Ten seconds of capture through the VOXA 3A path. The defconfig has no
+      filesystem, so the 3A core runs on the SDK default tuning; enable DFS
+      and MSC and place voxa.ini on the card to override it.
+
+config IMAF_EXAMPLE_CAP_RECORD
+    bool "Capture: record PCM to the card"
+    depends on IMAF_CAP && DFS
+    help
+      Record ten seconds of 16 kHz PCM to an SD-card file.
+
+config IMAF_EXAMPLE_CAP_ENCODE_OPUS_FILE
+    bool "Capture: encode Opus file"
+    depends on IMAF_CAP && IMAF_OPUS_ENCODER && DFS
+    help
+      Capture PCM, encode it with Opus and write an Ogg Opus file.
+
+config IMAF_EXAMPLE_PLAY_AND_CAP
+    bool "Player and capture together"
+    depends on IMAF_PLAYER && IMAF_CAP
+
+config IMAF_EXAMPLE_UAC
+    bool "UAC: bridge USB audio to Player and raw Cap"
+    depends on IMAF_PLAYER && IMAF_CAP && USB_GADGET_UAC
+    help
+      Expose a USB Audio Class 1.0 speaker and microphone. Host playback
+      PCM is fed to the IMAF Player, and raw IMAF Cap frames are returned to
+      the host microphone endpoint. The example uses 16 kHz mono S16LE PCM.
+
+config IMAF_EXAMPLE_UAC_WITH_3A
+    bool "UAC: bridge USB audio with 3A capture"
+    depends on IMAF_PLAYER && IMAF_CAP_3A && USB_GADGET_UAC
+    help
+      Expose a USB Audio Class 1.0 speaker and microphone. Host playback
+      PCM is fed to the IMAF Player, and 3A-processed IMAF Cap frames are
+      returned to the host microphone endpoint. The example uses 16 kHz mono
+      S16LE PCM. Deploy fs.yaffs2 to the flash resource partition mounted
+      at /fs; the tuning file is /fs/audio/config/voxa.ini. No SD is needed.
+
+config IMAF_EXAMPLE_PLAY_CAP_3A_RECORD
+    bool "Player and 3A capture to the card"
+    depends on IMAF_PLAYER && IMAF_CAP && IMAF_CAP_3A && DFS
+    help
+      Play a PCM file while recording raw, loopback and 3A-processed capture
+      to the card. Needs the VOXA component; voxa.ini on the card overrides
+      the SDK default tuning.
+
+endchoice
+
+endif # IMAF_BUILD_EXAMPLES
+
+endif
+
+endmenu

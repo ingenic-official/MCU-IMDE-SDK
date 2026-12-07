@@ -1,0 +1,14 @@
+config DEVICE_SENSOR_GC0328_DVP
+    bool "GC0328 DVP camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_I2C
+    default n
+    help
+      Build the GC0328 DVP sensor core for 640x480 capture.
+
+config DEVICE_SENSOR_GC0328_DVP_RAW8
+    bool "GC0328 DVP RAW8 output"
+    depends on DEVICE_SENSOR_GC0328_DVP
+    default n
+    help
+      Select the GC0328 DVP 640x480 input format at build time: RAW8 when this
+      symbol is set, YUV422 when it is not.

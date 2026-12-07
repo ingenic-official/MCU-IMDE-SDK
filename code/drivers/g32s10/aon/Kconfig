@@ -1,0 +1,6 @@
+config DRIVER_AON
+    bool "AON power-management driver"
+    default n
+    depends on SOC_SERIES_G32S10
+    help
+      Build the G32S10 Always-On domain HAL used by system power management.

@@ -1,0 +1,7 @@
+config DEVICE_SENSOR_BF3067_DVP
+    bool "BF3067 DVP camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_I2C
+    default n
+    help
+      Build the BF3067 DVP sensor core for 640x480 YUV422 input.
+      Board code prepares I2C, MCLK and the shared power/reset signals.

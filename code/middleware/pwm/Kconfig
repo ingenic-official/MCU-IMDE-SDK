@@ -1,0 +1,11 @@
+menu "PWM Middleware"
+
+config MIDDLEWARE_PWM
+    bool "Basic PWM middleware"
+    depends on DRIVER_PWM && DRIVER_CPM
+    help
+      Build the group-oriented PWM middleware. It provides edge-aligned PWM
+      output with a requested frequency and P/N duty cycles, programs the PWM
+      module clock to IM_PWM_MODULE_CLOCK_HZ, and leaves pinmux to the BSP.
+
+endmenu

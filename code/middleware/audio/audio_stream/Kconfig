@@ -1,0 +1,35 @@
+config MIDDLEWARE_AUDIO_STREAM
+    bool "Basic audio stream"
+    select MIDDLEWARE_AUDIO_ADAPTER
+    default n
+    help
+      Build the caller-owned basic audio stream, fixed-period buffer geometry,
+      and data-path lifecycle support.
+
+if MIDDLEWARE_AUDIO_STREAM
+
+config MIDDLEWARE_AUDIO_TRANSPORT_DMA
+    bool "Audio DMA stream transport"
+    default n
+    help
+      Build the generic audio DMA transport boundary for AIC, PWMA, and other
+      DMA-capable audio controllers. The platform DMA backend, channel, PCM
+      buffer, and cache policy remain caller-owned.
+
+config MIDDLEWARE_AUDIO_BACKEND_PDMA
+    bool "PDMA audio backend for audio streams"
+    depends on MIDDLEWARE_AUDIO_TRANSPORT_DMA
+    depends on DRIVER_IRQ
+    depends on !IRQ_SIMPLE_DISPATCH
+    select MIDDLEWARE_DMA
+    default n
+    help
+      Build the PDMA audio backend for the generic audio DMA transport. Each
+      PCM period is transferred by one non-cyclic im_dma transfer; its
+      completion callback advances the basic audio stream to the next period.
+      The backend relies on the platform im_dma implementation and
+      HAL_DMA_REQUEST_AIC/PWMA aliases, but does not access PDMA registers or
+      register PDMA IRQs directly. Descriptor storage and PDMA IRQ ownership
+      are managed by im_dma. PCM buffers and backend state remain caller-owned.
+
+endif

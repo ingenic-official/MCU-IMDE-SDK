@@ -1,0 +1,6 @@
+menu "JPEG Middleware"
+
+source "code/middleware/jpeg/jpege/Kconfig"
+source "code/middleware/jpeg/jpegd/Kconfig"
+
+endmenu

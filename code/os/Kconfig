@@ -1,0 +1,44 @@
+menu "OS"
+
+config OS_API
+    bool "Build OS API"
+    default y
+    help
+      Build the SDK OS abstraction layer. Disable this option when no OS API
+      symbols are needed by the selected firmware.
+
+config OS
+    bool "Enable OS scheduler"
+    depends on OS_API
+    default y
+    help
+      Enable a scheduler-backed OS runtime. Disable this option to use the
+      baremetal OS API backend.
+
+choice
+    prompt "OS backend"
+    depends on OS_API
+    default OS_BACKEND_FREERTOS if OS
+    default OS_BACKEND_BAREMETAL if !OS
+
+config OS_BACKEND_BAREMETAL
+    bool "Baremetal"
+    depends on !OS
+    help
+      Build baremetal stubs and timing/critical helpers when the OS scheduler
+      is disabled.
+
+config OS_BACKEND_FREERTOS
+    bool "FreeRTOS"
+    depends on OS
+    help
+      Build FreeRTOS-based OS implementation.
+
+endchoice
+
+if OS_API && OS_BACKEND_FREERTOS
+    source "code/os/freertos/Kconfig"
+    source "code/os/posix/Kconfig"
+endif
+
+endmenu

@@ -1,0 +1,19 @@
+menuconfig DRIVER_CAN
+    bool "CAN FD driver"
+    default n
+    select DRIVER_CPM
+    help
+      Build the G32S10 CAN FD controller HAL. The HAL provides hardware
+      configuration, frame-register, status, IRQ-source and callback APIs.
+      It does not depend on OS services or manage DMA channels.
+
+if DRIVER_CAN
+
+config CAN_ENABLE_DEBUG_HELPERS
+    bool "Enable can debug helper code"
+    default n
+    help
+      Build can helper code used during debugging, such as
+      register/state dump functions.
+
+endif

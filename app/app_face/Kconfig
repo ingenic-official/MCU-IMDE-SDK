@@ -1,0 +1,15 @@
+config APP_FACE
+    bool "Face recognition and liveness application"
+    depends on BUILD_CORE_V1 && APPLICATION_HOME
+    depends on DEVICE_SENSOR_GC0308_DVP
+    depends on IMVF && IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D
+    depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && IMVF_ENABLE_LVGL
+    depends on IMVF_ENABLE_JPEGE && IMVF_ENABLE_JPEGD && IMVF_ENABLE_OSD
+    depends on IMVF_ENABLE_IMG_CIRCULAR_BUFFER
+    depends on IMAE
+    depends on ENABLE_AIE && MIDDLEWARE_TNPU && COMPONENT_ALGORITHM_FACE
+    depends on COMPONENT_HMI && JPEG_INFO && JPEG_INFO_PROTO && PIC_STORE
+    depends on DEBUG_TOOLS && DEBUG_TOOLS_TIME_STATS
+    depends on DFS && DFS_MSC_ADAPTER && MIDDLEWARE_MSC
+    depends on IMAF && IMAF_PLAYER && TIME_SERVICE && MIDDLEWARE_WDT
+    default n

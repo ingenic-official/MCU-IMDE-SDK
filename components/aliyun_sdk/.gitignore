@@ -1,0 +1,8 @@
+.DS_Store
+._*
+.vscode
+.github
+*.gz
+third_party
+*.tar.xz
+*.tar.gz

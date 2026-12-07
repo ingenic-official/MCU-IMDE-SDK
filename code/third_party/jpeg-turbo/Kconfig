@@ -1,0 +1,7 @@
+config THIRD_PARTY_JPEG_TURBO
+    bool "TurboJPEG software codec (libjpeg-turbo 2.0.4)"
+    default n
+    help
+      Build the CPU codec from the working FreeRTOS port. This component
+      provides turbojpeg.h and uses malloc/free with no backing-store files.
+      SIMD is disabled; it does not use the JPEGD hardware or its middleware.

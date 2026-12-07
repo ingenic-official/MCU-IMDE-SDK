@@ -1,0 +1,7 @@
+config DEVICE_SENSOR_SC200AI_MIPI
+    bool "SC200AI MIPI camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_CSI && DRIVER_I2C
+    default n
+    help
+      Build the SC200AI MIPI sensor core for 640x480 RAW10 capture.
+      Board resources are provided by the BSP camera port.

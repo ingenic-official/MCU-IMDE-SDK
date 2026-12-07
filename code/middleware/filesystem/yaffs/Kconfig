@@ -1,0 +1,88 @@
+config DFS_YAFFS
+    bool "YAFFS2 backend"
+    default n
+    depends on MIDDLEWARE_SFC_NAND
+    select THIRD_PARTY_YAFFS
+    help
+      Enable the DFS backend that mounts YAFFS2 volumes on SPI NAND
+      partitions.
+
+if DFS_YAFFS
+
+config DFS_YAFFS_MOUNT_PARTITION0
+    bool "Mount partition 0 at startup"
+    default n
+    help
+      Mount the yaffs partition named by DFS_YAFFS_MOUNT_PARTITION0_NAME
+      during file system initialization. The partition must be registered
+      as an MTD-class device with the same name and is mounted at /<name>.
+
+config DFS_YAFFS_MOUNT_PARTITION0_NAME
+    string "Partition 0 device name"
+    depends on DFS_YAFFS_MOUNT_PARTITION0
+    default ""
+
+config DFS_YAFFS_MOUNT_PARTITION1
+    bool "Mount partition 1 at startup"
+    default n
+
+config DFS_YAFFS_MOUNT_PARTITION1_NAME
+    string "Partition 1 device name"
+    depends on DFS_YAFFS_MOUNT_PARTITION1
+    default ""
+
+config DFS_YAFFS_MOUNT_PARTITION2
+    bool "Mount partition 2 at startup"
+    default n
+
+config DFS_YAFFS_MOUNT_PARTITION2_NAME
+    string "Partition 2 device name"
+    depends on DFS_YAFFS_MOUNT_PARTITION2
+    default ""
+
+config DFS_YAFFS_MOUNT_PARTITION3
+    bool "Mount partition 3 at startup"
+    default n
+
+config DFS_YAFFS_MOUNT_PARTITION3_NAME
+    string "Partition 3 device name"
+    depends on DFS_YAFFS_MOUNT_PARTITION3
+    default ""
+
+config DFS_YAFFS_MOUNT_PARTITION4
+    bool "Mount partition 4 at startup"
+    default n
+
+config DFS_YAFFS_MOUNT_PARTITION4_NAME
+    string "Partition 4 device name"
+    depends on DFS_YAFFS_MOUNT_PARTITION4
+    default ""
+
+config DFS_YAFFS_MOUNT_PARTITION5
+    bool "Mount partition 5 at startup"
+    default n
+
+config DFS_YAFFS_MOUNT_PARTITION5_NAME
+    string "Partition 5 device name"
+    depends on DFS_YAFFS_MOUNT_PARTITION5
+    default ""
+
+config DFS_YAFFS_MOUNT_PARTITION6
+    bool "Mount partition 6 at startup"
+    default n
+
+config DFS_YAFFS_MOUNT_PARTITION6_NAME
+    string "Partition 6 device name"
+    depends on DFS_YAFFS_MOUNT_PARTITION6
+    default ""
+
+config DFS_YAFFS_MOUNT_PARTITION7
+    bool "Mount partition 7 at startup"
+    default n
+
+config DFS_YAFFS_MOUNT_PARTITION7_NAME
+    string "Partition 7 device name"
+    depends on DFS_YAFFS_MOUNT_PARTITION7
+    default ""
+
+endif

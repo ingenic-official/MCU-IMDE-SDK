@@ -1,0 +1,19 @@
+menuconfig DRIVER_CSI
+    bool "MIPI CSI-2 driver"
+    default n
+    depends on DRIVER_VIC
+    select DRIVER_CPM
+    help
+      Enable the G32S10 MIPI CSI-2 driver. This module configures the CSI
+      reset, lane count, data IDs, error masks, and PHY status registers.
+
+if DRIVER_CSI
+
+config CSI_ENABLE_DEBUG_HELPERS
+    bool "Enable csi debug helper code"
+    default n
+    help
+      Build csi helper code used during debugging, such as
+      register/state dump functions.
+
+endif

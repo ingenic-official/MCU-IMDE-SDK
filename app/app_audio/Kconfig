@@ -1,0 +1,18 @@
+config APP_AUDIO
+    bool "Audio application"
+    depends on BUILD_CORE_V1
+    depends on APPLICATION_LAUNCHER
+    depends on MIDDLEWARE_LVGL && MIDDLEWARE_LVGL_V8
+    depends on IMAF && IMAF_PLAYER && IMAF_CAP
+    depends on DFS
+    depends on COMPONENT_HMI
+    depends on DEBUG_TOOLS && DEBUG_TOOLS_TIME_STATS
+    depends on TIME_SERVICE
+    select THIRD_PARTY_CJSON
+    select LIB_RING_BUFFER
+    default n
+    help
+      Recording, playback, volume control and background music.
+      Optional voice features follow COMPONENT_ALGORITHM_KWS (wake-up)
+      and COMPONENT_ALIYUN_SDK (cloud dialog). Aliyun waits for Wi-Fi
+      connectivity and an IPv4 address before connecting.

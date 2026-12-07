@@ -1,0 +1,5 @@
+menuconfig DRIVER_I2D
+    bool "I2D driver"
+    default n
+    help
+      Build the G32S10 I2D image rotation driver.

@@ -1,0 +1,46 @@
+menuconfig DRIVER_CONSOLE
+    bool "Console driver"
+    help
+      Build the common SDK console driver and connect stdio, log, and check
+      panic output to the configured UART. The console drives the UART
+      middleware (im_uart_*) when CONFIG_MIDDLEWARE_UART is selected, otherwise
+      the UART HAL (hal_uart_*) directly. The console does not select the
+      middleware by itself, so the transfer path is whatever the configuration
+      asks for.
+
+if DRIVER_CONSOLE
+
+config DRIVER_CONSOLE_UART_PREINITIALIZED
+    bool "The console UART is already configured by the boot flow"
+    default n
+    help
+      Select this when an earlier stage (boot flow, SPL or another core)
+      already brought the port up: the console does not configure the port
+      (with the HAL it only binds the register block, with the middleware it
+      only binds too), and CONFIG_DRIVER_CONSOLE_UART_BAUD_RATE_BPS does not
+      apply. Otherwise the console brings the port up itself.
+
+      One .config is shared by every core that is built, so this setting
+      applies to each core's console.
+
+choice DRIVER_CONSOLE_UART
+    prompt "Console UART"
+    default DRIVER_CONSOLE_UART0
+    help
+      Select which UART controller is used by the SDK console.
+
+config DRIVER_CONSOLE_UART0
+    bool "UART0"
+
+config DRIVER_CONSOLE_UART1
+    bool "UART1"
+
+endchoice
+
+config DRIVER_CONSOLE_UART_BAUD_RATE_BPS
+    int "Console UART baud rate in bps"
+    default 115200
+    help
+      Configure the UART baud rate used by the SDK console driver.
+
+endif

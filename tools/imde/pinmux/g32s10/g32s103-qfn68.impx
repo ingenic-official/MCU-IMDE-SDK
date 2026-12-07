@@ -1,0 +1,2080 @@
+{
+  "format": "impx",
+  "version": 1,
+  "package": {
+    "id": "qfn68",
+    "name": "QFN-68",
+    "pinCount": 68
+  },
+  "signals": {
+    "ADC0": {
+      "direction": "input",
+      "defaultValue": 0
+    },
+    "ADC1": {
+      "direction": "input",
+      "defaultValue": 0
+    },
+    "ADC15": {
+      "direction": "input",
+      "defaultValue": 0
+    },
+    "BOOT_SEL1": {
+      "direction": "output",
+      "defaultValue": 0
+    },
+    "CAN0_RX": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "CAN0 RX iuput from CAN transceiver"
+    },
+    "CAN0_TX": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "CAN0 TX output to CAN transceiver"
+    },
+    "CAN1_RX": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "CAN1 RX iuput from CAN transceiver"
+    },
+    "CAN1_TX": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "CAN1 TX output to CAN transceiver"
+    },
+    "CIM0_D0": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM0 data input bit 0"
+    },
+    "CIM0_D1": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM0 data input bit 1"
+    },
+    "CIM0_D2": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM0 data input bit 2"
+    },
+    "CIM0_D3": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM0 data input bit 3"
+    },
+    "CIM0_HSYNC": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM0 horizontal sync input"
+    },
+    "CIM0_MCLK": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "CIM0 master clock output"
+    },
+    "CIM0_PCLK": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM0 pixel clock input"
+    },
+    "CIM0_VSYNC": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM0 vertical sync input"
+    },
+    "CIM1_D0": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 data input bit 0"
+    },
+    "CIM1_D1": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 data input bit 1"
+    },
+    "CIM1_D2": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 data input bit 2"
+    },
+    "CIM1_D3": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 data input bit 3"
+    },
+    "CIM1_D4": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 data input bit 4"
+    },
+    "CIM1_D5": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 data input bit 5"
+    },
+    "CIM1_D6": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 data input bit 6"
+    },
+    "CIM1_D7": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 data input bit 7"
+    },
+    "CIM1_HSYNC": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 horizontal sync input"
+    },
+    "CIM1_MCLK": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "CIM1 master clock output"
+    },
+    "CIM1_PCLK": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 pixel clock input"
+    },
+    "CIM1_VSYNC": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "CIM1 vertical sync input"
+    },
+    "I2C0_SCK": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "I2C0 serial clock"
+    },
+    "I2C0_SDA": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "I2C0 serial data"
+    },
+    "I2C1_SCK": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "I2C1 serial clock"
+    },
+    "I2C1_SDA": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "I2C1 serial data"
+    },
+    "MSC0_CLK": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "MSC(MMC/SD) 0 clock output"
+    },
+    "MSC0_CMD": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "MSC(MMC/SD) 0 command"
+    },
+    "MSC0_D0": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "MSC(MMC/SD) 0 data bit 0"
+    },
+    "MSC0_D1": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "MSC(MMC/SD) 0 data bit 1"
+    },
+    "MSC0_D2": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "MSC(MMC/SD) 0 data bit 2"
+    },
+    "MSC0_D3": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "MSC(MMC/SD) 0 data bit 3"
+    },
+    "MSC1_CLK": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "MSC(MMC/SD) 1 clock output"
+    },
+    "MSC1_CMD": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "MSC(MMC/SD) 1 command"
+    },
+    "MSC1_D0": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "MSC(MMC/SD) 1 data bit 0"
+    },
+    "MSC1_D1": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "MSC(MMC/SD) 1 data bit 1"
+    },
+    "MSC1_D2": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "MSC(MMC/SD) 1 data bit 2"
+    },
+    "MSC1_D3": {
+      "direction": "bidirectional",
+      "defaultValue": 1,
+      "description": "MSC(MMC/SD) 1 data bit 3"
+    },
+    "NEMC_AD0": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "address 0/data 0"
+    },
+    "NEMC_AD1": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "address1 /data 1"
+    },
+    "NEMC_AD2": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "address2 /data 2"
+    },
+    "NEMC_AD3": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "address3 /data 3"
+    },
+    "NEMC_AD4": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "address4 /data 4"
+    },
+    "NEMC_AD5": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "address5 /data 5"
+    },
+    "NEMC_AD6": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "address6 /data 6"
+    },
+    "NEMC_AD7": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "address7 /data 7"
+    },
+    "NEMC_AVD": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "NEMC address valid output"
+    },
+    "NEMC_CS": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "Chip select"
+    },
+    "NEMC_RD": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "NEMC read enable\uff0clow active"
+    },
+    "NEMC_WAIT": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "External wait state request signal"
+    },
+    "NEMC_WE": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "NEMC write enable\uff0clow active"
+    },
+    "PWM0": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 0 data output"
+    },
+    "PWM1": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 1 data output"
+    },
+    "PWM10": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 10 data output"
+    },
+    "PWM11": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 11 data output"
+    },
+    "PWM12": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 12 data output"
+    },
+    "PWM13": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 13 data output"
+    },
+    "PWM14": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 14 data output"
+    },
+    "PWM15": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 15 data output"
+    },
+    "PWM2": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 2 data output"
+    },
+    "PWM3": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 3 data output"
+    },
+    "PWM4": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 4 data output"
+    },
+    "PWM6": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 6 data output"
+    },
+    "PWM7": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM channel 7 data output"
+    },
+    "PWMA": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "PWM AUDIO data output"
+    },
+    "SFC_CE": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "Serial Flash chip enable"
+    },
+    "SFC_CLK": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "Serial Flash clock output"
+    },
+    "SFC_D0_DT": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "Serial Flash data 0"
+    },
+    "SFC_D1_DR": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "Serial Flash data 1"
+    },
+    "SFC_D2_WP": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "Serial Flash data 2/Serial Flash write protect signal(WP)"
+    },
+    "SFC_D3_HOLD": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "Serial Flash data 3/Serial Flash hold signal(HOLD)"
+    },
+    "SPI0_CLK": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "SPI0 clock output"
+    },
+    "SPI0_CS": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "SPI0 chip select"
+    },
+    "SPI0_DR": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "SPI0 data receive"
+    },
+    "SPI0_DT": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "SPI0 data transmit"
+    },
+    "SPI1_CLK": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "SPI1 clock output"
+    },
+    "SPI1_CS": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "SPI1 chip select"
+    },
+    "SPI1_DR": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "SPI1 data receive"
+    },
+    "SPI1_DT": {
+      "direction": "output",
+      "defaultValue": 0,
+      "description": "SPI1 data transmit"
+    },
+    "TCK": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "JTAG clock"
+    },
+    "TCU0": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "Timer/Counter Unit 0"
+    },
+    "TCU1": {
+      "direction": "input",
+      "defaultValue": 0,
+      "description": "Timer/Counter Unit 1"
+    },
+    "TMS": {
+      "direction": "bidirectional",
+      "defaultValue": 0,
+      "description": "JTAG mode select"
+    },
+    "UART0_RXD": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "UART0 receive data"
+    },
+    "UART0_TXD": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "UART0 transmit data"
+    },
+    "UART1_CTS": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "UART1 clear to send"
+    },
+    "UART1_RTS": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "UART1 request to send"
+    },
+    "UART1_RXD": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "UART1 receiveg data"
+    },
+    "UART1_TXD": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "UART1 transmit data"
+    },
+    "UART2_CTS": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "UART2 clear to send"
+    },
+    "UART2_RTS": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "UART2 request to send"
+    },
+    "UART2_RXD": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "UART2 receive data"
+    },
+    "UART2_TXD": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "UART2 transmit data"
+    },
+    "UART3_RXD": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "UART3 receive data"
+    },
+    "UART3_TXD": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "UART3 transmit data"
+    },
+    "UART6_RXD": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "UART6 receive data"
+    },
+    "UART6_TXD": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "UART6 transmit data"
+    },
+    "UART7_RXD": {
+      "direction": "input",
+      "defaultValue": 1,
+      "description": "UART7 receive data"
+    },
+    "UART7_TXD": {
+      "direction": "output",
+      "defaultValue": 1,
+      "description": "UART7 transmit data"
+    }
+  },
+  "pins": [
+    {
+      "id": "PD01",
+      "powerDomain": "VDDIO33_LP",
+      "pad": "SPI0_CS / UART1_RXD / PD01",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "SPI0_CS"
+        },
+        {
+          "mux": 1,
+          "signal": "UART1_RXD"
+        }
+      ]
+    },
+    {
+      "id": "PD02",
+      "powerDomain": "VDDIO33_LP",
+      "pad": "SPI0_DT / UART1_RTS / I2C0_SDA / PD02",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "SPI0_DT"
+        },
+        {
+          "mux": 1,
+          "signal": "UART1_RTS"
+        },
+        {
+          "mux": 3,
+          "signal": "I2C0_SDA"
+        }
+      ]
+    },
+    {
+      "id": "PD03",
+      "powerDomain": "VDDIO33_LP",
+      "pad": "SPI0_DR / UART1_CTS / I2C0_SCK / PD03",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "SPI0_DR"
+        },
+        {
+          "mux": 1,
+          "signal": "UART1_CTS"
+        },
+        {
+          "mux": 3,
+          "signal": "I2C0_SCK"
+        }
+      ]
+    },
+    {
+      "id": "PD08",
+      "powerDomain": "VDDIO33_LP",
+      "pad": "UART0_RXD / TMS / PD08",
+      "default": {
+        "mode": "alternate",
+        "mux": 1,
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "UART0_RXD"
+        },
+        {
+          "mux": 1,
+          "signal": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "PD09",
+      "powerDomain": "VDDIO33_LP",
+      "pad": "UART0_TXD / TCK / PD09",
+      "default": {
+        "mode": "alternate",
+        "mux": 1,
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "UART0_TXD"
+        },
+        {
+          "mux": 1,
+          "signal": "TCK"
+        }
+      ]
+    },
+    {
+      "id": "PB26",
+      "powerDomain": "VDDIO_HP",
+      "pad": "MSC1_D1 / PWM15 / UART6_RXD / PB26",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 1,
+          "signal": "MSC1_D1"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM15"
+        },
+        {
+          "mux": 3,
+          "signal": "UART6_RXD"
+        }
+      ]
+    },
+    {
+      "id": "PB23",
+      "powerDomain": "VDDIO_HP",
+      "pad": "CIM0_VSYNC / MSC1_D0 / PWM14 / UART6_TXD / PB23",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "CIM0_VSYNC"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC1_D0"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM14"
+        },
+        {
+          "mux": 3,
+          "signal": "UART6_TXD"
+        }
+      ]
+    },
+    {
+      "id": "PB21",
+      "powerDomain": "VDDIO_HP",
+      "pad": "CIM0_PCLK / MSC1_CLK / PWM13 / UART2_TXD / PB21",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "CIM0_PCLK"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC1_CLK"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM13"
+        },
+        {
+          "mux": 3,
+          "signal": "UART2_TXD"
+        }
+      ]
+    },
+    {
+      "id": "PB22",
+      "powerDomain": "VDDIO_HP",
+      "pad": "CIM0_HSYNC / MSC1_CMD / PWM12 / UART2_RXD / PB22",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "CIM0_HSYNC"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC1_CMD"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM12"
+        },
+        {
+          "mux": 3,
+          "signal": "UART2_RXD"
+        }
+      ]
+    },
+    {
+      "id": "PB24",
+      "powerDomain": "VDDIO_HP",
+      "pad": "I2C1_SDA / MSC1_D3 / PWM11 / UART2_RTS / PB24",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "I2C1_SDA"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC1_D3"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM11"
+        },
+        {
+          "mux": 3,
+          "signal": "UART2_RTS"
+        }
+      ]
+    },
+    {
+      "id": "PB25",
+      "powerDomain": "VDDIO_HP",
+      "pad": "I2C1_SCK / MSC1_D2 / PWM10 / UART2_CTS / PB25",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "I2C1_SCK"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC1_D2"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM10"
+        },
+        {
+          "mux": 3,
+          "signal": "UART2_CTS"
+        }
+      ]
+    },
+    {
+      "id": "PB16",
+      "powerDomain": "VDDIO_HP",
+      "pad": "CIM0_D0 / SPI1_DR / PWM0 / CAN0_TX / PB16",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "CIM0_D0"
+        },
+        {
+          "mux": 1,
+          "signal": "SPI1_DR"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM0"
+        },
+        {
+          "mux": 3,
+          "signal": "CAN0_TX"
+        }
+      ]
+    },
+    {
+      "id": "PB17",
+      "powerDomain": "VDDIO_HP",
+      "pad": "CIM0_D1 / SPI1_DT / PWM1 / CAN0_RX / PB17",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "CIM0_D1"
+        },
+        {
+          "mux": 1,
+          "signal": "SPI1_DT"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM1"
+        },
+        {
+          "mux": 3,
+          "signal": "CAN0_RX"
+        }
+      ]
+    },
+    {
+      "id": "PB18",
+      "powerDomain": "VDDIO_HP",
+      "pad": "CIM0_D2 / SPI1_CS / PWM2 / CAN1_TX / PB18",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "CIM0_D2"
+        },
+        {
+          "mux": 1,
+          "signal": "SPI1_CS"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM2"
+        },
+        {
+          "mux": 3,
+          "signal": "CAN1_TX"
+        }
+      ]
+    },
+    {
+      "id": "PB19",
+      "powerDomain": "VDDIO_HP",
+      "pad": "CIM0_D3 / SPI1_CLK / PWM3 / CAN1_RX / PB19",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "CIM0_D3"
+        },
+        {
+          "mux": 1,
+          "signal": "SPI1_CLK"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM3"
+        },
+        {
+          "mux": 3,
+          "signal": "CAN1_RX"
+        }
+      ]
+    },
+    {
+      "id": "PB20",
+      "powerDomain": "VDDIO_HP",
+      "pad": "CIM0_MCLK / PWM4 / PB20",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "CIM0_MCLK"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM4"
+        }
+      ]
+    },
+    {
+      "id": "PC00",
+      "powerDomain": "SADC_AVDD",
+      "pad": "ADC0 / TCU0 / UART3_TXD / PC00",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "ADC0"
+        },
+        {
+          "mux": 2,
+          "signal": "TCU0"
+        },
+        {
+          "mux": 3,
+          "signal": "UART3_TXD"
+        }
+      ]
+    },
+    {
+      "id": "PC01",
+      "powerDomain": "SADC_AVDD",
+      "pad": "ADC1 / TCU1 / UART3_RXD / PC01",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "ADC1"
+        },
+        {
+          "mux": 2,
+          "signal": "TCU1"
+        },
+        {
+          "mux": 3,
+          "signal": "UART3_RXD"
+        }
+      ]
+    },
+    {
+      "id": "PC15",
+      "powerDomain": "SADC_AVDD",
+      "pad": "ADC15 / PWMA / PC15",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "ADC15"
+        },
+        {
+          "mux": 2,
+          "signal": "PWMA"
+        }
+      ]
+    },
+    {
+      "id": "PB07",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "BOOT_SEL1 / PB07",
+      "default": {
+        "mode": "input",
+        "pull": "down",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "BOOT_SEL1"
+        }
+      ]
+    },
+    {
+      "id": "PA13",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "CIM1_VSYNC / PA13",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 3,
+          "signal": "CIM1_VSYNC"
+        }
+      ]
+    },
+    {
+      "id": "PA12",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_WAIT / CIM1_HSYNC / PA12",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_WAIT"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_HSYNC"
+        }
+      ]
+    },
+    {
+      "id": "PA11",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_WE / CIM1_PCLK / PA11",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_WE"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_PCLK"
+        }
+      ]
+    },
+    {
+      "id": "PA10",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_RD / CIM1_MCLK / PA10",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_RD"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_MCLK"
+        }
+      ]
+    },
+    {
+      "id": "PA09",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_AVD / CIM1_D7 / PA09",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_AVD"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_D7"
+        }
+      ]
+    },
+    {
+      "id": "PA08",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_CS / CIM1_D6 / PA08",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_CS"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_D6"
+        }
+      ]
+    },
+    {
+      "id": "PA07",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_AD7 / CIM1_D5 / PA07",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_AD7"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_D5"
+        }
+      ]
+    },
+    {
+      "id": "PA06",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_AD6 / CIM1_D4 / PA06",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_AD6"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_D4"
+        }
+      ]
+    },
+    {
+      "id": "PA05",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_AD5 / CIM1_D3 / PA05",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_AD5"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_D3"
+        }
+      ]
+    },
+    {
+      "id": "PA04",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_AD4 / CIM1_D2 / PA04",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_AD4"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_D2"
+        }
+      ]
+    },
+    {
+      "id": "PA03",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_AD3 / CIM1_D1 / PA03",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_AD3"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_D1"
+        }
+      ]
+    },
+    {
+      "id": "PA02",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_AD2 / CIM1_D0 / PA02",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_AD2"
+        },
+        {
+          "mux": 3,
+          "signal": "CIM1_D0"
+        }
+      ]
+    },
+    {
+      "id": "PA01",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_AD1 / UART7_RXD / PA01",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_AD1"
+        },
+        {
+          "mux": 3,
+          "signal": "UART7_RXD"
+        }
+      ]
+    },
+    {
+      "id": "PA00",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "NEMC_AD0 / UART7_TXD / PA00",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 2,
+          "signal": "NEMC_AD0"
+        },
+        {
+          "mux": 3,
+          "signal": "UART7_TXD"
+        }
+      ]
+    },
+    {
+      "id": "PB01",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "SFC_CE / MSC0_D1 / UART2_CTS / PB01",
+      "default": {
+        "mode": "input",
+        "pull": "up",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "SFC_CE"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC0_D1"
+        },
+        {
+          "mux": 2,
+          "signal": "UART2_CTS"
+        }
+      ]
+    },
+    {
+      "id": "PB03",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "SFC_D1_DR / MSC0_D0 / UART2_RTS / PB03",
+      "default": {
+        "mode": "input",
+        "pull": "up",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "SFC_D1_DR"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC0_D0"
+        },
+        {
+          "mux": 2,
+          "signal": "UART2_RTS"
+        }
+      ]
+    },
+    {
+      "id": "PB04",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "SFC_D2_WP / MSC0_CLK / UART2_RXD / PB04",
+      "default": {
+        "mode": "input",
+        "pull": "up",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "SFC_D2_WP"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC0_CLK"
+        },
+        {
+          "mux": 2,
+          "signal": "UART2_RXD"
+        }
+      ]
+    },
+    {
+      "id": "PB02",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "SFC_D0_DT / MSC0_CMD / UART2_TXD / PB02",
+      "default": {
+        "mode": "input",
+        "pull": "up",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "SFC_D0_DT"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC0_CMD"
+        },
+        {
+          "mux": 2,
+          "signal": "UART2_TXD"
+        }
+      ]
+    },
+    {
+      "id": "PB00",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "SFC_CLK / MSC0_D3 / PWM7 / UART6_RXD / PB00",
+      "default": {
+        "mode": "input",
+        "pull": "up",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "SFC_CLK"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC0_D3"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM7"
+        },
+        {
+          "mux": 3,
+          "signal": "UART6_RXD"
+        }
+      ]
+    },
+    {
+      "id": "PB05",
+      "powerDomain": "VDDIO33_HP",
+      "pad": "SFC_D3_HOLD / MSC0_D2 / PWM6 / UART6_TXD / PB05",
+      "default": {
+        "mode": "input",
+        "pull": "up",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "SFC_D3_HOLD"
+        },
+        {
+          "mux": 1,
+          "signal": "MSC0_D2"
+        },
+        {
+          "mux": 2,
+          "signal": "PWM6"
+        },
+        {
+          "mux": 3,
+          "signal": "UART6_TXD"
+        }
+      ]
+    },
+    {
+      "id": "PD00",
+      "powerDomain": "VDDIO33_LP",
+      "pad": "SPI0_CLK / UART1_TXD / PD00",
+      "default": {
+        "mode": "input",
+        "pull": "none",
+        "driveStrength_mA": "10mA"
+      },
+      "functions": [
+        {
+          "mux": 0,
+          "signal": "SPI0_CLK"
+        },
+        {
+          "mux": 1,
+          "signal": "UART1_TXD"
+        }
+      ]
+    }
+  ],
+  "peripheralGroups": [
+    {
+      "id": "msc0-pb00-pb05",
+      "peripheral": "MSC0",
+      "label": "PB00-PB05",
+      "assignments": [
+        {
+          "signal": "MSC0_CLK",
+          "pin": "PB04",
+          "mux": 1
+        },
+        {
+          "signal": "MSC0_CMD",
+          "pin": "PB02",
+          "mux": 1
+        },
+        {
+          "signal": "MSC0_D0",
+          "pin": "PB03",
+          "mux": 1
+        },
+        {
+          "signal": "MSC0_D1",
+          "pin": "PB01",
+          "mux": 1
+        },
+        {
+          "signal": "MSC0_D2",
+          "pin": "PB05",
+          "mux": 1
+        },
+        {
+          "signal": "MSC0_D3",
+          "pin": "PB00",
+          "mux": 1
+        }
+      ]
+    },
+    {
+      "id": "msc1-pb21-pb26",
+      "peripheral": "MSC1",
+      "label": "PB21-PB26",
+      "assignments": [
+        {
+          "signal": "MSC1_CLK",
+          "pin": "PB21",
+          "mux": 1
+        },
+        {
+          "signal": "MSC1_CMD",
+          "pin": "PB22",
+          "mux": 1
+        },
+        {
+          "signal": "MSC1_D0",
+          "pin": "PB23",
+          "mux": 1
+        },
+        {
+          "signal": "MSC1_D1",
+          "pin": "PB26",
+          "mux": 1
+        },
+        {
+          "signal": "MSC1_D2",
+          "pin": "PB25",
+          "mux": 1
+        },
+        {
+          "signal": "MSC1_D3",
+          "pin": "PB24",
+          "mux": 1
+        }
+      ]
+    },
+    {
+      "id": "can0-pb",
+      "peripheral": "CAN0",
+      "label": "PB16-PB17",
+      "assignments": [
+        {
+          "signal": "CAN0_RX",
+          "pin": "PB17",
+          "mux": 3
+        },
+        {
+          "signal": "CAN0_TX",
+          "pin": "PB16",
+          "mux": 3
+        }
+      ]
+    },
+    {
+      "id": "can1-pb",
+      "peripheral": "CAN1",
+      "label": "PB18-PB19",
+      "assignments": [
+        {
+          "signal": "CAN1_RX",
+          "pin": "PB19",
+          "mux": 3
+        },
+        {
+          "signal": "CAN1_TX",
+          "pin": "PB18",
+          "mux": 3
+        }
+      ]
+    },
+    {
+      "id": "cim0-pb",
+      "peripheral": "CIM0",
+      "label": "PB16-PB23",
+      "assignments": [
+        {
+          "signal": "CIM0_D0",
+          "pin": "PB16",
+          "mux": 0
+        },
+        {
+          "signal": "CIM0_D1",
+          "pin": "PB17",
+          "mux": 0
+        },
+        {
+          "signal": "CIM0_D2",
+          "pin": "PB18",
+          "mux": 0
+        },
+        {
+          "signal": "CIM0_D3",
+          "pin": "PB19",
+          "mux": 0
+        },
+        {
+          "signal": "CIM0_HSYNC",
+          "pin": "PB22",
+          "mux": 0
+        },
+        {
+          "signal": "CIM0_MCLK",
+          "pin": "PB20",
+          "mux": 0
+        },
+        {
+          "signal": "CIM0_PCLK",
+          "pin": "PB21",
+          "mux": 0
+        },
+        {
+          "signal": "CIM0_VSYNC",
+          "pin": "PB23",
+          "mux": 0
+        }
+      ]
+    },
+    {
+      "id": "cim1-pa",
+      "peripheral": "CIM1",
+      "label": "PA02-PA13",
+      "assignments": [
+        {
+          "signal": "CIM1_D0",
+          "pin": "PA02",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_D1",
+          "pin": "PA03",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_D2",
+          "pin": "PA04",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_D3",
+          "pin": "PA05",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_D4",
+          "pin": "PA06",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_D5",
+          "pin": "PA07",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_D6",
+          "pin": "PA08",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_D7",
+          "pin": "PA09",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_HSYNC",
+          "pin": "PA12",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_MCLK",
+          "pin": "PA10",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_PCLK",
+          "pin": "PA11",
+          "mux": 3
+        },
+        {
+          "signal": "CIM1_VSYNC",
+          "pin": "PA13",
+          "mux": 3
+        }
+      ]
+    },
+    {
+      "id": "i2c0-pd02-pd03",
+      "peripheral": "I2C0",
+      "label": "PD02-PD03",
+      "assignments": [
+        {
+          "signal": "I2C0_SCK",
+          "pin": "PD03",
+          "mux": 3
+        },
+        {
+          "signal": "I2C0_SDA",
+          "pin": "PD02",
+          "mux": 3
+        }
+      ]
+    },
+    {
+      "id": "i2c1-pb24-pb25",
+      "peripheral": "I2C1",
+      "label": "PB24-PB25",
+      "assignments": [
+        {
+          "signal": "I2C1_SCK",
+          "pin": "PB25",
+          "mux": 0
+        },
+        {
+          "signal": "I2C1_SDA",
+          "pin": "PB24",
+          "mux": 0
+        }
+      ]
+    },
+    {
+      "id": "nemc-pa",
+      "peripheral": "NEMC",
+      "label": "PA00-PA20",
+      "assignments": [
+        {
+          "signal": "NEMC_AD0",
+          "pin": "PA00",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_AD1",
+          "pin": "PA01",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_AD2",
+          "pin": "PA02",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_AD3",
+          "pin": "PA03",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_AD4",
+          "pin": "PA04",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_AD5",
+          "pin": "PA05",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_AD6",
+          "pin": "PA06",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_AD7",
+          "pin": "PA07",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_AVD",
+          "pin": "PA09",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_CS",
+          "pin": "PA08",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_RD",
+          "pin": "PA10",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_WAIT",
+          "pin": "PA12",
+          "mux": 2
+        },
+        {
+          "signal": "NEMC_WE",
+          "pin": "PA11",
+          "mux": 2
+        }
+      ]
+    },
+    {
+      "id": "sfc-pb",
+      "peripheral": "SFC",
+      "label": "PB00-PB05",
+      "assignments": [
+        {
+          "signal": "SFC_CE",
+          "pin": "PB01",
+          "mux": 0
+        },
+        {
+          "signal": "SFC_CLK",
+          "pin": "PB00",
+          "mux": 0
+        },
+        {
+          "signal": "SFC_D0_DT",
+          "pin": "PB02",
+          "mux": 0
+        },
+        {
+          "signal": "SFC_D1_DR",
+          "pin": "PB03",
+          "mux": 0
+        },
+        {
+          "signal": "SFC_D2_WP",
+          "pin": "PB04",
+          "mux": 0
+        },
+        {
+          "signal": "SFC_D3_HOLD",
+          "pin": "PB05",
+          "mux": 0
+        }
+      ]
+    },
+    {
+      "id": "spi0-master-pd",
+      "peripheral": "SPI0",
+      "label": "Master: PD00-PD03",
+      "assignments": [
+        {
+          "signal": "SPI0_CLK",
+          "pin": "PD00",
+          "mux": 0
+        },
+        {
+          "signal": "SPI0_CS",
+          "pin": "PD01",
+          "mux": 0
+        },
+        {
+          "signal": "SPI0_DR",
+          "pin": "PD03",
+          "mux": 0
+        },
+        {
+          "signal": "SPI0_DT",
+          "pin": "PD02",
+          "mux": 0
+        }
+      ]
+    },
+    {
+      "id": "spi1-master-pb",
+      "peripheral": "SPI1",
+      "label": "Master: PB16-PB19",
+      "assignments": [
+        {
+          "signal": "SPI1_CLK",
+          "pin": "PB19",
+          "mux": 1
+        },
+        {
+          "signal": "SPI1_CS",
+          "pin": "PB18",
+          "mux": 1
+        },
+        {
+          "signal": "SPI1_DR",
+          "pin": "PB16",
+          "mux": 1
+        },
+        {
+          "signal": "SPI1_DT",
+          "pin": "PB17",
+          "mux": 1
+        }
+      ]
+    },
+    {
+      "id": "uart0-pd",
+      "peripheral": "UART0",
+      "label": "PD08-PD09",
+      "assignments": [
+        {
+          "signal": "UART0_RXD",
+          "pin": "PD08",
+          "mux": 0
+        },
+        {
+          "signal": "UART0_TXD",
+          "pin": "PD09",
+          "mux": 0
+        }
+      ]
+    },
+    {
+      "id": "uart1-pd00-pd03",
+      "peripheral": "UART1",
+      "label": "PD00-PD03",
+      "assignments": [
+        {
+          "signal": "UART1_CTS",
+          "pin": "PD03",
+          "mux": 1
+        },
+        {
+          "signal": "UART1_RTS",
+          "pin": "PD02",
+          "mux": 1
+        },
+        {
+          "signal": "UART1_RXD",
+          "pin": "PD01",
+          "mux": 1
+        },
+        {
+          "signal": "UART1_TXD",
+          "pin": "PD00",
+          "mux": 1
+        }
+      ]
+    },
+    {
+      "id": "uart2-pb01-pb04",
+      "peripheral": "UART2",
+      "label": "PB01-PB04",
+      "assignments": [
+        {
+          "signal": "UART2_CTS",
+          "pin": "PB01",
+          "mux": 2
+        },
+        {
+          "signal": "UART2_RTS",
+          "pin": "PB03",
+          "mux": 2
+        },
+        {
+          "signal": "UART2_RXD",
+          "pin": "PB04",
+          "mux": 2
+        },
+        {
+          "signal": "UART2_TXD",
+          "pin": "PB02",
+          "mux": 2
+        }
+      ]
+    },
+    {
+      "id": "uart2-pb21-pb25",
+      "peripheral": "UART2",
+      "label": "PB21/PB22/PB24/PB25",
+      "assignments": [
+        {
+          "signal": "UART2_CTS",
+          "pin": "PB25",
+          "mux": 3
+        },
+        {
+          "signal": "UART2_RTS",
+          "pin": "PB24",
+          "mux": 3
+        },
+        {
+          "signal": "UART2_RXD",
+          "pin": "PB22",
+          "mux": 3
+        },
+        {
+          "signal": "UART2_TXD",
+          "pin": "PB21",
+          "mux": 3
+        }
+      ]
+    },
+    {
+      "id": "uart3-pc",
+      "peripheral": "UART3",
+      "label": "PC00-PC03",
+      "assignments": [
+        {
+          "signal": "UART3_RXD",
+          "pin": "PC01",
+          "mux": 3
+        },
+        {
+          "signal": "UART3_TXD",
+          "pin": "PC00",
+          "mux": 3
+        }
+      ]
+    },
+    {
+      "id": "uart6-pb00-pb05",
+      "peripheral": "UART6",
+      "label": "PB00/PB05",
+      "assignments": [
+        {
+          "signal": "UART6_RXD",
+          "pin": "PB00",
+          "mux": 3
+        },
+        {
+          "signal": "UART6_TXD",
+          "pin": "PB05",
+          "mux": 3
+        }
+      ]
+    },
+    {
+      "id": "uart6-pb23-pb26",
+      "peripheral": "UART6",
+      "label": "PB23/PB26",
+      "assignments": [
+        {
+          "signal": "UART6_RXD",
+          "pin": "PB26",
+          "mux": 3
+        },
+        {
+          "signal": "UART6_TXD",
+          "pin": "PB23",
+          "mux": 3
+        }
+      ]
+    },
+    {
+      "id": "uart7-pa",
+      "peripheral": "UART7",
+      "label": "PA00-PA01",
+      "assignments": [
+        {
+          "signal": "UART7_RXD",
+          "pin": "PA01",
+          "mux": 3
+        },
+        {
+          "signal": "UART7_TXD",
+          "pin": "PA00",
+          "mux": 3
+        }
+      ]
+    },
+    {
+      "id": "jtag-pd",
+      "peripheral": "JTAG",
+      "label": "PD06-PD09",
+      "assignments": [
+        {
+          "signal": "TCK",
+          "pin": "PD09",
+          "mux": 1
+        },
+        {
+          "signal": "TMS",
+          "pin": "PD08",
+          "mux": 1
+        }
+      ]
+    }
+  ],
+  "chip": {
+    "id": "g32s103",
+    "name": "G32S103"
+  }
+}

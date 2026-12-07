@@ -1,0 +1,4 @@
+config THIRD_PARTY_LWIP
+    bool
+    help
+      Build the lwIP third-party source files.

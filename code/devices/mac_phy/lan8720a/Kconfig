@@ -1,0 +1,6 @@
+config DEVICE_MAC_PHY_LAN8720A
+    bool "LAN8720A Ethernet PHY device"
+    select DEVICE_MAC_PHY
+    default n
+    help
+      Build the LAN8720A external Ethernet PHY device driver.

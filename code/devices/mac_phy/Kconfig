@@ -1,0 +1,9 @@
+menu "MAC PHY Devices"
+
+config DEVICE_MAC_PHY
+    bool
+
+source "code/devices/mac_phy/lan8720a/Kconfig"
+source "code/devices/mac_phy/sz18201/Kconfig"
+
+endmenu

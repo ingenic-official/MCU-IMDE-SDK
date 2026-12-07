@@ -1,0 +1,10 @@
+config DEVICE_SENSOR_TC603A_DVP
+    bool "TC603A DVP camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_I2C
+    default n
+    help
+      Build the TC603A DVP sensor core for 640x480 YUV422 capture
+      with a 24 MHz sensor clock and I2C address 0x60.
+      The vendor V3.2 mode has a maximum frame rate of 25 fps and
+      uses automatic exposure and white balance.
+

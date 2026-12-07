@@ -1,0 +1,26 @@
+menu "Audio Middleware"
+
+source "code/middleware/audio/audio_adapter/Kconfig"
+source "code/middleware/audio/audio_stream/Kconfig"
+source "code/middleware/audio/core/Kconfig"
+
+config MIDDLEWARE_AUDIO_BOARD
+    bool
+    help
+      Register a static audio device table from audio_init(). The provider is
+      the selected BSP by default, or the application when
+      MIDDLEWARE_AUDIO_BOARD_APP is enabled. The provider exports
+      board_audio_register() and board_audio_config_get(); the table type lives
+      in im_audio_device.h. This has no public data API and does not allocate
+      PCM memory.
+
+config MIDDLEWARE_AUDIO_BOARD_APP
+    bool "Application-provided audio board assembly"
+    depends on MIDDLEWARE_AUDIO_CORE
+    select MIDDLEWARE_AUDIO_BOARD
+    help
+      The application provides board_audio_register() and
+      board_audio_config_get() instead of the selected BSP. Audio Core links
+      no BSP board component in this mode.
+
+endmenu

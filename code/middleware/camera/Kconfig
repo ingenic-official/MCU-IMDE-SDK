@@ -1,0 +1,10 @@
+menu "Camera middleware"
+
+config MIDDLEWARE_CAMERA
+    bool "Camera middleware core"
+    depends on DRIVER_VIC
+    default n
+    help
+      Build the camera capture middleware runtime used by VIC camera examples.
+
+endmenu

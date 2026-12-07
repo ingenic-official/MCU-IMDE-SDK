@@ -1,0 +1,12 @@
+config DEVICE_TOUCH_GT9XX
+    bool "GT9xx capacitive touch panel"
+    depends on MIDDLEWARE_INPUT && MIDDLEWARE_I2C && DRIVER_GPIO && DRIVER_IRQ
+    help
+      Build the Goodix GT9xx (GT911/GT9271 family) capacitive touch
+      controller driver. The board supplies the registered I2C device plus
+      optional power, reset, and interrupt GPIO signals through
+      touch_panel_config_t.
+
+      The interrupt signal is also used during the reset sequence to select
+      the I2C address: driven low for 0x5D, high for 0x14. The panel
+      configuration stored in the controller is not overwritten.

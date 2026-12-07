@@ -1,0 +1,17 @@
+menuconfig DRIVER_TPC
+    bool "TPC driver"
+    select DRIVER_DMA
+    default n
+    help
+      Build the TPC driver module.
+
+if DRIVER_TPC
+
+config TPC_ENABLE_DEBUG_HELPERS
+    bool "Enable tpc debug helper code"
+    default n
+    help
+      Build tpc helper code used during debugging, such as
+      register/state dump functions.
+
+endif

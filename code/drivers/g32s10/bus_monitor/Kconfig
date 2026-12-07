@@ -1,0 +1,18 @@
+config DRIVER_BUS_MONITOR
+    bool "Bus Monitor driver"
+    default n
+    help
+      Build the G32S10 Bus Monitor driver for bandwidth counters and debug
+      capture registers.
+
+if DRIVER_BUS_MONITOR
+
+config BUS_MONITOR_ENABLE_DEBUG_HELPERS
+    bool "Enable Bus Monitor debug helper code"
+    depends on SDK_ENABLE_DEBUG_HELPERS
+    default n
+    help
+      Build Bus Monitor helper code used during debugging, such as complete
+      register dump functions.
+
+endif

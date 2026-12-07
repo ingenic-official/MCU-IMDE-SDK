@@ -1,0 +1,9 @@
+{
+    "fill_light": 0,
+    "ir_fill_light": 100,
+    "det_conf": 45,
+    "compare_th": 60,
+    "ir_alive_th": 50,
+    "rgb_alive_th": 50,
+    "liveness_mode": 1
+}

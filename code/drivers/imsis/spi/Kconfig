@@ -1,0 +1,8 @@
+config DRIVER_GPIO_SPI
+    bool "GPIO-backed software SPI master"
+    default n
+    select DRIVER_GPIO
+    help
+      Enable the GPIO-backed software SPI master driver. This driver supports
+      SPI modes 0 through 3, 1- to 32-bit frames, independent TX/RX bit order,
+      and synchronous full-duplex transfers.

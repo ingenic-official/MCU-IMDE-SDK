@@ -1,0 +1,18 @@
+menuconfig DEVICE_LCD_FW050TFT_V30A21C
+    bool "FW050TFT-V30A21C 5\" 1024x600 MIPI DSI panel"
+    depends on DRIVER_DPU && DRIVER_DSI
+    help
+      FW050TFT-V30A21C 5 inch 1024x600 module with a JD9165BA controller,
+      RGB888 over MIPI DSI.  The init table is carried over from the vendor
+      driver lcd_jd9165ba.c.
+
+if DEVICE_LCD_FW050TFT_V30A21C
+
+config DEVICE_LCD_FW050TFT_V30A21C_2LANE
+    bool "Use two MIPI DSI data lanes"
+    help
+      Select two DSI data lanes and program panel register 0x0B accordingly.
+      Leave unset for a module wired for one data lane.  The SDK examples
+      enable this option for the V30A21C board configuration.
+
+endif # DEVICE_LCD_FW050TFT_V30A21C
