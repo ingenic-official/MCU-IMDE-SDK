@@ -1,3 +1,5 @@
+> **⚠️ This is a Release Candidate (RC) version; full feature completeness is not guaranteed.**
+
 <div align="center">
   <img src="https://raw.githubusercontent.com/ingenic-official/MCU-IMDE-Tools-for-vscode/main/media/ingenic_logo.png" width="96" alt="Ingenic">
 

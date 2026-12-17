@@ -1,3 +1,5 @@
+> **⚠️ 当前为 RC（Release Candidate）版本，不保证所有功能的完整性。**
+
 <div align="center">
   <img src="https://raw.githubusercontent.com/ingenic-official/MCU-IMDE-Tools-for-vscode/main/media/ingenic_logo.png" width="96" alt="君正 Ingenic">
 
