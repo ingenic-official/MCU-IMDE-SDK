@@ -35,7 +35,7 @@ git clone --depth 1 https://github.com/ingenic-official/MCU-IMDE-SDK.git
 cd MCU-IMDE-SDK
 ```
 
-如需使用预览版，在克隆命令中加上 `--branch v1.0-rc`。下面的上手流程使用 `components/hmi/` 中的示例。
+如需使用预览版，在克隆命令中加上 `--branch v1.0-rc`。下面的编译示例使用 `app/` 工程。
 
 ## 板卡和主机工具
 
@@ -48,40 +48,46 @@ cd MCU-IMDE-SDK
 
 SDK 还包含 [G32S105 EVB BSP](docs/boards/g32s105-evb/开发板介绍.html) 和 [G32S103 Smart Track BSP](code/bsp/g32s10/g32s103_smart_track/README.md)。开发其他板型时，请使用实际板型对应的 BSP、defconfig 和启动介质。首次上手流程已在 Linux 验证编译和镜像打包，其他主机平台和实际烧录尚未验证。
 
-## 编译第一个示例：G32S107 EVB HMI
+## 编译示例：G32S107 EVB APP
 
-HMI 示例通过串口打印双向消息收发结果，无需连接显示屏。先解压与主机匹配的交叉工具链，再在 SDK 根目录执行命令；下方路径要替换为包含 `bin/riscv32-unknown-elf-gcc`（Windows 为 `.exe`）的工具链根目录。选择配置会写入当前 SDK 的 `.config`。
+编译示例使用 `app/` 工程，默认应用为 `apps`、默认板卡为 `g32s107_evb`、默认使用 4 个并发任务。首次配置会生成 SDK 根目录的 `.config`。完整步骤见官方文档 [G32S107-EVB 开发板使用从 0 到 1](https://forum.ingenic.com/official-docs/id-834.html?model=49&ver=v1.0) 的第 4 节“使用方式一构建 SDK APP”和第 5 节“获取固件并烧录”。
 
-Linux / macOS：
+Linux / macOS（在 `app/` 目录执行）：
 
 ```sh
-export RISCV32_UNKNOWN_ELF_TOOLCHAIN_ROOT="/path/to/riscv32-toolchain"
-python3 tools/imde/imde.py use-defconfig components/hmi/examples/defconfigs/hmi_example_defconfig
-python3 tools/imde/imde.py -D SDK_APP_DIR=components/hmi/examples configure --fresh
-python3 tools/imde/imde.py build
+cd app
+./build.sh config apps --board g32s107_evb
+./build.sh
+./build.sh pack
 ```
 
-Windows PowerShell：
+Windows（在 `app/` 目录执行）：
 
 ```powershell
-$env:RISCV32_UNKNOWN_ELF_TOOLCHAIN_ROOT = "C:\path\to\riscv32-toolchain"
-py -3 tools/imde/imde.py use-defconfig components/hmi/examples/defconfigs/hmi_example_defconfig
-py -3 tools/imde/imde.py -D SDK_APP_DIR=components/hmi/examples configure --fresh
-py -3 tools/imde/imde.py build
+cd app
+.\build.cmd config apps --board g32s107_evb
+.\build.cmd
+.\build.cmd pack
 ```
 
-构建完成后，`build/artifacts/spl_with_zero.bin` 是该示例带 SPL 的完整镜像；`g32s10_v1.bin` 是应用镜像，`g32s10_v1.elf` 可用于调试。
+`config` 只生成配置，不编译；无参数的 `./build.sh`（Windows 为 `build.cmd`）只更新原始固件，不刷新 SPL 和文件系统镜像；`pack` 用上次成功编译的结果生成当前应用所需的全部镜像。需要一次完成清理、编译和打包时执行 `./build.sh all`；需要不主动 clean 的一键配置、编译和打包时执行 `./build.sh apps`。
 
-## 烧录并查看结果
+### 获取固件
 
-1. 确认开发板使用 **SFC NAND** 启动，按[开发板上手指南](docs/boards/g32s107-evb/开发板使用从0到1.html)接通 USB 和 UART0。手动进入烧录模式时，将 USB 开关切到 Device，按住 BOOT，按下并松开 RST，再松开 BOOT。
-2. 在君正 MCU Workbench 中选择对应开发板及启动介质，烧录 `build/artifacts/spl_with_zero.bin`。
-3. 打开 UART0（115200、8N1），复位开发板。确认本次日志显示 `service cmd=4, ui state=4 (expected 4 each)`，随后输出 `[hmi] example done, ret=0`。
+打包完成后，在 SDK 根目录的 `build/artifacts/` 获取本次构建产物：
+
+- `spl_with_zero.bin`：含 SPL 的完整固件
+- `fs.yaffs2`：资源分区镜像
+- `data.yaffs2`：初始数据分区镜像
+- `g32s10_v1.bin`：未拼接 SPL 的原始固件
+
+烧录时使用君正 MCU 烧录工具，按开发板当前启动介质与 NAND 分区布局选择对应文件。详细说明见官方文档 [G32S107-EVB 开发板使用从 0 到 1](https://forum.ingenic.com/official-docs/id-834.html?model=49&ver=v1.0) 的第 5 节“获取固件并烧录”。
 
 ## 更多资料
 
 - [SDK 文档索引](docs/README.md)
-- [HMI 示例和接口](components/hmi/README.md)
+- [APP 编译与打包说明](app/README.md)
+- [G32S107-EVB 开发板使用从 0 到 1](https://forum.ingenic.com/official-docs/id-834.html?model=49&ver=v1.0)
 
 ## 许可证
 

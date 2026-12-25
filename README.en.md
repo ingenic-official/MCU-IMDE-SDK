@@ -35,7 +35,7 @@ git clone --depth 1 https://github.com/ingenic-official/MCU-IMDE-SDK.git
 cd MCU-IMDE-SDK
 ```
 
-To use the preview snapshot, add `--branch v1.0-rc` to the clone command. The HMI quick start below uses the example in `components/hmi/`.
+To use the preview snapshot, add `--branch v1.0-rc` to the clone command. The build example below uses the `app/` project.
 
 ## Board and host tools
 
@@ -48,40 +48,46 @@ To use the preview snapshot, add `--branch v1.0-rc` to the clone command. The HM
 
 The SDK also includes the [G32S105 EVB BSP](docs/boards/g32s105-evb/开发板介绍.html) and [G32S103 Smart Track BSP](code/bsp/g32s10/g32s103_smart_track/README.md). For other boards, use the BSP, defconfig, and boot medium for your hardware. Compilation and image packaging were verified on Linux. Other host platforms and flashing on hardware have yet to be verified.
 
-## Build the G32S107 EVB HMI example
+## Build the G32S107 EVB APP example
 
-The example prints the results of a two-way message exchange to the serial console. No display is required. Extract the cross toolchain for your host, then run the commands below from the SDK root. Replace the example path with the toolchain directory containing `bin/riscv32-unknown-elf-gcc` (`.exe` on Windows). Selecting the configuration writes `.config` in the SDK root.
+The build example uses the `app/` project. The defaults are the `apps` application, the `g32s107_evb` board, and 4 parallel jobs. The first configuration writes `.config` in the SDK root. For the complete procedure, see the [G32S107-EVB quick start](https://forum.ingenic.com/official-docs/id-834.html?model=49&ver=v1.0) (sections 4 and 5).
 
-Linux / macOS:
+Linux / macOS (run from `app/`):
 
 ```sh
-export RISCV32_UNKNOWN_ELF_TOOLCHAIN_ROOT="/path/to/riscv32-toolchain"
-python3 tools/imde/imde.py use-defconfig components/hmi/examples/defconfigs/hmi_example_defconfig
-python3 tools/imde/imde.py -D SDK_APP_DIR=components/hmi/examples configure --fresh
-python3 tools/imde/imde.py build
+cd app
+./build.sh config apps --board g32s107_evb
+./build.sh
+./build.sh pack
 ```
 
-Windows PowerShell:
+Windows (run from `app/`):
 
 ```powershell
-$env:RISCV32_UNKNOWN_ELF_TOOLCHAIN_ROOT = "C:\path\to\riscv32-toolchain"
-py -3 tools/imde/imde.py use-defconfig components/hmi/examples/defconfigs/hmi_example_defconfig
-py -3 tools/imde/imde.py -D SDK_APP_DIR=components/hmi/examples configure --fresh
-py -3 tools/imde/imde.py build
+cd app
+.\build.cmd config apps --board g32s107_evb
+.\build.cmd
+.\build.cmd pack
 ```
 
-After the build, `build/artifacts/spl_with_zero.bin` is the complete image for this example, including the SPL. `g32s10_v1.bin` is the application image, and `g32s10_v1.elf` is available for debugging.
+`config` only generates the configuration and does not build. Running `./build.sh` (or `build.cmd` on Windows) without arguments only updates the raw firmware and does not refresh the SPL or filesystem images. `pack` uses the last successful build to generate all images required by the current application. Run `./build.sh all` to clean, build, and package in one step; run `./build.sh apps` to configure, build, and package without an explicit clean.
 
-## Flash and check the output
+### Get the firmware
 
-1. Confirm the board boots from **SFC NAND** and connect USB and UART0 as described in the [board setup guide](docs/boards/g32s107-evb/开发板使用从0到1.html). To enter flashing mode manually, set the USB switch to Device, hold BOOT, press and release RST, then release BOOT.
-2. In Ingenic MCU Workbench, select the board and boot medium, then flash `build/artifacts/spl_with_zero.bin`.
-3. Open the UART0 serial connection at 115200 baud, 8N1, and reset the board. Check for `service cmd=4, ui state=4 (expected 4 each)` followed by `[hmi] example done, ret=0`.
+After packaging, the build outputs are in `build/artifacts/` under the SDK root:
+
+- `spl_with_zero.bin`: complete firmware image including the SPL
+- `fs.yaffs2`: resource partition image
+- `data.yaffs2`: initial data partition image
+- `g32s10_v1.bin`: raw firmware without the SPL
+
+Use the Ingenic MCU flashing tool and select the corresponding files according to the board's boot medium and NAND partition layout. See section 5 "Get firmware and flash" in the [G32S107-EVB quick start](https://forum.ingenic.com/official-docs/id-834.html?model=49&ver=v1.0) for details.
 
 ## Further reading
 
 - [SDK documentation index](docs/README.md)
-- [HMI example and API](components/hmi/README.md)
+- [APP build and packaging guide](app/README.md)
+- [G32S107-EVB quick start](https://forum.ingenic.com/official-docs/id-834.html?model=49&ver=v1.0)
 
 ## License
 
