@@ -285,7 +285,7 @@ static void jz_smart_track_box_process(im_vf_osd_box_t *obj_box, int box_index,
                                        const multiobject_info *obj_info)
 {
     im_vf_osd_color_t color =
-        (obj_info->class_id == JZ_GESTURE_OK) ? IM_VF_OSD_COLOR_BLUE :
+        (obj_info->class_id == JZ_GESTURE_OK || obj_info->class_id == JZ_GESTURE_THUMBS_UP) ? IM_VF_OSD_COLOR_BLUE :
         (obj_info->class_id == JZ_GESTURE_STOP) ? IM_VF_OSD_COLOR_RED :
         (obj_info->class_id == JZ_PERSON_CLASS) ? IM_VF_OSD_COLOR_CYAN :
                                                    IM_VF_OSD_COLOR_YELLOW;
@@ -389,18 +389,20 @@ static bool jz_gesture_result_process(const multiobjectdet_param_output_t *g_r,
     for (j = 0; j < g_r->count; ++j) {
         const multiobject_info *gesture_info = &g_r->multiobject[j];
 
-        if (gesture_info->class_id != JZ_GESTURE_OK && gesture_info->class_id != JZ_GESTURE_STOP) {
+        if (gesture_info->class_id != JZ_GESTURE_OK
+            && gesture_info->class_id != JZ_GESTURE_THUMBS_UP
+            && gesture_info->class_id != JZ_GESTURE_STOP) {
             continue;
         }
-
-        if (!motor_track_id && gesture_info->class_id == JZ_GESTURE_OK) {
-            IM_LOGI("JZ_GESTURE_OK p_track_id=%d\n", p_r->headperson[box_index].p_track_id);
+        if (!motor_track_id &&
+            (gesture_info->class_id == JZ_GESTURE_OK || gesture_info->class_id == JZ_GESTURE_THUMBS_UP)) {
+            IM_LOGI("gesture class=%d p_track_id=%d\n", gesture_info->class_id, p_r->headperson[box_index].p_track_id);
             *obj_index = box_index;
             is_det = true;
         }
 
         if (motor_track_id && gesture_info->class_id == JZ_GESTURE_STOP) {
-            IM_LOGI("JZ_GESTURE_STOP p_track_id=%d\n", p_r->headperson[box_index].p_track_id);
+            IM_LOGI("gesture class=%d p_track_id=%d\n", gesture_info->class_id, p_r->headperson[box_index].p_track_id);
             jz_smart_track_motor_clear_track();
             *obj_index = -1;
             is_det = true;

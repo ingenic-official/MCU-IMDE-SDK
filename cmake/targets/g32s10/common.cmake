@@ -52,6 +52,9 @@ set(SDK_V0_PRELINK_OUTPUT_PREFIX "${SDK_V0_OUTPUT_PREFIX}_prelink")
 set(SDK_TARGET_SOC_DIR "${SDK_ROOT}/code/soc/${SDK_TARGET_SOC_NAME}")
 set(SDK_TARGET_SOC_INCLUDE_DIR "${SDK_TARGET_SOC_DIR}/include")
 include("${SDK_ROOT}/code/third_party/newlib/CMakeLists.txt")
+if(CONFIG_THIRD_PARTY_CPP17)
+    include("${SDK_ROOT}/code/third_party/cpp17/CMakeLists.txt")
+endif()
 set(SDK_TARGET_ARTIFACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts")
 set(SDK_TARGET_MAP
     "${SDK_TARGET_ARTIFACT_DIR}/${SDK_TARGET_OUTPUT_PREFIX}.map")
@@ -370,7 +373,9 @@ function(sdk_target_create_flag_contexts)
 
     set(_common_compile_options
         -mcmodel=medany
-        -ffreestanding
+        # GCC treats main() as an ordinary, mangled function in freestanding C++.
+        # Keep the C linkage that the SDK startup code expects.
+        $<$<NOT:$<COMPILE_LANGUAGE:CXX>>:-ffreestanding>
         -fno-builtin
         -fno-stack-protector
         -fdata-sections
@@ -380,15 +385,18 @@ function(sdk_target_create_flag_contexts)
         "-fmacro-prefix-map=${SDK_ROOT}/="
         -Wall
         -Wextra
-        -Werror-implicit-function-declaration
+        $<$<COMPILE_LANGUAGE:C>:-Werror-implicit-function-declaration>
         $<$<COMPILE_LANGUAGE:C>:-std=gnu11>
-        "$<$<COMPILE_LANGUAGE:C>:${SDK_TARGET_OPTIMIZATION_FLAG}>")
+        "$<$<COMPILE_LANGUAGE:C,CXX>:${SDK_TARGET_OPTIMIZATION_FLAG}>")
+    if(CONFIG_THIRD_PARTY_CPP17)
+        list(APPEND _common_compile_options $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
+    endif()
     if(CONFIG_SDK_GDB_DEBUG_INFO)
         list(APPEND _common_compile_options -ggdb)
     endif()
     if(CONFIG_SDK_KEEP_FRAME_POINTER)
         list(APPEND _common_compile_options
-            "$<$<COMPILE_LANGUAGE:C>:-fno-omit-frame-pointer>")
+            "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-omit-frame-pointer>")
     endif()
 
     if(IMDE_V1_CONTEXT)
@@ -922,6 +930,9 @@ endif()
 sdk_target_configure_spl()
 sdk_collect_public_include_dirs(SDK_PUBLIC_INCLUDE_DIRS)
 sdk_target_create_flag_contexts()
+if(CONFIG_THIRD_PARTY_CPP17)
+    imde_cpp17_register()
+endif()
 
 file(MAKE_DIRECTORY "${SDK_TARGET_ARTIFACT_DIR}")
 

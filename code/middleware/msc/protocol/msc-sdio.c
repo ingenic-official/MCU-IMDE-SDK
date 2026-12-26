@@ -734,6 +734,183 @@ err:
     return status;
 }
 
+static error_code_t sdio_reset_comm_init_card(struct msc_host *msc,
+                                              uint32_t ocr,
+                                              struct msc_card *oldcard)
+{
+    struct msc_card *card;
+    uint32_t rocr = 0U;
+    error_code_t status;
+
+    card = calloc(1U, sizeof(*card));
+    if (card == NULL)
+        return IM_ERR_NO_MEMORY;
+
+    card->host = msc;
+
+    status = msc_send_io_op_cond(msc, ocr, &rocr);
+    if (status != IM_OK)
+        goto out;
+
+    if (rocr & R4_MEMORY_PRESENT) {
+        status = IM_ERR_UNSUPPORTED;
+        goto out;
+    }
+
+    card->type = MSC_TYPE_SDIO;
+
+    status = msc_sdio_get_card_address(msc, &card->rca);
+    if (status != IM_OK)
+        goto out;
+
+    status = msc_select_card(card);
+    if (status != IM_OK)
+        goto out;
+
+    status = sdio_read_cccr(card);
+    if (status != IM_OK)
+        goto out;
+
+    status = sdio_read_common_cis(card);
+    if (status != IM_OK)
+        goto out;
+
+    if (!msc_card_sdio(oldcard) ||
+        card->cis.vendor != oldcard->cis.vendor ||
+        card->cis.device != oldcard->cis.device) {
+        status = IM_ERR_NOT_FOUND;
+        goto out;
+    }
+
+    oldcard->rca = card->rca;
+    oldcard->cccr = card->cccr;
+    oldcard->cis = card->cis;
+    oldcard->scr = card->scr;
+    oldcard->sw_caps = card->sw_caps;
+
+out:
+    sdio_free_common_cis(card);
+    free(card);
+    return status;
+}
+
+/**
+ * @brief Reset the SDIO link and re-enumerate the card.
+ *
+ * Drops back to 1-bit legacy mode, re-runs identification, and re-applies the
+ * high-speed / clock / 4-bit configuration of the initial enumeration.  The
+ * card object stays valid so existing SDIO function objects keep working.
+ *
+ * @param card Card currently bound to the host.
+ * @return IM_OK on success, or the first error of the reset sequence.
+ */
+error_code_t msc_sdio_reset_comm(struct msc_card *card)
+{
+    struct msc_host *msc;
+    uint32_t ocr = 0U;
+    uint32_t rocr = 0U;
+    bool need_release;
+    error_code_t status;
+
+    if (card == NULL || card->host == NULL)
+        return IM_ERR_INVALID_PARAM;
+
+    if (!msc_card_sdio(card))
+        return IM_ERR_UNSUPPORTED;
+
+    msc = card->host;
+    if (msc->card != card)
+        return IM_ERR_INVALID_PARAM;
+
+    need_release = !msc->claimed;
+    if (need_release)
+        msc_sdio_claim_host(msc);
+
+    status = msc_set_bus_width(msc, MSC_BUS_WIDTH_1);
+    if (status != IM_OK)
+        goto out;
+
+    status = msc_set_timing(msc, MSC_TIMING_LEGACY);
+    if (status != IM_OK)
+        goto out;
+
+    status = msc_set_clock(msc, msc->f_min);
+    if (status != IM_OK)
+        goto out;
+
+    /*
+     * Some SDIO cards do not answer CMD5 reliably after only CMD0 when they
+     * were already working in 4-bit/high-speed mode, so run the full reset
+     * sequence before re-probing.  A card that just lost power has no RCA
+     * yet, so the CMD52 inside sdio_reset() may fail; that is expected and
+     * the re-enumeration below (CMD0/CMD5/CMD3/CMD7) still owns the result.
+     */
+    (void)sdio_reset(msc);
+    systick_delay_ms(1U);
+
+    status = msc_go_idle(msc);
+    if (status != IM_OK)
+        goto out;
+    systick_delay_ms(1U);
+
+    /* SDIO-only cards may reject CMD8; continue with CMD5 probing. */
+    status = msc_send_if_cond(msc, msc->voltages);
+    if (status != IM_OK) {
+        MSC_DBG("%s: SEND_IF_COND ignored: %d\n", msc->name, (int)status);
+    }
+    systick_delay_ms(1U);
+
+    status = msc_send_io_op_cond(msc, 0U, &ocr);
+    if (status != IM_OK)
+        goto out;
+
+    status = msc_select_voltage(msc, ocr, &rocr);
+    if (status != IM_OK)
+        goto out;
+
+    status = sdio_reset_comm_init_card(msc, rocr, card);
+    if (status != IM_OK)
+        goto out;
+
+    /* Restore the bus configuration used by the initial enumeration. */
+    status = sdio_disable_cd(card);
+    if (status != IM_OK)
+        goto out;
+
+    {
+        bool high_speed_enabled = false;
+
+        status = sdio_enable_hs(card, &high_speed_enabled);
+        if (status != IM_OK)
+            goto out;
+        if (high_speed_enabled) {
+            status = msc_set_timing(msc, MSC_TIMING_SD_HS);
+            if (status != IM_OK)
+                goto out;
+        }
+    }
+
+    status = msc_set_clock(msc, msc_sdio_get_max_clock(card));
+    if (status != IM_OK)
+        goto out;
+
+    if (msc->capacity & MSC_CAP_4_BIT_DATA) {
+        status = sdio_enable_4bit_bus(card);
+        if (status != IM_OK)
+            goto out;
+    }
+
+out:
+    if (status != IM_OK)
+        MSC_ERR("%s: Error resetting SDIO communications (%d)\n",
+                msc->name, (int)status);
+
+    if (need_release)
+        msc_sdio_release_host(msc);
+
+    return status;
+}
+
 /*
  * Starting point for SDIO card init.
  */

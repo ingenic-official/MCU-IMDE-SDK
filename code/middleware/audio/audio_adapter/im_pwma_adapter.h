@@ -1,6 +1,6 @@
 /**
  * @file im_pwma_adapter.h
- * @brief G32S10 PWMA implementation of the common audio controller adapter.
+ * @brief PWMA implementation of the common audio controller adapter.
  *
  * The public interface is expressed in audio-domain types only. The PWMA HAL
  * handle and its register-level enumerations stay private to the adapter
@@ -54,8 +54,6 @@ typedef enum {
     IM_PWMA_PARAM_ENDIAN,
     IM_PWMA_PARAM_INIT_LEVEL,
     IM_PWMA_PARAM_IDLE_LEVEL,
-    IM_PWMA_PARAM_VOLUME_GAIN,
-    IM_PWMA_PARAM_VOLUME_DOWN,
 } im_pwma_param_t;
 
 /**
@@ -72,8 +70,8 @@ typedef error_code_t (*im_pwma_speaker_enable_set_t)(void *user_data,
  *
  * These fields describe properties that cannot be derived from
  * im_audio_stream_format_t, including PCM signedness and byte order, PWMA
- * timing, output levels, initial volume policy, and optional external speaker
- * control. Per-stream sample rate and precision are derived by
+ * timing, output levels, and optional external speaker control. Per-stream
+ * sample rate and precision are derived by
  * configure_stream(). The adapter always uses PWMA DMA mode and keeps
  * PWMA-local interrupts masked; period completion and transfer errors are
  * reported by the DMA transport.
@@ -99,10 +97,6 @@ typedef struct {
      * returns IM_ERR_NOT_READY when the effective rate is unavailable.
      */
     uint32_t module_clock_hz;
-    /** Raw AUDIO_VOL.GAIN value, 0 through 0xFF. */
-    uint32_t volume_gain;
-    /** true to select volume-down direction. */
-    bool volume_down;
     /** Optional external amplifier/speaker-enable callback. */
     im_pwma_speaker_enable_set_t speaker_enable_set;
     /** Context passed to speaker_enable_set. */
@@ -119,6 +113,8 @@ typedef struct {
     im_pwma_adapter_config_t *config;
     /** AUDIO_TH value currently programmed into the hardware. */
     uint32_t period_threshold_applied;
+    /** AUDIO_TH shadow awaits AUDIO_UPDATE while a waveform is active. */
+    bool period_threshold_pending;
 } im_pwma_adapter_t;
 
 /**

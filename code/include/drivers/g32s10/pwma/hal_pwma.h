@@ -115,12 +115,8 @@ typedef struct {
     uint32_t period_threshold;
     /** Raw AUDIO_HIGH field value. */
     uint32_t high_threshold;
-    /** Raw AUDIO_VOL.GAIN field value, 0 through 0xFF. */
-    uint32_t volume_gain;
     /** true to enable PWMA-side DMA request input. */
     bool dma_enable;
-    /** true to select volume-down direction. */
-    bool volume_down;
     /** true to mask the first-wave interrupt. */
     bool first_wave_interrupt_masked;
     /** true to mask the DMA FIFO empty interrupt. */
@@ -163,16 +159,6 @@ typedef struct {
     /** Idle output level. */
     hal_pwma_level_t idle_level;
 } hal_pwma_output_level_config_t;
-
-/**
- * @brief PWMA volume configuration payload.
- */
-typedef struct {
-    /** true to select volume-down direction. */
-    bool volume_down;
-    /** Raw AUDIO_VOL.GAIN field value, 0 through 0xFF. */
-    uint32_t volume_gain;
-} hal_pwma_volume_config_t;
 
 /**
  * @brief PWMA interrupt-mask configuration payload.
@@ -330,15 +316,6 @@ error_code_t hal_pwma_configure_timing(hal_pwma_handle_t *handle,
 error_code_t hal_pwma_configure_output_level(
     hal_pwma_handle_t *handle,
     const hal_pwma_output_level_config_t *output_level_config);
-
-/**
- * @brief Configure PWMA volume registers.
- * @param handle PWMA HAL handle.
- * @param volume_config Configuration payload.
- * @return IM_OK on success, otherwise an error code.
- */
-error_code_t hal_pwma_configure_volume(hal_pwma_handle_t *handle,
-                                       const hal_pwma_volume_config_t *volume_config);
 
 /**
  * @brief Configure PWMA interrupt-mask registers.

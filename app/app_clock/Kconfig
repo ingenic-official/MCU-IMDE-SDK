@@ -1,0 +1,11 @@
+config APP_CLOCK
+    bool "Clock and alarm application"
+    depends on APPLICATION_LAUNCHER && APPLICATION_SERVICES_TIME
+    depends on IMAF && IMAF_PLAYER
+    depends on DFS && APPLICATION_COMMON_UI
+    select THIRD_PARTY_CJSON
+    default n
+    help
+      Configure multiple alarms that continue to run after leaving the
+      page. The alarm opens the shared IMAF player on demand. It does not
+      require the AI assistant, the Audio application, or capture services.

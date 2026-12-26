@@ -1,6 +1,6 @@
 # ATBM6162 WiFi vendor driver build rules
 # This file is included by code/devices/wireless/CMakeLists.txt
-# when CONFIG_WIRELESS_ATBM=y.
+# when CONFIG_WIRELESS_ATBM6162=y.
 
 set(ATBM6162_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
@@ -182,7 +182,7 @@ file(GLOB ATBM_COMPRESS_SOURCES
 )
 
 # -- BLE (conditional on Kconfig) --
-if(CONFIG_WIRELESS_ATBM_BLE)
+if(CONFIG_WIRELESS_ATBM6162_BLE)
     # The vendor combo stack keeps its BLE data path (hal/atbm_ble.c,
     # hal/atbm_ble_driver_api.c, atbm_wsm.c) and the firmware SRAM layout
     # behind CONFIG_WIFI_BT_COMB, and atbm_main.c calls atbm_ble_start() from

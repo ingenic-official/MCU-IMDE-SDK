@@ -1,0 +1,7 @@
+config DEVICE_SENSOR_SC202CS_MIPI
+    bool "SC202CS MIPI camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_CSI && DRIVER_I2C
+    default n
+    help
+      Build the SC202CS MIPI sensor core for 800x600 RAW10 mono
+      capture with a 24 MHz MCLK in Normal free-running mode.

@@ -1,6 +1,8 @@
-# MSCALER to JPEGE MID Example
+# MSCALER 到 JPEGE MID 示例
 
-This example demonstrates one real hardware-linked conversion:
+[English](README.en.md) | 中文
+
+本示例演示一次真实的硬件联动转换：
 
 ```text
 embedded 640x480 NV12
@@ -16,53 +18,46 @@ im_msca_to_jpeg_convert()
     RAM output buffer
 ```
 
-Both the input image and final JPEG stay in RAM. The example uses no SD card,
-DFS, FatFs or MSC device.
+输入图像和最终 JPEG 都保留在 RAM 中。示例不使用 SD 卡、DFS、FatFs 或 MSC 设备。
 
-## Linkage
+## 链接
 
-`im_msca_to_jpeg_init()` opens both MID sessions. The job passed to
-`im_msca_to_jpeg_set_configure()` describes the source geometry, destination
-geometry, QP and linkage settings. `im_msca_to_jpeg_convert()` arms JPEGE first,
-starts MSCALER, and lets the MSCALER frame-start signal trigger JPEG encoding.
+`im_msca_to_jpeg_init()` 打开两个 MID 会话。传给 `im_msca_to_jpeg_set_configure()` 的作业描述源几何尺寸、目标几何尺寸、QP 和联动设置。`im_msca_to_jpeg_convert()` 先准备 JPEGE，再启动 MSCALER，并由 MSCALER 帧开始信号触发 JPEG 编码。
 
-The example uses aligned dimensions:
+示例使用对齐尺寸：
 
 ```text
 source: 640x480 NV12
 target: 1280x960 NV12
 ```
 
-Both dimensions satisfy the NV12 MCU alignment requirements, so the embedded
-compact source can be used directly without an additional padding step.
+两个尺寸都满足 NV12 MCU 对齐要求，因此内嵌的紧凑源图无需额外填充步骤即可直接使用。
 
-## Buffers
+## 缓冲区
 
-The caller owns all image buffers:
+调用方拥有所有图像缓冲区：
 
-| Buffer | Size |
+| 缓冲区 | 大小 |
 | --- | --- |
-| Embedded NV12 source | `640 * 480 * 3 / 2 = 460800` bytes |
-| MSCALER/JPEGE intermediate NV12 | `1280 * 960 * 3 / 2 = 1843200` bytes |
-| JPEG output | 1 MiB capacity |
+| 内嵌 NV12 源 | `640 * 480 * 3 / 2 = 460800` 字节 |
+| MSCALER/JPEGE 中间 NV12 | `1280 * 960 * 3 / 2 = 1843200` 字节 |
+| JPEG 输出 | 1 MiB 容量 |
 
-All buffers use 256-byte alignment.
+所有缓冲区使用 256 字节对齐。
 
-## Board And Boot Configuration
+## 板级与启动配置
 
-The example uses the `g32s107_sk_full_8910` board configuration. The diagnostic
-console is UART0 at 115200 baud, and `CONFIG_CPM_ENABLE_STUB` is disabled.
+示例使用 `g32s107_sk_full_8910` 板级配置。诊断控制台为 UART0、115200 波特，`CONFIG_CPM_ENABLE_STUB` 关闭。
 
-The complete boot image is:
+完整启动镜像：
 
 ```text
 build/artifacts/spl_with_zero.bin
 ```
 
-It contains `g32s107ezqc-spl-sfcnand-800-250-uart0.bin` followed by the
-application.
+它由 `g32s107ezqc-spl-sfcnand-800-250-uart0.bin` 和应用程序组成。
 
-## Build And Run
+## 构建与运行
 
 ```sh
 tools/imde/bin/imde clean
@@ -72,13 +67,13 @@ tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/msca_to_jpeg/example configur
 tools/imde/bin/imde build
 ```
 
-Successful output ends with:
+成功输出以以下内容结尾：
 
 ```text
 MSCA to JPEGE example: converted JPEG size=...
 ```
 
-## Return To The Default Application
+## 返回默认应用
 
 ```sh
 tools/imde/bin/imde -D SDK_APP_DIR= configure

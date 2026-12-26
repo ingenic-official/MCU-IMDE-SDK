@@ -318,15 +318,14 @@ error_code_t im_net_wifi_stop(void);
  * The adapter must be in AP mode (im_net_wifi_mode_set() called with
  * @ref IM_WIRELESS_MODE_AP) before calling this function.
  *
- * @param ssid     AP SSID; must not be NULL.
- * @param pwd      AP password, or NULL for open AP.
- * @param channel  Operating channel.
- * @param hidden   Non-zero to hide the SSID in beacons.
- * @return IM_OK on success, IM_ERR_INVALID_PARAM if @p ssid is NULL,
+ * @param config AP configuration; @p config and @p config->ssid must not be
+ *               NULL. The optional IE buffers are only read during this call.
+ * @return IM_OK on success, IM_ERR_INVALID_PARAM for an invalid argument,
+ *         IM_ERR_NOT_READY when not initialized or not in AP mode,
+ *         IM_ERR_UNSUPPORTED when the driver cannot apply the requested IEs,
  *         otherwise an error code.
  */
-error_code_t im_net_wifi_ap_start(const char *ssid, const char *pwd,
-                                  int channel, int hidden);
+error_code_t im_net_wifi_ap_start(const im_wireless_ap_config_t *config);
 
 /**
  * @brief Stop Access Point mode.
@@ -334,6 +333,77 @@ error_code_t im_net_wifi_ap_start(const char *ssid, const char *pwd,
  * @return IM_OK on success, otherwise an error code.
  */
 error_code_t im_net_wifi_ap_stop(void);
+
+/* --------------------------------------------------------------------------
+ *  WiFi Direct (P2P) operations (delegated to im_wireless_ops_t)
+ * -------------------------------------------------------------------------- */
+
+/**
+ * @brief Apply P2P operating configuration.
+ *
+ * @param config P2P configuration; must not be NULL.
+ * @return IM_OK on success, IM_ERR_UNSUPPORTED when the vendor driver has
+ *         no P2P support, otherwise an error code.
+ */
+error_code_t im_net_wifi_p2p_set_config(const im_wireless_p2p_config_t *config);
+
+/**
+ * @brief Start P2P device discovery.
+ *
+ * @param timeout_sec Discovery timeout in seconds; 0 uses the driver default.
+ * @param social_only Non-zero restricts discovery to social channels.
+ * @return IM_OK on success, otherwise an error code.
+ */
+error_code_t im_net_wifi_p2p_find(int timeout_sec, int social_only);
+
+/**
+ * @brief Stop P2P device discovery.
+ *
+ * @return IM_OK on success, otherwise an error code.
+ */
+error_code_t im_net_wifi_p2p_stop_find(void);
+
+/**
+ * @brief Enter P2P listen-only state.
+ *
+ * @param timeout_sec Listen duration in seconds; 0 uses the driver default.
+ * @return IM_OK on success, otherwise an error code.
+ */
+error_code_t im_net_wifi_p2p_listen(int timeout_sec);
+
+/**
+ * @brief Connect to a P2P peer (group formation).
+ *
+ * @param params Connect parameters; must not be NULL.
+ * @return IM_OK on success, otherwise an error code.
+ */
+error_code_t im_net_wifi_p2p_connect(
+        const im_wireless_p2p_connect_params_t *params);
+
+/**
+ * @brief Start a P2P group as Group Owner.
+ *
+ * @param freq_mhz Preferred operating frequency in MHz; 0 lets the driver
+ *                 choose.
+ * @return IM_OK on success, otherwise an error code.
+ */
+error_code_t im_net_wifi_p2p_group_add(unsigned int freq_mhz);
+
+/**
+ * @brief Remove a P2P group.
+ *
+ * @param group_ifname Group interface name; must not be NULL.
+ * @return IM_OK on success, otherwise an error code.
+ */
+error_code_t im_net_wifi_p2p_group_remove(const char *group_ifname);
+
+/**
+ * @brief Disconnect one P2P client from a local group.
+ *
+ * @param peer_addr Client MAC address; must not be NULL.
+ * @return IM_OK on success, otherwise an error code.
+ */
+error_code_t im_net_wifi_p2p_remove_client(const uint8_t peer_addr[6]);
 
 #ifdef __cplusplus
 }

@@ -20,8 +20,9 @@ extern "C" {
  * @note The selection is per controller and can change only while idle.
  */
 typedef enum {
-    HAL_MSC_DMA_PIO_POLL = 0U,
-    HAL_MSC_DMA_SDMA_IRQ,
+    /** Default mode for zero-initialized MSC configurations. */
+    HAL_MSC_DMA_SDMA_IRQ = 0U,
+    HAL_MSC_DMA_PIO_POLL,
     HAL_MSC_DMA_ADMA2_IRQ,
     HAL_MSC_DMA_MODE_COUNT,
 } hal_msc_dma_mode_t;

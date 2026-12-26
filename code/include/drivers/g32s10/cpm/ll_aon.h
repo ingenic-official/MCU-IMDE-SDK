@@ -1765,6 +1765,15 @@ static inline void ll_aon_set_flag(uint32_t value)
     AON->flag = value;
 }
 
+/**
+ * @brief Check whether this boot is the first start.
+ * @return true when the whole AON FLAG register is zero.
+ */
+static inline bool ll_aon_is_first_start(void)
+{
+    return ll_aon_get_flag() == 0U;
+}
+
 /* ================================================================
  * AON_CHIPID — Chip ID Register (0xF00)
  * bit layout: 32-bit read-only chip ID

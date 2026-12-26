@@ -25,6 +25,13 @@ if(CONFIG_THIRD_PARTY_OPUS)
         "${CMAKE_CURRENT_BINARY_DIR}/opus-build"
         EXCLUDE_FROM_ALL)
 
+    if(CONFIG_THIRD_PARTY_OPUS_FLOAT32)
+        target_compile_definitions(opus PRIVATE OPUS_SILK_FLOAT32=1)
+        message(STATUS "Opus SILK precision: float32 (optimized)")
+    else()
+        message(STATUS "Opus SILK precision: double (original)")
+    endif()
+
     # The SDK applies ISA, ABI, freestanding, and optimization options to the
     # image flag contexts. Opus is a separate CMake target, so inherit the
     # same flags from the primary image context explicitly.

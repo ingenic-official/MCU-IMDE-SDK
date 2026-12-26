@@ -1,5 +1,6 @@
 # fb 中间件点屏示例
 
+[English](README.en.md) | 中文
 本示例演示用 fb 中间件的「外部分层」点亮 KWH035 屏：应用自己提供显存，用
 `fb_layer_config_t` 描述这一层（源、像素格式、宽高、位置、显存平面），再通过
 `fb_set_config` / `fb_enable_config` 交给 DPU 显示，循环刷白/红/绿/蓝四色。

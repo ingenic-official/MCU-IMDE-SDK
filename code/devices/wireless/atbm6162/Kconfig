@@ -1,13 +1,13 @@
-if WIRELESS_ATBM
+if WIRELESS_ATBM6162
 
-config WIRELESS_ATBM_DEVICE
+config WIRELESS_ATBM6162_DEVICE
     hex "ATBM Device ID"
     default 0x6162
     help
       ATBM chip device ID for driver matching.
       Set to 0x6162 for ATBM6162 (OCEANUS).
 
-config WIRELESS_ATBM_BLE
+config WIRELESS_ATBM6162_BLE
     bool "Enable ATBM BLE"
     select MIDDLEWARE_NET_ADAPTER_BLE
     default n
@@ -19,13 +19,13 @@ config WIRELESS_ATBM_BLE
       (CONFIG_WIFI_BT_COMB).  im_ble_atbm6162.c adds the JZ provisioning
       GATT service and starts the host once the WiFi driver has brought up
       the shared SDIO transport; BLE and WiFi therefore share that
-      transport and enabling BLE requires WIRELESS_ATBM and a successful
+      transport and enabling BLE requires WIRELESS_ATBM6162 and a successful
       WiFi driver init at runtime.
 
-config WIRELESS_ATBM_BUSNUM
+config WIRELESS_ATBM6162_BUSNUM
     int "SDIO Bus Number"
     default 0
     help
       MSC0 controller index used for the ATBM6162.
 
-endif  # WIRELESS_ATBM
+endif  # WIRELESS_ATBM6162

@@ -1,6 +1,6 @@
 /**
  * @file im_spi_slv.h
- * @brief Transfer-oriented SPI_SLV middleware APIs for G32S10 devices.
+ * @brief Transfer-oriented SPI_SLV middleware APIs.
  *
  * The middleware provides polling, interrupt, and DMA transfer modes on top of
  * the SPI_SLV HAL. It owns optional SoC interrupt registration, IM DMA

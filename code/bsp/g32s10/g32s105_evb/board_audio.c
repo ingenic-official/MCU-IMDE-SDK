@@ -108,8 +108,6 @@ static im_pwma_adapter_config_t s_pwma_config = {
     /* HAL initialization placeholder; replaced from the actual PWMA clock. */
     .period_threshold = 2U,
     .module_clock_hz = BOARD_AUDIO_PWMA_MAX_CLOCK_HZ,
-    .volume_gain = 0U,
-    .volume_down = false,
     .speaker_enable_set = board_audio_speaker_enable_set,
     .speaker_user_data = &s_speaker_enable,
 };

@@ -1,3 +1,8 @@
+/**
+ * @file url_audio_ringbuf.c
+ * @brief Synchronize access to the MP3 download buffer.
+ */
+
 #include <string.h>
 #include <stdlib.h>
 

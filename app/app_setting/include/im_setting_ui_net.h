@@ -9,6 +9,8 @@
 #define IM_SETTING_UI_NET_H
 
 #include "hmi_service.h"
+#include "lvgl.h"
+#include "ui_theme_style.h"
 
 /**
  * @brief Register the network settings page's message handling (UI-side entry)
@@ -27,11 +29,16 @@ void im_setting_ui_net_init(void);
  *
  * Triggered by a click on the "Network" row of the settings menu and called from
  * app_setting/ui/im_setting_ui.c. Its only job is to refresh the AP list
- * once when the page is opened: it does nothing when Wi-Fi is off or already
- * connected, and it starts at most one scan per page build. The scan command
- * itself is an HMI message handled by im_setting_wifi.
+ * once when the page is opened. The panel layout allows a scan even when
+ * connected, so users can switch networks. A disabled Wi-Fi never scans.
+ * The scan command itself is an HMI message handled by im_setting_wifi.
  */
 void im_setting_ui_net_page_enter(void);
+
+#if UI_LANDSCAPE_PANEL_UI
+/* Bind the panel's current-network label, never the nearby AP scan results. */
+void im_setting_ui_net_bind_summary(lv_obj_t *label);
+#endif
 
 /**
  * @brief Wi-Fi UI-side message handler (IM_HMI_TYPE_WIFI)

@@ -1,5 +1,6 @@
 # SPI_SLV 中间件示例
 
+[English](README.en.md) | 中文
 本示例在同一颗芯片上使用 SPI1 作为主机、SPI_SLV1 作为从机，完成一次
 64 帧、8 bit、IRQ 全双工传输。主机和从机使用不同的数据模式，传输结束后
 分别校验两个方向的接收数据。
@@ -120,7 +121,7 @@ SPI_SLV MID example: done
 7. 校验 `SPI_SLV1 RX == SPI1 TX`。
 8. 关闭主机、从机和片选资源。
 
-`main.c` 中标注为 `SPI1 MASTER SUPPORT` 的部分只是片上联调辅助代码。
+`main.c` 中标注为 `MASTER SUPPORT` 的部分只是片上联调辅助代码。
 如果 SPI_SLV 连接的是外部主机，可以删除这部分，由外部主机完成 CS 和
 SCLK 时序。
 
@@ -363,8 +364,7 @@ IRQ 和 DMA callback 运行在中断上下文，不能阻塞、休眠、等待�
 - 同步修改 `main.c` 中的 SPI 实例、IRQ、软件片选 GPIO 和引脚。
 - 确认新板卡的 SPI1/SPI_SLV1 pinmux 与接线表一致。
 
-更完整的回归测试请参阅
-[G32S10 SSI_SLV 测试说明](../../../../test/g32s10/module/ssi_slv/README.md)。
+更完整的回归测试请参阅 `test/g32s10/module/ssi_slv/README.md`（`test/` 未包含在公开仓库中）。
 
 ## 返回默认应用
 

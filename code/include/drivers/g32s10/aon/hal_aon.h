@@ -51,7 +51,6 @@ typedef enum {
 /** Values carried in HAL_AON_PM_HANDSHAKE_CONTROL (AON_SWC7). */
 #define HAL_AON_PM_HANDSHAKE_CTX_SAVE  0x20U
 #define HAL_AON_PM_HANDSHAKE_RESUME    0xFFU
-#define HAL_AON_PM_WAKE_REQUEST        0x41574B31U
 
 /** Number of AON software-control registers available to the PM protocol. */
 #define HAL_AON_SOFTWARE_CONTROL_COUNT 8U
@@ -60,7 +59,14 @@ typedef enum {
 #define HAL_AON_RESUME_ENTRY_LIGHT_PD  0U
 #define HAL_AON_RESUME_ENTRY_RETENTION 1U
 #define HAL_AON_CONTEXT_RESTORE_ENTRY  2U
+#define HAL_AON_CLOCK_HANDSHAKE_CONTROL 4U
 #define HAL_AON_PM_HANDSHAKE_CONTROL   7U
+
+/** Values carried in HAL_AON_CLOCK_HANDSHAKE_CONTROL (AON_SWC4). */
+#define HAL_AON_CLOCK_RESULT_NONE    0x00000000U
+#define HAL_AON_CLOCK_RESULT_READY   0x434C4B52U /* 'CLKR' */
+#define HAL_AON_CLOCK_RESULT_DONE    0x434C4B44U /* 'CLKD' */
+#define HAL_AON_CLOCK_RESULT_ERROR   0x434C4B45U /* 'CLKE' */
 
 /**
  * @brief Initialize AON HAL state.
@@ -75,33 +81,20 @@ error_code_t hal_aon_init(void);
 error_code_t hal_aon_deinit(void);
 
 /**
- * @brief Select the LP clock source.
- * @param source LP clock source.
- * @return IM_OK on success, IM_ERR_INVALID_PARAM for an invalid source,
- *         IM_ERR_NOT_READY before initialization, or IM_ERR_IO when the
- *         selected source does not latch.
- */
-error_code_t hal_aon_set_lpclk_source(aon_lpclk_source_t source);
-
-/**
- * @brief Select the RT clock source.
- * @param source RT clock source.
- * @return IM_OK on success, IM_ERR_INVALID_PARAM for an invalid source,
- *         IM_ERR_NOT_READY before initialization, or IM_ERR_IO when the
- *         selected source does not latch.
- */
-error_code_t hal_aon_set_rtclk_source(aon_rtclk_source_t source);
-
-/**
- * @brief Configure automatic LPCLK source switching used by LIGHT-SLEEP-PD.
- * @param enable true lets the AON state machine select the LP clock source.
- * @return IM_OK on success, IM_ERR_NOT_READY before initialization, or
- *         IM_ERR_IO when the requested state does not latch.
- */
-error_code_t hal_aon_set_lpclk_auto_select(bool enable);
-
-/**
  * @brief Set LPCLK and RTCLK sources with one ROSCC transaction.
+ *
+ * On V0 this function never writes ROSCC. It parks in WFI and waits for the
+ * V1-to-V0 CCU host-notify doorbell. On V1 it verifies V0 is in WFI, performs
+ * the ROSCC switch, publishes DONE or ERROR in SWC4, and then writes
+ * a non-zero value to FROM_HOST. If V0 is already asleep without a READY
+ * handshake, V1 may instead switch directly without publishing a result.
+ * The caller must ensure V0 remains asleep for that entire direct switch;
+ * sampling CCSR.SLEEP alone does not prevent a timer or interrupt wakeup.
+ *
+ * @note The V0 caller must ensure only the CCU host-notify and systick timer
+ *       IRQs can wake V0 during the switch. This HAL intentionally does not
+ *       modify unrelated PLIC enable bits.
+ *
  * @param lpclk_source LP clock source.
  * @param rtclk_source RTC clock source.
  * @return IM_OK on success, IM_ERR_INVALID_PARAM for an invalid source,

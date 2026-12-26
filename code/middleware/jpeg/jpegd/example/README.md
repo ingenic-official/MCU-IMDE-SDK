@@ -1,18 +1,17 @@
-# JPEGD MID Example
+# JPEGD MID 示例
 
-This example performs one complete JPEG decode with an embedded baseline JPEG:
+[English](README.en.md) | 中文
 
-1. Inspect the JPEG header with `im_jpegd_parse_header()`.
-2. Report image geometry, component count, sampling factors and restart
-   information.
-3. Reserve enough capacity for every supported output format.
-4. Decode through `im_jpegd_decode()` into RAM.
+本示例使用内嵌 baseline JPEG 执行一次完整 JPEG 解码：
 
-The input JPEG is linked into the firmware. The decoded RAW image remains in
-RAM, and the example does not access SD cards, DFS, FatFs, or any other storage
-device.
+1. 使用 `im_jpegd_parse_header()` 检查 JPEG 头。
+2. 报告图像几何尺寸、分量数量、采样因子和 restart 信息。
+3. 为每种支持的输出格式预留足够容量。
+4. 通过 `im_jpegd_decode()` 解码到 RAM。
 
-## Data Flow
+输入 JPEG 链接进固件。解码后的 RAW 图像保留在 RAM 中，示例不访问 SD 卡、DFS、FatFs 或其他存储设备。
+
+## 数据流
 
 ```text
 embedded input_320x240.jpg
@@ -30,52 +29,45 @@ im_jpegd_decode()
 NV12 image in RAM
 ```
 
-## Embedded Input
+## 内嵌输入
 
-The source image is:
+源图像为：
 
 ```text
 code/examples/resource/input_320x240.jpg
 ```
 
-It is a baseline 8-bit JPEG with three components and 320x240 visible geometry.
-The parser rejects unsupported progressive, non-baseline or unsupported
-component layouts.
+它是含三个分量、可见几何尺寸为 320x240 的 baseline 8 位 JPEG。解析器会拒绝不支持的 progressive、非 baseline 或不支持的分量布局。
 
-## Output Format
+## 输出格式
 
-The default output is NV12. It can be changed at compile time:
+默认输出为 NV12，可在编译期修改：
 
 ```c
 #define EXAMPLE_JPEGD_OUT_FORMAT HAL_JPEGD_PIX_FMT_YUYV
 ```
 
-Supported output formats are NV12, YUYV and single-plane Y. This example uses a
-fixed 320x240 embedded image, so it reserves the worst-case two bytes per pixel:
+支持的输出格式为 NV12、YUYV 和单平面 Y。示例使用固定 320x240 内嵌图像，因此按每像素两字节预留最坏情况：
 
 ```c
 #define EXAMPLE_JPEGD_DST_SIZE (320U * 240U * 2U)
 ```
 
-The visible image dimensions in the parse result remain 320x240. JPEGD
-internally applies the format-specific 8/8, 16/16 or 16/8 MCU alignment when
-configuring the output planes.
+解析结果中的可见图像尺寸仍为 320x240。JPEGD 在配置输出平面时会内部应用各格式对应的 8/8、16/16 或 16/8 MCU 对齐。
 
-## Board And Boot Configuration
+## 板级与启动配置
 
-The example uses `g32s107_sk_full_8910`, UART0 at 115200 baud, and the SoC CPM
-path with `CONFIG_CPM_ENABLE_STUB` disabled.
+示例使用 `g32s107_sk_full_8910`、UART0 115200 波特，并走 SoC CPM 路径，`CONFIG_CPM_ENABLE_STUB` 关闭。
 
-The complete boot image is:
+完整启动镜像：
 
 ```text
 build/artifacts/spl_with_zero.bin
 ```
 
-It contains `g32s107ezqc-spl-sfcnand-800-250-uart0.bin` followed by the
-application.
+它由 `g32s107ezqc-spl-sfcnand-800-250-uart0.bin` 和应用程序组成。
 
-## Build And Run
+## 构建与运行
 
 ```sh
 tools/imde/bin/imde clean
@@ -84,10 +76,9 @@ tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/jpeg/jpegd/example configure
 tools/imde/bin/imde build
 ```
 
-Successful output reports the parsed JPEG properties and ends with a decoded
-geometry/format line.
+成功输出会报告解析出的 JPEG 属性，并以解码几何尺寸/格式行结尾。
 
-## Return To The Default Application
+## 返回默认应用
 
 ```sh
 tools/imde/bin/imde -D SDK_APP_DIR= configure

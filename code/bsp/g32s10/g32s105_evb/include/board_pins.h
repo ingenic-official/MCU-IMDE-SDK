@@ -32,4 +32,11 @@
 #define BOARD_TP_RST             IM_GPIO_SIGNAL(IM_GPIO_PORT_A, 13U, false)
 #define BOARD_TP_INT             IM_GPIO_SIGNAL(IM_GPIO_PORT_A, 12U, false)
 
+/* Q1 switches the shared Wi-Fi/Ethernet supply; SKW6621 CS is active high. */
+#define BOARD_WIFI_PWR_EN        IM_GPIO_SIGNAL(IM_GPIO_PORT_D, 2U, false)
+#define BOARD_WIFI_CS            IM_GPIO_SIGNAL(IM_GPIO_PORT_D, 1U, true)
+
+/* The TF socket grounds CD on insertion, also switching Q3 on in hardware. */
+#define BOARD_MSC_CD             IM_GPIO_SIGNAL(IM_GPIO_PORT_A, 20U, false)
+
 #endif /* BOARD_G32S105_EVB_PINS_H */

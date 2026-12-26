@@ -6,6 +6,7 @@
 
 #include "im_gpio.h"
 #include "im_utils.h"
+#include "board_pins.h"
 
 #define BSP_PINMUX_CHIP "g32s107"
 #define BSP_PINMUX_PACKAGE "qfn128"
@@ -256,10 +257,9 @@ static const im_gpio_pinmux_config_t s_board_pinmux[] = {
                            IM_GPIO_PORT_B, 25U, IM_GPIO_FUNCTION_0,
                            IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
                            IM_GPIO_DRIVE_STRENGTH_10MA, false),
-    /* PWDN is active high: keep the sensor powered down while CAM_PWR is
-     * off. */
+    /* Keep the selected sensor in PWDN while CAM_PWR is off. */
     IM_GPIO_PINMUX_CONFIG("CIM0_PWDN",
-                           IM_GPIO_PORT_B, 26U, IM_GPIO_FUNCTION_OUTPUT_HIGH,
+                           IM_GPIO_PORT_B, 26U, BOARD_CAMERA_PWDN_PINMUX_FUNCTION,
                            IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
                            IM_GPIO_DRIVE_STRENGTH_10MA, false),
     IM_GPIO_PINMUX_CONFIG("CIM0_RST",
@@ -287,10 +287,8 @@ static const im_gpio_pinmux_config_t s_board_pinmux[] = {
                            IM_GPIO_PORT_C, 4U, IM_GPIO_FUNCTION_OUTPUT_LOW,
                            IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
                            IM_GPIO_DRIVE_STRENGTH_10MA, false),
-    /* PWDN is active high: keep the sensor powered down while CAM_PWR is
-     * off. */
     IM_GPIO_PINMUX_CONFIG("CIM1_PWDN",
-                           IM_GPIO_PORT_C, 5U, IM_GPIO_FUNCTION_OUTPUT_HIGH,
+                           IM_GPIO_PORT_C, 5U, BOARD_CAMERA_PWDN_PINMUX_FUNCTION,
                            IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
                            IM_GPIO_DRIVE_STRENGTH_10MA, false),
     IM_GPIO_PINMUX_CONFIG("ADC_BAT",

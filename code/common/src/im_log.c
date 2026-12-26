@@ -24,6 +24,16 @@
 #include "driver_console.h"
 #endif
 
+#if defined(CONFIG_OS)
+#include "os/os.h"
+#endif
+
+/*
+ * When defined, redirected printf includes only a timestamp prefix.
+ * When undefined (default), redirected printf outputs only the message body.
+ */
+//#define IM_LOG_PRINTF_INCLUDE_PREFIX
+
 /* SDK_LOG_STORAGE_BACKEND selects the storage sink implementation; the sink
  * bodies are further down in this file. */
 #if !defined(CONFIG_SDK_LOG_OUTPUT_STORAGE)
@@ -126,6 +136,10 @@ typedef struct {
     im_log_backend_t backend;
     im_log_level_t level;
 } im_log_snapshot_t;
+
+#if defined(CONFIG_OS)
+static DEFINE_MUTEX(s_im_log_state_mutex);
+#endif
 
 uint64_t im_log_port_get_timestamp_us(void *user_ctx) __attribute__((weak));
 error_code_t im_log_port_output(const char *data,
@@ -321,7 +335,8 @@ bool im_log_should_output(im_log_level_t level)
     bool should_output;
 
     normalized_level = im_log_normalize_level(level);
-    if ((uint32_t)normalized_level > (uint32_t)IM_LOG_COMPILETIME_LEVEL) {
+    if ((normalized_level != IM_LOG_LEVEL_RAW) &&
+        ((uint32_t)normalized_level > (uint32_t)IM_LOG_COMPILETIME_LEVEL)) {
         return false;
     }
 
@@ -329,8 +344,9 @@ bool im_log_should_output(im_log_level_t level)
 
     should_output = s_sdk_log_state.is_enabled &&
                     (s_sdk_log_state.backend.output != NULL) &&
-                    ((uint32_t)normalized_level <=
-                     (uint32_t)s_sdk_log_state.runtime_level);
+                    ((normalized_level == IM_LOG_LEVEL_RAW) ||
+                     ((uint32_t)normalized_level <=
+                      (uint32_t)s_sdk_log_state.runtime_level));
 
     im_log_state_unlock();
 
@@ -427,7 +443,6 @@ void im_log_vwrite(im_log_level_t level,
                          line,
                          function,
                          timestamp_us);
-    im_log_buffer_append_cstring(&buffer, " ");
     im_log_buffer_append_vformat(&buffer, format, args);
     im_log_buffer_finalize(&buffer);
 
@@ -453,6 +468,21 @@ void im_log_vwrite(im_log_level_t level,
     im_log_drain_pending();
 }
 
+#if defined(CONFIG_OS) && defined(CONFIG_SDK_LOG_OUTPUT_SERIAL) && \
+    !defined(CONFIG_SDK_LOG_OUTPUT_STORAGE)
+int __attribute__((weak, format(printf, 1, 2))) printf(const char *format, ...)
+{
+    va_list args;
+
+    va_start(args, format);
+    im_log_vwrite(IM_LOG_LEVEL_RAW, NULL, 0U, NULL, format, args);
+    va_end(args);
+
+    /* The logger does not report a character count or delivery status. */
+    return 0;
+}
+#endif
+
 void im_log_notify_backend_ready(void)
 {
 #if IM_LOG_STORAGE_FILE_ENABLED || IM_LOG_STORAGE_RAW_ENABLED
@@ -476,6 +506,8 @@ const char *im_log_level_name(im_log_level_t level)
         return "INFO";
     case IM_LOG_LEVEL_DEBUG:
         return "DEBUG";
+    case IM_LOG_LEVEL_RAW:
+        return "RAW";
     case IM_LOG_LEVEL_VERBOSE:
     default:
         return "VERBOSE";
@@ -532,11 +564,22 @@ bool im_log_port_can_drain(void)
 void im_log_port_lock(void *user_ctx)
 {
     (void)user_ctx;
+#if defined(CONFIG_OS)
+    if (os_is_normal_task_context() != 0) {
+        os_mutex_lock(&s_im_log_state_mutex);
+    }
+#endif
 }
 
 void im_log_port_unlock(void *user_ctx)
 {
     (void)user_ctx;
+#if defined(CONFIG_OS)
+    /* State lock scopes do not change the caller's OS context. */
+    if (os_is_normal_task_context() != 0) {
+        os_mutex_unlock(&s_im_log_state_mutex);
+    }
+#endif
 }
 
 static uint64_t im_log_default_get_timestamp(void *user_ctx)
@@ -609,7 +652,8 @@ static bool im_log_capture_snapshot(im_log_level_t level,
     }
 
     normalized_level = im_log_normalize_level(level);
-    if ((uint32_t)normalized_level > (uint32_t)IM_LOG_COMPILETIME_LEVEL) {
+    if ((normalized_level != IM_LOG_LEVEL_RAW) &&
+        ((uint32_t)normalized_level > (uint32_t)IM_LOG_COMPILETIME_LEVEL)) {
         return false;
     }
 
@@ -617,8 +661,9 @@ static bool im_log_capture_snapshot(im_log_level_t level,
 
     if (!s_sdk_log_state.is_enabled ||
         (s_sdk_log_state.backend.output == NULL) ||
-        ((uint32_t)normalized_level >
-         (uint32_t)s_sdk_log_state.runtime_level)) {
+        ((normalized_level != IM_LOG_LEVEL_RAW) &&
+         ((uint32_t)normalized_level >
+          (uint32_t)s_sdk_log_state.runtime_level))) {
         im_log_state_unlock();
 
         return false;
@@ -649,7 +694,7 @@ static bool im_log_capture_output_backend(im_log_backend_t *backend)
 
 static im_log_level_t im_log_normalize_level(im_log_level_t level)
 {
-    if ((uint32_t)level > (uint32_t)IM_LOG_LEVEL_VERBOSE) {
+    if ((uint32_t)level > (uint32_t)IM_LOG_LEVEL_RAW) {
         return IM_LOG_LEVEL_VERBOSE;
     }
 
@@ -854,13 +899,20 @@ static void im_log_format_prefix(im_log_buffer_t *buffer,
                                  const char *function,
                                  uint64_t timestamp_us)
 {
-    im_log_buffer_append_timestamp(buffer, timestamp_us);
-    im_log_buffer_append_format(buffer,
-                                "[%s][%s:%lu]",
-                                im_log_level_name(level),
-                                im_log_file_name(file),
-                                (unsigned long)line);
+#ifndef IM_LOG_PRINTF_INCLUDE_PREFIX
+    if (level == IM_LOG_LEVEL_RAW) {
+        return;
+    }
+#endif
 
+    im_log_buffer_append_timestamp(buffer, timestamp_us);
+    if (level != IM_LOG_LEVEL_RAW) {
+        im_log_buffer_append_format(buffer,
+                                    "[%s][%s:%lu]",
+                                    im_log_level_name(level),
+                                    im_log_file_name(file),
+                                    (unsigned long)line);
+    }
 #if IM_LOG_INCLUDE_FUNCTION != 0
     if ((function != NULL) && (function[0] != '\0')) {
         im_log_buffer_append_format(buffer, "[%s]", function);
@@ -868,6 +920,8 @@ static void im_log_format_prefix(im_log_buffer_t *buffer,
 #else
     (void)function;
 #endif
+
+    im_log_buffer_append_cstring(buffer, " ");
 }
 
 static im_log_queue_push_result_t im_log_queue_push(const char *data,

@@ -500,7 +500,8 @@ static error_code_t im_spi_slv_start_polling(im_spi_slv_t *dev,
 
 static error_code_t im_spi_slv_wait_polling(im_spi_slv_t *dev, uint32_t timeout_ms)
 {
-    uint64_t start_ms = sys_time_get_ms();
+    uint64_t start_us = sys_time_get_us();
+    const uint64_t timeout_us = (uint64_t)timeout_ms * 1000ULL;
     error_code_t ret;
 
     while (dev->state == IM_SPI_SLV_STATE_BUSY) {
@@ -513,7 +514,7 @@ static error_code_t im_spi_slv_wait_polling(im_spi_slv_t *dev, uint32_t timeout_
             im_spi_slv_finish(dev, IM_OK);
             break;
         }
-        if ((sys_time_get_ms() - start_ms) >= timeout_ms) {
+        if ((sys_time_get_us() - start_us) >= timeout_us) {
             im_spi_slv_finish(dev, IM_ERR_TIMEOUT);
             return IM_ERR_TIMEOUT;
         }
@@ -708,18 +709,6 @@ static error_code_t im_spi_slv_start_irq(im_spi_slv_t *dev, const im_spi_slv_tra
     return ret;
 }
 
-static hal_dma_request_t im_spi_slv_tx_dma_request(im_spi_slv_instance_t instance)
-{
-    return (instance == IM_SPI_SLV_INSTANCE_0) ?
-           HAL_DMA_REQUEST_SSI_SLV0_TX : HAL_DMA_REQUEST_SSI_SLV1_TX;
-}
-
-static hal_dma_request_t im_spi_slv_rx_dma_request(im_spi_slv_instance_t instance)
-{
-    return (instance == IM_SPI_SLV_INSTANCE_0) ?
-           HAL_DMA_REQUEST_SSI_SLV0_RX : HAL_DMA_REQUEST_SSI_SLV1_RX;
-}
-
 static im_dma_bus_width_t im_spi_slv_dma_bus_width(uint32_t bytes_per_frame)
 {
     if (bytes_per_frame == 1U) {
@@ -826,6 +815,8 @@ static error_code_t im_spi_slv_dma_release(im_dma_t *dma)
 
 static error_code_t im_spi_slv_dma_open(im_spi_slv_t *dev)
 {
+    hal_dma_request_t rx_request;
+    hal_dma_request_t tx_request;
     error_code_t cleanup_ret;
     error_code_t ret;
 
@@ -833,8 +824,15 @@ static error_code_t im_spi_slv_dma_open(im_spi_slv_t *dev)
         return IM_OK;
     }
 
+    ret = hal_spi_slv_dma_request_get(&dev->hal_handle,
+                                      (uint32_t)HAL_SPI_SLV_DIRECTION_TX,
+                                      &tx_request);
+    if (ret != IM_OK) {
+        return ret;
+    }
+
     ret = im_dma_request(&dev->tx_dma,
-                         im_spi_slv_tx_dma_request(dev->config.instance),
+                         tx_request,
                          im_spi_slv_dma_bus_width(dev->tx_bytes_per_frame),
                          dev->tx_bytes_per_frame,
                          im_spi_slv_dma_callback,
@@ -843,8 +841,16 @@ static error_code_t im_spi_slv_dma_open(im_spi_slv_t *dev)
         return ret;
     }
 
+    ret = hal_spi_slv_dma_request_get(&dev->hal_handle,
+                                      (uint32_t)HAL_SPI_SLV_DIRECTION_RX,
+                                      &rx_request);
+    if (ret != IM_OK) {
+        cleanup_ret = im_spi_slv_dma_release(&dev->tx_dma);
+        return (cleanup_ret != IM_OK) ? cleanup_ret : ret;
+    }
+
     ret = im_dma_request(&dev->rx_dma,
-                         im_spi_slv_rx_dma_request(dev->config.instance),
+                         rx_request,
                          im_spi_slv_dma_bus_width(dev->rx_bytes_per_frame),
                          dev->rx_bytes_per_frame,
                          im_spi_slv_dma_callback,
@@ -1064,18 +1070,6 @@ void im_spi_slv_config_struct_init(im_spi_slv_config_t *config)
     config->manage_dma_cache = true;
 }
 
-static spi_slv_regs_t *im_spi_slv_regs_from_instance(im_spi_slv_instance_t instance)
-{
-    switch (instance) {
-    case IM_SPI_SLV_INSTANCE_0:
-        return SPI_SLV0;
-    case IM_SPI_SLV_INSTANCE_1:
-        return SPI_SLV1;
-    default:
-        return NULL;
-    }
-}
-
 error_code_t im_spi_slv_init(im_spi_slv_t *dev, const im_spi_slv_config_t *config)
 {
     error_code_t cleanup_ret;
@@ -1087,9 +1081,9 @@ error_code_t im_spi_slv_init(im_spi_slv_t *dev, const im_spi_slv_config_t *confi
         (config->transfer_mode > IM_SPI_SLV_TRANSFER_DMA)) {
         return IM_ERR_INVALID_PARAM;
     }
-    instance = im_spi_slv_regs_from_instance(config->instance);
-    if (instance == NULL) {
-        return IM_ERR_INVALID_PARAM;
+    ret = hal_spi_slv_instance_get((uint32_t)config->instance, &instance);
+    if (ret != IM_OK) {
+        return ret;
     }
 
     (void)memset(dev, 0, sizeof(*dev));
@@ -1163,6 +1157,9 @@ error_code_t im_spi_slv_start(im_spi_slv_t *dev, const im_spi_slv_transfer_t *tr
 
 error_code_t im_spi_slv_wait(im_spi_slv_t *dev, uint32_t timeout_ms)
 {
+    uint64_t end_us;
+    int wait_ret;
+
     if (dev == NULL) {
         return IM_ERR_INVALID_PARAM;
     }
@@ -1178,7 +1175,12 @@ error_code_t im_spi_slv_wait(im_spi_slv_t *dev, uint32_t timeout_ms)
         return im_spi_slv_wait_polling(dev, timeout_ms);
     }
 
-    if (os_thread_waiter_wait_timeout(&dev->waiter, timeout_ms) != 0) {
+    end_us = sys_time_get_us() + (uint64_t)timeout_ms * 1000ULL;
+    do {
+        wait_ret = os_thread_waiter_wait_until(&dev->waiter, end_us);
+    } while ((wait_ret != 0) && (sys_time_get_us() < end_us));
+
+    if (wait_ret != 0) {
         if (dev->state == IM_SPI_SLV_STATE_BUSY) {
             im_spi_slv_abort_active(dev);
             im_spi_slv_finish(dev, IM_ERR_TIMEOUT);
@@ -1203,11 +1205,16 @@ error_code_t im_spi_slv_transfer(im_spi_slv_t *dev,
 
 error_code_t im_spi_slv_listen_start(im_spi_slv_t *dev, size_t watermark_frames)
 {
+    uint8_t listen_threshold;
     error_code_t ret;
 
     if ((dev == NULL) || (watermark_frames == 0U) ||
         (watermark_frames > HAL_SPI_SLV_FIFO_DEPTH)) {
         return IM_ERR_INVALID_PARAM;
+    }
+    ret = hal_spi_slv_listen_threshold_get((uint32_t)watermark_frames, &listen_threshold);
+    if (ret != IM_OK) {
+        return ret;
     }
     if (dev->config.transfer_mode != IM_SPI_SLV_TRANSFER_IRQ) {
         return IM_ERR_UNSUPPORTED;
@@ -1237,7 +1244,7 @@ error_code_t im_spi_slv_listen_start(im_spi_slv_t *dev, size_t watermark_frames)
     dev->tx_queued = 0U;
     dev->rx_completed = 0U;
     dev->rx_bytes_per_frame = im_spi_slv_bytes_per_frame(dev->hal_handle.init.rx_bitwidth);
-    dev->listen_threshold = (uint8_t)(watermark_frames - 1U);
+    dev->listen_threshold = listen_threshold;
     dev->last_status = IM_ERR_NOT_READY;
     os_thread_waiter_init(&dev->waiter);
 

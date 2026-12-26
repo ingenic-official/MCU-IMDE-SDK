@@ -1078,7 +1078,7 @@ static int32_t _on_payload_event_state_change(cJSON *output)
                 UTIL_LOG_D("Listening already");
                 break;
             default:
-                UTIL_LOG_W("recv [Listening], but state unexcept %d ,flag %x", mmi_info->state, mmi_info->cmd_flag);
+                UTIL_LOG_D("recv [Listening], but state unexcept %d ,flag %x", mmi_info->state, mmi_info->cmd_flag);
         }
         
         if (mmi_config->user_config.work_mode == C_MMI_MODE_DUPLEX) {

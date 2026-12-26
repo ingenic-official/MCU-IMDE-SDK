@@ -1,5 +1,6 @@
 # 统一步进电机 MID 示例
 
+[English](README.en.md) | 中文
 本示例使用 G32S103CZQ7 板，同一份 main/main.c 通过统一 im_step_motor.h
 接口支持正弦 PWM 和 GPIO 八拍，不直接调用后端私有接口。
 示例配置默认显式选择 PWM，最多一个 MID 实例；可在 menuconfig 切为八拍。

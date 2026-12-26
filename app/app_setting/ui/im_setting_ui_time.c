@@ -390,6 +390,11 @@ static void im_setting_ui_time_manual_time_click_cb(lv_event_t *e)
     if (popup == NULL) {
         IM_LOGE("create manual time popup failed");
     }
+#if UI_LANDSCAPE_PANEL_UI
+    else {
+        im_setting_ui_apply_theme(popup);
+    }
+#endif
 }
 
 static void im_setting_ui_time_manual_date_click_cb(lv_event_t *e)
@@ -410,6 +415,11 @@ static void im_setting_ui_time_manual_date_click_cb(lv_event_t *e)
     if (popup == NULL) {
         IM_LOGE("create manual date popup failed");
     }
+#if UI_LANDSCAPE_PANEL_UI
+    else {
+        im_setting_ui_apply_theme(popup);
+    }
+#endif
 }
 
 lv_obj_t *im_setting_ui_create_time(lv_obj_t *parent)

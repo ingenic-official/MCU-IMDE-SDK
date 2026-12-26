@@ -9,7 +9,7 @@ import re
 __all__ = ["DEFAULT_BSP_ROOTS", "get_bsp_roots", "iter_bsp_paths", "bsp_source_map", "bsp_source_tokens"]
 
 
-# Keep the project-owned template and test-owned board implementations separate.
+# Project-owned board implementations live under code/bsp.
 DEFAULT_BSP_ROOTS = ("code/bsp",)
 
 
@@ -56,16 +56,11 @@ def iter_bsp_paths(sdk_root: Path, roots: Iterable[Path | str] | None = None) ->
 
 
 def bsp_source_map(sdk_root: Path, roots: Iterable[Path | str] | None = None) -> dict[str, Path]:
-    """Map ``proj`` and ``test`` source names to their BSP roots."""
+    """Map ``proj`` source names to their BSP roots."""
     result: dict[str, Path] = {}
     for root in get_bsp_roots(sdk_root, roots):
         if root.is_dir():
-            try:
-                relative_parts = root.relative_to(sdk_root.resolve()).parts
-            except ValueError:
-                relative_parts = ()
-            source = "test" if relative_parts[:1] == ("test",) else "proj"
-            result.setdefault(source, root)
+            result.setdefault("proj", root)
     return result
 
 

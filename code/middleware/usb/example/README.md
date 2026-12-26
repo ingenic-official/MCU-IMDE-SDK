@@ -1,5 +1,6 @@
 # USB Examples
 
+[English](README.en.md) | 中文
 本目录提供 USB Host 和 Device 示例程序。程序入口为 [main/main.c](main/main.c)，通过选择一个枚举值启动对应的示例；实现位于 `main/device` 或 `main/host`。
 
 ## 选择示例

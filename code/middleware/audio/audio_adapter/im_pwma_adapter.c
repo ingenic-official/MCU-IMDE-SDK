@@ -1,6 +1,6 @@
 /**
  * @file im_pwma_adapter.c
- * @brief G32S10 PWMA implementation of the common audio controller adapter.
+ * @brief PWMA implementation of the common audio controller adapter.
  */
 
 #include "im_pwma_adapter.h"
@@ -11,13 +11,12 @@
 #include "im_check.h"
 #include "im_log.h"
 #include "im_time.h"
+#include "os/thread.h"
 
 #define IM_PWMA_START_TIMEOUT_US       100000U
 #define IM_PWMA_STOP_TIMEOUT_US        10000U
 #define IM_PWMA_DMA_BUS_WIDTH_BYTES    4U
 #define IM_PWMA_DMA_REQUEST_UNIT_BYTES 8U
-#define IM_PWMA_VOLUME_UP_GAIN_MAX     10U
-
 static const im_audio_controller_capabilities_t s_im_pwma_capabilities = {
     .stream_mask = IM_AUDIO_STREAM_PLAYBACK,
     .dai_stream_mask = 0U,
@@ -73,8 +72,7 @@ static bool im_pwma_config_is_valid(const im_pwma_adapter_config_t *config)
            ((uint32_t)config->idle_level <= (uint32_t)IM_PWMA_LEVEL_HIGH) &&
            ((config->prescaler & ~PWMA_AUDIO_CON_PRESCALE_MASK) == 0U) &&
            (config->period_threshold >= 2U) &&
-           ((config->period_threshold & ~PWMA_AUDIO_TH_MASK) == 0U) &&
-           ((config->volume_gain & ~PWMA_AUDIO_VOLUME_GAIN_MASK) == 0U);
+           ((config->period_threshold & ~PWMA_AUDIO_TH_MASK) == 0U);
 }
 
 static error_code_t im_pwma_sample_rate_convert(im_audio_sample_rate_t sample_rate,
@@ -165,9 +163,9 @@ static uint32_t im_pwma_round_period(uint64_t clock_hz,
 }
 
 /* AUDIO_TH is the number of divided-clock cycles in one carrier period. The
- * counter visits 0 through AUDIO_TH - 1, which is AUDIO_TH complete cycles.
- * The module clock is the rate the HAL reports as in effect, never the rate
- * that was merely requested. */
+ * counter starts at 0 and visits 0, 1, ..., AUDIO_TH - 1, which is AUDIO_TH
+ * counts. The module clock is the rate the HAL reports as in effect, never
+ * the rate that was merely requested. */
 static error_code_t im_pwma_period_threshold_for_rate(const im_pwma_adapter_t *adapter,
                                                       im_audio_sample_rate_t sample_rate,
                                                       uint32_t *threshold_out)
@@ -206,7 +204,8 @@ static error_code_t im_pwma_period_threshold_for_rate(const im_pwma_adapter_t *a
     return IM_OK;
 }
 
-/* AUDIO_TH is shadowed: reprogram it and request AUDIO_UPDATE. */
+/* Program AUDIO_TH during init/stream setup while CNT_EN is clear. Runtime
+ * AUDIO_TH changes would require AUDIO_UPDATE. */
 static error_code_t im_pwma_period_threshold_apply(im_pwma_adapter_t *adapter,
                                                    im_audio_sample_rate_t sample_rate)
 {
@@ -227,14 +226,14 @@ static error_code_t im_pwma_period_threshold_apply(im_pwma_adapter_t *adapter,
     timing.high_threshold = 0U;
 
     ret = hal_pwma_configure_timing(im_pwma_hal(adapter), &timing);
-    if (ret == IM_OK) {
-        ret = hal_pwma_apply_update(im_pwma_hal(adapter));
-    }
     if (ret != IM_OK) {
         return ret;
     }
 
     adapter->period_threshold_applied = threshold;
+    /* AUDIO_TH is shadowed. Stream setup runs with CNT_EN=0, so apply the
+     * update after start has enabled a waveform (see im_pwma_start()). */
+    adapter->period_threshold_pending = true;
     return IM_OK;
 }
 
@@ -257,8 +256,6 @@ static error_code_t im_pwma_init(im_audio_controller_t *controller)
     init.module_clock_hz = adapter->config->module_clock_hz;
     init.prescaler = adapter->config->prescaler;
     init.period_threshold = adapter->config->period_threshold;
-    init.volume_gain = adapter->config->volume_gain;
-    init.volume_down = adapter->config->volume_down;
     init.dma_enable = true;
     init.first_wave_interrupt_masked = true;
     init.dma_fifo_empty_interrupt_masked = true;
@@ -270,6 +267,7 @@ static error_code_t im_pwma_init(im_audio_controller_t *controller)
     /* hal_pwma_init() programmed the board default; re-derive AUDIO_TH from the
      * module clock the HAL reports as in effect for the 48 kHz carrier. */
     adapter->period_threshold_applied = adapter->config->period_threshold;
+    adapter->period_threshold_pending = false;
     return im_pwma_period_threshold_apply(adapter, IM_AUDIO_SAMPLE_RATE_48000_HZ);
 }
 
@@ -315,79 +313,6 @@ static error_code_t im_pwma_unconfigure_stream(im_audio_controller_t *controller
     (void)controller;
 
     return (stream == IM_AUDIO_STREAM_PLAYBACK) ? IM_OK : IM_ERR_UNSUPPORTED;
-}
-
-static error_code_t im_pwma_gain_capability_get(
-    const im_audio_controller_t *controller, im_audio_stream_t stream,
-    im_audio_gain_domain_t domain,
-    im_audio_gain_capability_t *capability_out)
-{
-    im_pwma_adapter_t *adapter = im_pwma_context_get(controller);
-
-    if (capability_out == NULL) {
-        return IM_ERR_INVALID_PARAM;
-    }
-    if (adapter == NULL) {
-        return IM_ERR_NOT_READY;
-    }
-    if (stream != IM_AUDIO_STREAM_PLAYBACK ||
-        domain != IM_AUDIO_GAIN_DIGITAL) {
-        return IM_ERR_UNSUPPORTED;
-    }
-    *capability_out = (im_audio_gain_capability_t){
-        .raw_supported = true,
-        .raw_min_code = 0U,
-        .raw_max_code = 0x1FFU,
-        .raw_step_code = 1U,
-        .db_supported = false,
-        .min_cdb = 0,
-        .max_cdb = 0,
-        .step_cdb = 0,
-    };
-    return IM_OK;
-}
-
-static error_code_t im_pwma_gain_set(im_audio_controller_t *controller,
-                                     im_audio_stream_t stream,
-                                     im_audio_gain_domain_t domain,
-                                     im_audio_gain_unit_t unit,
-                                     int32_t gain_value)
-{
-    im_pwma_adapter_t *adapter = im_pwma_context_get(controller);
-    hal_pwma_volume_config_t volume = {0};
-    error_code_t ret;
-
-    if (adapter == NULL) {
-        return IM_ERR_NOT_READY;
-    }
-    if (stream != IM_AUDIO_STREAM_PLAYBACK ||
-        domain != IM_AUDIO_GAIN_DIGITAL || unit != IM_AUDIO_GAIN_UNIT_RAW) {
-        return IM_ERR_UNSUPPORTED;
-    }
-    if (gain_value < 0 || gain_value > 0x1FF) {
-        return IM_ERR_INVALID_PARAM;
-    }
-    /*
-     * RAW is the complete 9-bit AUDIO_VOLUME value:
-     * bit[8] = VOLUME_DOWN and bit[7:0] = VOLUME_GAIN. The direction therefore
-     * remains selectable on every runtime update, independently of the initial
-     * board configuration.
-     */
-    volume.volume_down =
-        ((uint32_t)gain_value & PWMA_AUDIO_VOLUME_DOWN_MASK) != 0U;
-    volume.volume_gain =
-        (uint32_t)gain_value & PWMA_AUDIO_VOLUME_GAIN_MASK;
-    if (!volume.volume_down &&
-        (volume.volume_gain > IM_PWMA_VOLUME_UP_GAIN_MAX)) {
-        return IM_ERR_INVALID_PARAM;
-    }
-    ret = hal_pwma_configure_volume(im_pwma_hal(adapter), &volume);
-    if (ret != IM_OK) {
-        return ret;
-    }
-    /* AUDIO_VOLUME is latched by AUDIO_UPDATE like AUDIO_TH, so a runtime
-     * change needs the trigger to reach the running waveform. */
-    return hal_pwma_apply_update(im_pwma_hal(adapter));
 }
 
 static error_code_t im_pwma_dma_endpoint_get(im_audio_controller_t *controller,
@@ -462,7 +387,9 @@ static error_code_t im_pwma_start(im_audio_controller_t *controller,
             if (status.is_first_wave) {
                 break;
             }
-            sys_time_delay_us(10U);
+            /* Yield so the playback producer thread can keep filling the PCM
+             * ring while waiting for the first waveform. */
+            os_msleep(1U);
         } while (sys_time_get_us() < deadline_us);
 
         if (!status.is_first_wave) {
@@ -478,6 +405,19 @@ static error_code_t im_pwma_start(im_audio_controller_t *controller,
             (void)hal_pwma_stop(im_pwma_hal(adapter));
             return IM_ERR_TIMEOUT;
         }
+    }
+
+    /* AUDIO_TH is a shadow register. Now CNT_EN is set and the first waveform
+     * is running, latching it makes a changed carrier (for example 44.1 kHz)
+     * take effect on the pin. */
+    if (adapter->period_threshold_pending) {
+        ret = hal_pwma_apply_update(im_pwma_hal(adapter));
+        if (ret != IM_OK) {
+            (void)hal_pwma_stop(im_pwma_hal(adapter));
+            return ret;
+        }
+        adapter->period_threshold_pending = false;
+        sys_time_delay_us(100U);
     }
 
     ret = im_pwma_speaker_enable_set(adapter, true);
@@ -581,8 +521,6 @@ static const im_audio_controller_ops_t s_im_pwma_ops = {
     .start = im_pwma_start,
     .stop = im_pwma_stop,
     .post_stop = im_pwma_post_stop,
-    .gain_capability_get = im_pwma_gain_capability_get,
-    .gain_set = im_pwma_gain_set,
 };
 
 static hal_pwma_handle_t s_hal_pwma;
@@ -696,18 +634,6 @@ error_code_t im_pwma_adapter_param_set(im_pwma_adapter_t *adapter,
         adapter->config->idle_level = (value != 0U) ? IM_PWMA_LEVEL_HIGH :
                                                       IM_PWMA_LEVEL_LOW;
         break;
-    case IM_PWMA_PARAM_VOLUME_GAIN:
-        if ((value & ~PWMA_AUDIO_VOLUME_GAIN_MASK) != 0U) {
-            return IM_ERR_INVALID_PARAM;
-        }
-        adapter->config->volume_gain = value;
-        break;
-    case IM_PWMA_PARAM_VOLUME_DOWN:
-        if (value > 1U) {
-            return IM_ERR_INVALID_PARAM;
-        }
-        adapter->config->volume_down = (value != 0U);
-        break;
     default:
         return IM_ERR_INVALID_PARAM;
     }
@@ -740,12 +666,6 @@ error_code_t im_pwma_adapter_param_get(const im_pwma_adapter_t *adapter,
         break;
     case IM_PWMA_PARAM_IDLE_LEVEL:
         *value_out = (uint32_t)adapter->config->idle_level;
-        break;
-    case IM_PWMA_PARAM_VOLUME_GAIN:
-        *value_out = adapter->config->volume_gain;
-        break;
-    case IM_PWMA_PARAM_VOLUME_DOWN:
-        *value_out = adapter->config->volume_down ? 1U : 0U;
         break;
     default:
         return IM_ERR_INVALID_PARAM;

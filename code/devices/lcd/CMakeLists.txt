@@ -1,4 +1,10 @@
 set(_dev_lcd_sources)
+if(CONFIG_DEVICE_LCD_GC9B72)
+    list(APPEND _dev_lcd_sources "${CMAKE_CURRENT_LIST_DIR}/gc9b72/lcd_gc9b72.c")
+endif()
+if(CONFIG_DEVICE_LCD_FL7707N)
+    list(APPEND _dev_lcd_sources "${CMAKE_CURRENT_LIST_DIR}/fl7707n/lcd_fl7707n.c")
+endif()
 if(CONFIG_DEVICE_LCD_KWH035)
     list(APPEND _dev_lcd_sources
         "${CMAKE_CURRENT_LIST_DIR}/kwh035/lcd_kwh035.c")

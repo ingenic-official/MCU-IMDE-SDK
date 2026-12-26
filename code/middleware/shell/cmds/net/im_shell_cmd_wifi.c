@@ -27,8 +27,10 @@ static void im_shell_cmd_wifi_help(void)
     im_shell_printf("  scan_results        show scan results (last scan)\r\n");
     im_shell_printf("  join <ssid> [pwd]   connect to an AP\r\n");
     im_shell_printf("  disc                disconnect from the current AP\r\n");
-    im_shell_printf("  ap <ssid> [pwd]     start Access Point mode\r\n");
+    im_shell_printf("  ap <ssid> [pwd|-] [2G|5G] [vendor=<hex>] [assoc=<hex>]\r\n");
+    im_shell_printf("                      start Access Point mode\r\n");
     im_shell_printf("  ap_stop             stop Access Point mode\r\n");
+    im_shell_printf("  p2p <action> ...    WiFi Direct control (see \"wifi p2p\")\r\n");
     im_shell_printf("  get_rssi            show current RSSI\r\n");
     im_shell_printf("  get_link_info       show current link information\r\n");
     im_shell_printf("  init_status         show WiFi initialization status\r\n");
@@ -123,6 +125,429 @@ static void im_shell_cmd_wifi_show_link_info(void)
 }
 
 /* --------------------------------------------------------------------------
+ *  Hex argument parsing
+ * -------------------------------------------------------------------------- */
+
+static int im_shell_cmd_wifi_hex_digit(char c)
+{
+    if ((c >= '0') && (c <= '9')) {
+        return c - '0';
+    }
+    if ((c >= 'a') && (c <= 'f')) {
+        return c - 'a' + 10;
+    }
+    if ((c >= 'A') && (c <= 'F')) {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+static int im_shell_cmd_wifi_parse_hex(const char *text, uint8_t *buf,
+                                       size_t max_len, size_t *len_out)
+{
+    size_t byte_count;
+    size_t i;
+    size_t text_len;
+
+    if ((text == NULL) || (buf == NULL) || (len_out == NULL)) {
+        return -1;
+    }
+    text_len = strlen(text);
+    if ((text_len == 0U) || ((text_len % 2U) != 0U)) {
+        return -1;
+    }
+    byte_count = text_len / 2U;
+    if (byte_count > max_len) {
+        return -1;
+    }
+    for (i = 0U; i < byte_count; i++) {
+        int high;
+        int low;
+
+        high = im_shell_cmd_wifi_hex_digit(text[2U * i]);
+        low = im_shell_cmd_wifi_hex_digit(text[2U * i + 1U]);
+        if ((high < 0) || (low < 0)) {
+            return -1;
+        }
+        buf[i] = (uint8_t)((high << 4) | low);
+    }
+    *len_out = byte_count;
+    return 0;
+}
+
+/* --------------------------------------------------------------------------
+ *  WiFi Direct (P2P) helpers
+ * -------------------------------------------------------------------------- */
+
+static void im_shell_cmd_wifi_p2p_help(void)
+{
+    im_shell_printf("usage: wifi p2p <action> [args...]\r\n");
+    im_shell_printf("actions:\r\n");
+    im_shell_printf("  find [timeout_sec] [social]\r\n");
+    im_shell_printf("  stop_find\r\n");
+    im_shell_printf("  listen [timeout_sec]\r\n");
+    im_shell_printf("  connect <peer-mac> [pbc|display|pin <pin>]\r\n");
+    im_shell_printf("          [go_intent N] [persistent] [join] [freq MHz]\r\n");
+    im_shell_printf("  group_add [freq_mhz]\r\n");
+    im_shell_printf("  group_remove <ifname|*>\r\n");
+    im_shell_printf("  remove_client <mac>\r\n");
+    im_shell_printf("  config [name=<n>] [intent=<n>] [postfix=<s>]\r\n");
+    im_shell_printf("         [listen=<ch>] [oper=<ch>] [class=<n>]\r\n");
+}
+
+static int im_shell_cmd_wifi_parse_mac(const char *text, uint8_t mac[6])
+{
+    int index;
+
+    if ((text == NULL) || (mac == NULL) || (strlen(text) != 17U)) {
+        return -1;
+    }
+
+    for (index = 0; index < 6; index++) {
+        int high = im_shell_cmd_wifi_hex_digit(text[index * 3]);
+        int low = im_shell_cmd_wifi_hex_digit(text[index * 3 + 1]);
+
+        if ((high < 0) || (low < 0)) {
+            return -1;
+        }
+        if ((index < 5) && (text[index * 3 + 2] != ':')) {
+            return -1;
+        }
+        mac[index] = (uint8_t)((high << 4) | low);
+    }
+
+    return 0;
+}
+
+static int im_shell_cmd_wifi_parse_long(const char *text, long min_value,
+                                        long max_value, long *value_out)
+{
+    char *end;
+    long value;
+
+    if ((text == NULL) || (text[0] == '\0') || (value_out == NULL)) {
+        return -1;
+    }
+
+    value = strtol(text, &end, 10);
+    if ((end == text) || (*end != '\0') ||
+        (value < min_value) || (value > max_value)) {
+        return -1;
+    }
+
+    *value_out = value;
+    return 0;
+}
+
+static int im_shell_cmd_wifi_p2p_config(int argc, char *argv[])
+{
+    im_wireless_p2p_config_t config;
+    error_code_t ret;
+    int index;
+
+    (void)memset(&config, 0, sizeof(config));
+    config.go_intent = -1;
+
+    for (index = 3; index < argc; index++) {
+        const char *arg = argv[index];
+        const char *value;
+        long parsed;
+
+        if (strncmp(arg, "name=", 5U) == 0) {
+            value = arg + 5;
+            if ((strlen(value) == 0U) ||
+                (strlen(value) > IM_WIRELESS_P2P_DEV_NAME_MAX_LEN)) {
+                im_shell_printf("wifi p2p: invalid device name\r\n");
+                return -1;
+            }
+            (void)memcpy(config.device_name, value, strlen(value) + 1U);
+        } else if (strncmp(arg, "postfix=", 8U) == 0) {
+            value = arg + 8;
+            if ((strlen(value) == 0U) ||
+                (strlen(value) > IM_WIRELESS_P2P_SSID_POSTFIX_MAX_LEN)) {
+                im_shell_printf("wifi p2p: invalid SSID postfix\r\n");
+                return -1;
+            }
+            (void)memcpy(config.ssid_postfix, value, strlen(value) + 1U);
+        } else if (strncmp(arg, "intent=", 7U) == 0) {
+            if (im_shell_cmd_wifi_parse_long(arg + 7, -1, 15, &parsed) != 0) {
+                im_shell_printf("wifi p2p: invalid go_intent\r\n");
+                return -1;
+            }
+            config.go_intent = (int)parsed;
+        } else if (strncmp(arg, "listen=", 7U) == 0) {
+            if (im_shell_cmd_wifi_parse_long(arg + 7, 0, 255, &parsed) != 0) {
+                im_shell_printf("wifi p2p: invalid listen channel\r\n");
+                return -1;
+            }
+            config.listen_channel = (int)parsed;
+        } else if (strncmp(arg, "oper=", 5U) == 0) {
+            if (im_shell_cmd_wifi_parse_long(arg + 5, 0, 255, &parsed) != 0) {
+                im_shell_printf("wifi p2p: invalid operating channel\r\n");
+                return -1;
+            }
+            config.oper_channel = (int)parsed;
+        } else if (strncmp(arg, "class=", 6U) == 0) {
+            if (im_shell_cmd_wifi_parse_long(arg + 6, 0, 255, &parsed) != 0) {
+                im_shell_printf("wifi p2p: invalid operating class\r\n");
+                return -1;
+            }
+            config.oper_reg_class = (int)parsed;
+        } else {
+            im_shell_printf("wifi p2p: unknown config option \"%s\"\r\n", arg);
+            return -1;
+        }
+    }
+
+    ret = im_net_wifi_p2p_set_config(&config);
+    if (ret != IM_OK) {
+        im_shell_printf("wifi p2p: set config failed (ret=%d)\r\n", (int)ret);
+        return -1;
+    }
+
+    im_shell_printf("wifi p2p: config applied\r\n");
+    return 0;
+}
+
+static int im_shell_cmd_wifi_p2p_connect(int argc, char *argv[])
+{
+    im_wireless_p2p_connect_params_t params;
+    error_code_t ret;
+    int index;
+
+    if (argc < 4) {
+        im_shell_printf("wifi p2p: missing peer MAC address\r\n");
+        return -1;
+    }
+
+    (void)memset(&params, 0, sizeof(params));
+    params.go_intent = -1;
+    if (im_shell_cmd_wifi_parse_mac(argv[3], params.peer_addr) != 0) {
+        im_shell_printf("wifi p2p: invalid peer MAC address \"%s\"\r\n",
+                        argv[3]);
+        return -1;
+    }
+
+    for (index = 4; index < argc; index++) {
+        const char *arg = argv[index];
+        long parsed;
+
+        if (strcmp(arg, "pbc") == 0) {
+            params.wps_method = IM_WIRELESS_P2P_WPS_PBC;
+        } else if (strcmp(arg, "display") == 0) {
+            params.wps_method = IM_WIRELESS_P2P_WPS_PIN_DISPLAY;
+        } else if (strcmp(arg, "pin") == 0) {
+            size_t pin_len;
+
+            if (index + 1 >= argc) {
+                im_shell_printf("wifi p2p: pin requires a value\r\n");
+                return -1;
+            }
+            index++;
+            pin_len = strlen(argv[index]);
+            if (pin_len > IM_WIRELESS_P2P_PIN_MAX_LEN) {
+                im_shell_printf("wifi p2p: PIN too long\r\n");
+                return -1;
+            }
+            (void)memcpy(params.pin, argv[index], pin_len + 1U);
+            params.wps_method = IM_WIRELESS_P2P_WPS_PIN_KEYPAD;
+        } else if (strcmp(arg, "go_intent") == 0) {
+            if (index + 1 >= argc) {
+                im_shell_printf("wifi p2p: go_intent requires a value\r\n");
+                return -1;
+            }
+            index++;
+            if (im_shell_cmd_wifi_parse_long(argv[index], -1, 15,
+                                             &parsed) != 0) {
+                im_shell_printf("wifi p2p: invalid go_intent \"%s\"\r\n",
+                                argv[index]);
+                return -1;
+            }
+            params.go_intent = (int)parsed;
+        } else if (strcmp(arg, "persistent") == 0) {
+            params.persistent = 1;
+        } else if (strcmp(arg, "join") == 0) {
+            params.join = 1;
+        } else if (strcmp(arg, "freq") == 0) {
+            if (index + 1 >= argc) {
+                im_shell_printf("wifi p2p: freq requires a value\r\n");
+                return -1;
+            }
+            index++;
+            if (im_shell_cmd_wifi_parse_long(argv[index], 0, 100000,
+                                             &parsed) != 0) {
+                im_shell_printf("wifi p2p: invalid freq \"%s\"\r\n",
+                                argv[index]);
+                return -1;
+            }
+            params.freq_mhz = (unsigned int)parsed;
+        } else {
+            im_shell_printf("wifi p2p: unknown connect option \"%s\"\r\n",
+                            arg);
+            return -1;
+        }
+    }
+
+    ret = im_net_wifi_p2p_connect(&params);
+    if (ret != IM_OK) {
+        im_shell_printf("wifi p2p: connect failed (ret=%d)\r\n", (int)ret);
+        return -1;
+    }
+
+    im_shell_printf("wifi p2p: connect requested\r\n");
+    return 0;
+}
+
+static int im_shell_cmd_wifi_p2p_handler(int argc, char *argv[])
+{
+    const char *action;
+    error_code_t ret;
+    long value;
+
+    if (argc < 3) {
+        im_shell_cmd_wifi_p2p_help();
+        return 0;
+    }
+    action = argv[2];
+
+    if (strcmp(action, "find") == 0) {
+        int timeout = 0;
+        int social_only = 0;
+        int index;
+
+        for (index = 3; index < argc; index++) {
+            if (strcmp(argv[index], "social") == 0) {
+                social_only = 1;
+            } else if (im_shell_cmd_wifi_parse_long(argv[index], 0, 86400,
+                                                    &value) == 0) {
+                timeout = (int)value;
+            } else {
+                im_shell_printf("wifi p2p: invalid find option \"%s\"\r\n",
+                                argv[index]);
+                return -1;
+            }
+        }
+        ret = im_net_wifi_p2p_find(timeout, social_only);
+        if (ret != IM_OK) {
+            im_shell_printf("wifi p2p: find failed (ret=%d)\r\n", (int)ret);
+            return -1;
+        }
+        im_shell_printf("wifi p2p: find started (timeout=%d%s)\r\n",
+                        timeout, social_only ? ", social" : "");
+        return 0;
+    }
+
+    if (strcmp(action, "stop_find") == 0) {
+        ret = im_net_wifi_p2p_stop_find();
+        if (ret != IM_OK) {
+            im_shell_printf("wifi p2p: stop_find failed (ret=%d)\r\n",
+                            (int)ret);
+            return -1;
+        }
+        im_shell_printf("wifi p2p: find stopped\r\n");
+        return 0;
+    }
+
+    if (strcmp(action, "listen") == 0) {
+        int timeout = 0;
+
+        if (argc >= 4) {
+            if (im_shell_cmd_wifi_parse_long(argv[3], 0, 86400,
+                                             &value) != 0) {
+                im_shell_printf("wifi p2p: invalid listen timeout \"%s\"\r\n",
+                                argv[3]);
+                return -1;
+            }
+            timeout = (int)value;
+        }
+        ret = im_net_wifi_p2p_listen(timeout);
+        if (ret != IM_OK) {
+            im_shell_printf("wifi p2p: listen failed (ret=%d)\r\n", (int)ret);
+            return -1;
+        }
+        im_shell_printf("wifi p2p: listen started (timeout=%d)\r\n", timeout);
+        return 0;
+    }
+
+    if (strcmp(action, "connect") == 0) {
+        return im_shell_cmd_wifi_p2p_connect(argc, argv);
+    }
+
+    if (strcmp(action, "group_add") == 0) {
+        unsigned int freq = 0U;
+
+        if (argc >= 4) {
+            if (im_shell_cmd_wifi_parse_long(argv[3], 0, 100000,
+                                             &value) != 0) {
+                im_shell_printf("wifi p2p: invalid frequency \"%s\"\r\n",
+                                argv[3]);
+                return -1;
+            }
+            freq = (unsigned int)value;
+        }
+        ret = im_net_wifi_p2p_group_add(freq);
+        if (ret != IM_OK) {
+            im_shell_printf("wifi p2p: group_add failed (ret=%d)\r\n",
+                            (int)ret);
+            return -1;
+        }
+        im_shell_printf("wifi p2p: group_add requested (freq=%u)\r\n", freq);
+        return 0;
+    }
+
+    if (strcmp(action, "group_remove") == 0) {
+        if (argc < 4) {
+            im_shell_printf("wifi p2p: missing group interface name\r\n");
+            return -1;
+        }
+        ret = im_net_wifi_p2p_group_remove(argv[3]);
+        if (ret != IM_OK) {
+            im_shell_printf("wifi p2p: group_remove failed (ret=%d)\r\n",
+                            (int)ret);
+            return -1;
+        }
+        im_shell_printf("wifi p2p: group_remove requested (ifname=%s)\r\n",
+                        argv[3]);
+        return 0;
+    }
+
+    if (strcmp(action, "remove_client") == 0) {
+        uint8_t peer_addr[6];
+
+        if (argc < 4) {
+            im_shell_printf("wifi p2p: missing client MAC address\r\n");
+            return -1;
+        }
+        if (im_shell_cmd_wifi_parse_mac(argv[3], peer_addr) != 0) {
+            im_shell_printf("wifi p2p: invalid client MAC address \"%s\"\r\n",
+                            argv[3]);
+            return -1;
+        }
+        ret = im_net_wifi_p2p_remove_client(peer_addr);
+        if (ret != IM_OK) {
+            im_shell_printf("wifi p2p: remove_client failed (ret=%d)\r\n",
+                            (int)ret);
+            return -1;
+        }
+        im_shell_printf("wifi p2p: remove_client requested\r\n");
+        return 0;
+    }
+
+    if (strcmp(action, "config") == 0) {
+        return im_shell_cmd_wifi_p2p_config(argc, argv);
+    }
+
+    if (strcmp(action, "help") == 0) {
+        im_shell_cmd_wifi_p2p_help();
+        return 0;
+    }
+
+    im_shell_printf("wifi p2p: unknown action \"%s\" (use \"wifi p2p help\")\r\n",
+                    action);
+    return -1;
+}
+
+/* --------------------------------------------------------------------------
  *  Command handler
  * -------------------------------------------------------------------------- */
 
@@ -204,19 +629,62 @@ static int im_shell_cmd_wifi_handler(int argc, char *argv[], void *user_ctx)
 
     /* --- ap --- */
     if (strcmp(argv[1], "ap") == 0) {
+        im_wireless_ap_config_t ap_config;
+        uint8_t vendor_ie[IM_WIRELESS_AP_MAX_IE_LEN];
+        uint8_t assocresp_ie[IM_WIRELESS_AP_MAX_IE_LEN];
+        size_t vendor_ie_len = 0U;
+        size_t assocresp_ie_len = 0U;
         const char *pwd;
         int channel = 6;
+        int argi;
         /* skw wifi does not support HT40 on channel 10-13, use channel 1-9 on 2.4G */
 
         if (argc < 3) {
             im_shell_printf("wifi: missing SSID\r\n");
             return -1;
         }
-        pwd = (argc >= 4) ? argv[3] : NULL;
-        if (argc >= 5 && strcmp(argv[4], "5G") == 0) {
-            channel = 36;
+        pwd = NULL;
+        if (argc >= 4) {
+            if (strcmp(argv[3], "-") != 0) {
+                pwd = argv[3];
+            }
         }
-        if (im_net_wifi_ap_start(argv[2], pwd, channel, 0) != IM_OK) {
+        for (argi = 4; argi < argc; argi++) {
+            if (strcmp(argv[argi], "5G") == 0) {
+                channel = 36;
+            } else if (strncmp(argv[argi], "vendor=", 7U) == 0) {
+                if (im_shell_cmd_wifi_parse_hex(argv[argi] + 7,
+                                                vendor_ie, sizeof(vendor_ie),
+                                                &vendor_ie_len) != 0) {
+                    im_shell_printf("wifi: invalid vendor IE hex\r\n");
+                    return -1;
+                }
+            } else if (strncmp(argv[argi], "assoc=", 6U) == 0) {
+                if (im_shell_cmd_wifi_parse_hex(argv[argi] + 6,
+                                                assocresp_ie,
+                                                sizeof(assocresp_ie),
+                                                &assocresp_ie_len) != 0) {
+                    im_shell_printf("wifi: invalid assoc IE hex\r\n");
+                    return -1;
+                }
+            } else if (strcmp(argv[argi], "2G") == 0) {
+                channel = 6;
+            } else {
+                im_shell_printf("wifi: unknown AP option \"%s\"\r\n", argv[argi]);
+                return -1;
+            }
+        }
+        memset(&ap_config, 0, sizeof(ap_config));
+        ap_config.ssid = argv[2];
+        ap_config.pwd = pwd;
+        ap_config.channel = channel;
+        ap_config.hidden = 0;
+        ap_config.vendor_elements = (vendor_ie_len > 0U) ? vendor_ie : NULL;
+        ap_config.vendor_elements_len = vendor_ie_len;
+        ap_config.assocresp_elements = (assocresp_ie_len > 0U) ?
+                                       assocresp_ie : NULL;
+        ap_config.assocresp_elements_len = assocresp_ie_len;
+        if (im_net_wifi_ap_start(&ap_config) != IM_OK) {
             im_shell_printf("wifi: AP start failed\r\n");
             return -1;
         }
@@ -233,6 +701,11 @@ static int im_shell_cmd_wifi_handler(int argc, char *argv[], void *user_ctx)
         }
         im_shell_printf("wifi: AP stopped\r\n");
         return 0;
+    }
+
+    /* --- p2p --- */
+    if (strcmp(argv[1], "p2p") == 0) {
+        return im_shell_cmd_wifi_p2p_handler(argc, argv);
     }
 
     /* --- get_rssi --- */

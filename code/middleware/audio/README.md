@@ -1,5 +1,6 @@
 # Audio Middleware
 
+[English](README.en.md) | 中文
 音频中间件按职责拆分。外部应用的基础接口位于 `audio/audio.h`；需要直接消费 DMA
 ring 的算法可额外包含 `audio/audio_ext.h`：
 

@@ -10,6 +10,7 @@ if(CONFIG_COMPONENT_ALIYUN_SDK)
         "${_ali}/libs/libc_event.a"
         "${_ali}/libs/libc_mmi_cmd.a"
         "${_ali}/libs/libc_mmi_cmd_application.a"
+        "${_ali}/libs/libc_mmi_cmd_camera.a"
         "${_ali}/libs/libc_mmi_cmd_multimedia.a"
         "${_ali}/libs/libc_mmi_cmd_screen.a"
         "${_ali}/libs/libc_protocols.a"

@@ -8,6 +8,7 @@
 #ifndef BOARD_G32S107_EVB_PINS_H
 #define BOARD_G32S107_EVB_PINS_H
 
+#include "im_config.h"
 #include "im_gpio.h"
 
 /* PD04 enables the U8 boost that produces VCC5V from VSYS. VCC5V feeds the
@@ -33,13 +34,24 @@
 /* microSD card detect on MSC1, active low. */
 #define BOARD_MSC_CD             IM_GPIO_SIGNAL(IM_GPIO_PORT_C, 8U, false)
 
+/* Keep the selected DVP sensor in PWDN from pinmux initialization onward.
+ * The shared polarity is also applied to the camera port config, so the CIMx
+ * PWDN macros below carry it directly instead of a second hardcoded value. */
+#if defined(CONFIG_DEVICE_SENSOR_TC6036_DVP)
+#define BOARD_CAMERA_PWDN_ACTIVE_LEVEL false
+#define BOARD_CAMERA_PWDN_PINMUX_FUNCTION IM_GPIO_FUNCTION_OUTPUT_LOW
+#else
+#define BOARD_CAMERA_PWDN_ACTIVE_LEVEL true
+#define BOARD_CAMERA_PWDN_PINMUX_FUNCTION IM_GPIO_FUNCTION_OUTPUT_HIGH
+#endif
+
 /* Camera supplies and controls. CIM1 hosts the GC0308 DVP sensor, CIM0 hosts
  * the SC035HGS MIPI sensor (or a second DVP sensor). */
 #define BOARD_CAM_PWR_EN         IM_GPIO_SIGNAL(IM_GPIO_PORT_D, 5U, true)
 #define BOARD_CIM1_RST           IM_GPIO_SIGNAL(IM_GPIO_PORT_A, 16U, false)
-#define BOARD_CIM1_PWDN          IM_GPIO_SIGNAL(IM_GPIO_PORT_C, 5U, true)
+#define BOARD_CIM1_PWDN          IM_GPIO_SIGNAL(IM_GPIO_PORT_C, 5U, BOARD_CAMERA_PWDN_ACTIVE_LEVEL)
 #define BOARD_CIM0_RST           IM_GPIO_SIGNAL(IM_GPIO_PORT_B, 27U, false)
-#define BOARD_CIM0_PWDN          IM_GPIO_SIGNAL(IM_GPIO_PORT_B, 26U, true)
+#define BOARD_CIM0_PWDN          IM_GPIO_SIGNAL(IM_GPIO_PORT_B, 26U, BOARD_CAMERA_PWDN_ACTIVE_LEVEL)
 
 /* Ethernet PHY supply switch (Q7, active low) and RESET_N (active low). */
 #define BOARD_MAC_PWR_EN         IM_GPIO_SIGNAL(IM_GPIO_PORT_D, 6U, false)

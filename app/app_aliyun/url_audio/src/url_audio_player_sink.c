@@ -1,3 +1,8 @@
+/**
+ * @file url_audio_player_sink.c
+ * @brief Manage player streams and write downloaded MP3 data to them.
+ */
+
 #include <string.h>
 
 #include "internal/url_audio_common.h"
@@ -124,8 +129,8 @@ int url_audio_player_sink_stop(url_audio_player_sink_t *sink, bool close_after_s
     }
 
     im_af_player_stop(sink->handle);
-    /* IMAF stopped tasks cannot be started again. Recreate owned streams on
-     * the next MP3 callback so URL playback can be submitted repeatedly. */
+    /* A stopped stream cannot restart. Release an owned stream so the next
+     * playback request can open a new one. */
     if (sink->own_handle) {
         im_af_player_close(sink->handle);
         sink->handle = IM_AF_PLAYER_INVALID_HANDLE;

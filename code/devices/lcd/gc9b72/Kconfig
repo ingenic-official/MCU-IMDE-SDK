@@ -1,0 +1,7 @@
+config DEVICE_LCD_GC9B72
+    bool "GC9B72 320x386 one-lane MIPI DSI panel"
+    depends on DRIVER_DPU && DRIVER_DSI && OS
+    select DRIVER_GPIO
+    help
+      Vendor 1.85 inch module, RGB888 video, one DSI data lane.
+      Timing and orientation require confirmation on the actual module.

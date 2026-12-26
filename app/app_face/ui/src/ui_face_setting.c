@@ -143,8 +143,7 @@ static lv_obj_t *display_source_switch = NULL;
 static lv_obj_t *liveness_mode_switch = NULL;
 static lv_obj_t *toast_label = NULL;
 static lv_timer_t *toast_timer = NULL;
-static lv_obj_t *ae_loading_label = NULL;   /* Loading hint while the AE instance is not ready */
-static lv_timer_t *ae_ready_timer = NULL;   /* Polling timer for the AE instance to become ready */
+static lv_timer_t *ae_ready_timer = NULL;
 static lv_obj_t *reset_dialog_overlay = NULL;
 static lv_obj_t *liveness_mode_dialog_overlay = NULL;
 static bool liveness_mode_updating = false;
@@ -375,13 +374,17 @@ static void show_toast(const char *text)
     toast_timer = lv_timer_create(toast_timer_cb, 2000, NULL);
 }
 
-static void cleanup_setting_overlay(void)
+static void cancel_face_ae_refresh(void)
 {
     if (ae_ready_timer) {
         lv_timer_del(ae_ready_timer);
         ae_ready_timer = NULL;
     }
-    ae_loading_label = NULL;
+}
+
+static void cleanup_setting_overlay(void)
+{
+    cancel_face_ae_refresh();
 
     if (toast_timer) {
         lv_timer_del(toast_timer);
@@ -406,12 +409,6 @@ static void cleanup_setting_overlay(void)
 static void save_face_settings(void)
 {
     int ret;
-
-    if (!im_face_app_ready()) {
-        /* AE instance has not published effective values; saving writes factory values to INI */
-        show_toast(UI_FACE_LOADING);
-        return;
-    }
 
     /* Write IR AE UI control values back to the config parameters before saving */
     if (ir_ae_ui.enable_switch && lv_obj_is_valid(ir_ae_ui.enable_switch)) {
@@ -465,6 +462,8 @@ static void apply_face_setting_reset(void)
         show_toast(UI_FACE_LOADING);
         return;
     }
+
+    cancel_face_ae_refresh();
 
     /* Copy factory config into the current one; only the manual switch changes liveness mode. */
     im_face_rec_param *factory_config = im_get_face_rec_factory_config();
@@ -759,6 +758,15 @@ static void face_ae_brightness_step_cb(lv_event_t *e)
     lv_event_send(ctx->slider, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
+static void set_face_ae_brightness_slider(lv_obj_t *slider, int value)
+{
+    if (!slider || !lv_obj_is_valid(slider)) {
+        return;
+    }
+    lv_slider_set_value(slider, value, LV_ANIM_OFF);
+    lv_event_send(slider, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
 /* Sync the face AE parameters to the UI controls */
 static void update_face_ae_section_ui(face_ae_section_ui_t *section,
                                       int enabled,
@@ -785,30 +793,18 @@ static void update_face_ae_section_ui(face_ae_section_ui_t *section,
             expanded_ae_section = NULL;
         }
     }
-    if (section->normal_slider && lv_obj_is_valid(section->normal_slider)) {
-        lv_slider_set_value(section->normal_slider, normal_target, LV_ANIM_OFF);
-        lv_event_send(section->normal_slider, LV_EVENT_VALUE_CHANGED, NULL);
-    }
-    if (section->low_light_slider && lv_obj_is_valid(section->low_light_slider)) {
-        lv_slider_set_value(section->low_light_slider, low_light_target, LV_ANIM_OFF);
-        lv_event_send(section->low_light_slider, LV_EVENT_VALUE_CHANGED, NULL);
-    }
-    if (section->high_light_slider && lv_obj_is_valid(section->high_light_slider)) {
-        lv_slider_set_value(section->high_light_slider, high_light_target, LV_ANIM_OFF);
-        lv_event_send(section->high_light_slider, LV_EVENT_VALUE_CHANGED, NULL);
-    }
+    set_face_ae_brightness_slider(section->normal_slider, normal_target);
+    set_face_ae_brightness_slider(section->low_light_slider, low_light_target);
+    set_face_ae_brightness_slider(section->high_light_slider, high_light_target);
 }
 
-/* Poll until the AE instances are ready, then build both AE sections so no re-entry is needed */
 static void ae_ready_timer_cb(lv_timer_t *timer)
 {
     lv_obj_t *parent = timer->user_data;
+    im_face_rec_param *param = g_face_rec_param;
 
     if (parent == NULL || !lv_obj_is_valid(parent)) {
-        /* The page is closed, stop polling */
-        lv_timer_del(timer);
-        ae_ready_timer = NULL;
-        ae_loading_label = NULL;
+        cancel_face_ae_refresh();
         return;
     }
 
@@ -816,17 +812,18 @@ static void ae_ready_timer_cb(lv_timer_t *timer)
         return;
     }
 
-    lv_timer_del(timer);
-    ae_ready_timer = NULL;
-
-    /* Once ready, drop the loading hint and build sections from the published effective values */
-    if (ae_loading_label && lv_obj_is_valid(ae_loading_label)) {
-        lv_obj_del(ae_loading_label);
+    /* Refresh targets once without changing the switches or the expanded section. */
+    cancel_face_ae_refresh();
+    if (im_face_ae_get_param(param)) {
+        set_face_ae_brightness_slider(rgb_ae_ui.normal_slider, param->rgb_target_brightness_normal);
+        set_face_ae_brightness_slider(rgb_ae_ui.low_light_slider, param->rgb_target_brightness_low_light);
+        set_face_ae_brightness_slider(rgb_ae_ui.high_light_slider, param->rgb_target_brightness_high_light);
     }
-    ae_loading_label = NULL;
-    im_face_ae_get_param(g_face_rec_param);
-    im_face_ir_ae_get_param(g_face_rec_param);
-    create_face_ae_rows(parent);
+    if (im_face_ir_ae_get_param(param)) {
+        set_face_ae_brightness_slider(ir_ae_ui.normal_slider, param->ir_target_brightness_normal);
+        set_face_ae_brightness_slider(ir_ae_ui.low_light_slider, param->ir_target_brightness_low_light);
+        set_face_ae_brightness_slider(ir_ae_ui.high_light_slider, param->ir_target_brightness_high_light);
+    }
 }
 
 static void add_face_ae_brightness_step_button(lv_obj_t *row, lv_obj_t *slider, const char *text, int step)
@@ -1202,11 +1199,9 @@ lv_obj_t *create_face_setting(lv_obj_t *parent)
 {
     bool ae_ready;
 
+    cancel_face_ae_refresh();
     g_face_rec_param = im_get_face_rec_param();
-    /* The three scene targets of both instances live in the instance INIs: show the values in
-     * effect instead of the factory values. Before the instances are up they have published
-     * nothing, so the AE sections stay disabled and are refreshed by ae_ready_timer_cb() once
-     * the worker reports ready. */
+    /* Show current values immediately; read effective AE targets once the app is ready. */
     ae_ready = im_face_app_ready();
     if (ae_ready) {
         im_face_ae_get_param(g_face_rec_param);
@@ -1309,15 +1304,8 @@ lv_obj_t *create_face_setting(lv_obj_t *parent)
     if (g_face_rec_param->liveness_mode != IM_FACE_LIVENESS_MODE_OFF) {
         create_liveness_mode_switch_row(slider_cont);
     }
-    if (ae_ready) {
-        create_face_ae_rows(slider_cont);
-    } else {
-        /* AE instances are not ready: hold the AE area with a loading hint until they publish. */
-        ae_loading_label = lv_label_create(slider_cont);
-        lv_label_set_text(ae_loading_label, UI_FACE_LOADING);
-        lv_obj_set_style_text_font(ae_loading_label, &jz_ui_font_16, LV_PART_MAIN);
-        lv_obj_set_style_text_color(ae_loading_label, lv_color_hex(0x58757C), LV_PART_MAIN);
-        lv_obj_set_style_pad_left(ae_loading_label, 16, LV_PART_MAIN);
+    create_face_ae_rows(slider_cont);
+    if (!ae_ready) {
         ae_ready_timer = lv_timer_create(ae_ready_timer_cb, 100, slider_cont);
     }
     create_face_setting_footer(popup);

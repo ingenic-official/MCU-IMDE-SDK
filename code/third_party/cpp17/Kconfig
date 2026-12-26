@@ -1,0 +1,9 @@
+config THIRD_PARTY_CPP17
+    bool "Enable C++17 support"
+    default n
+    help
+      Enable mixed C and C++17 sources in SDK firmware. Use the G32S10
+      cross-toolchain's libstdc++ with the SDK's bundled newlib. Initialize
+      global C++ objects before application entry on each built core.
+      Requires the newlib heap (disable FreeRTOS heap_4).
+      The embedded runtime builds C++ sources without exceptions.

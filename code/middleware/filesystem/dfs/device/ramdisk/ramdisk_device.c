@@ -8,6 +8,7 @@
 #include <lds_symbol.h>
 
 #include "im_error.h"
+#include "im_heap.h"
 #include "im_log.h"
 #include "lib/im_ramdisk.h"
 #include "ramdisk_device.h"
@@ -95,7 +96,8 @@ static uint32_t ramdisk_device_get_mapped_fs_size(void)
 #ifdef CONFIG_RAMDISK_DEVICE_MAPPED_PRE_LOAD
     uint32_t usable_size;
 
-    usable_size = (uint32_t)&_user_heap_end - (uint32_t)&_user_heap_start;
+    usable_size = (uint32_t)im_heap_get_end() -
+                  (uint32_t)im_heap_get_start();
     if (usable_size < _mapped_rtosdata_size) {
         IM_LOGW("mapped filesystem size(0x%lx) is bigger than heap usable size(0x%lx)",
                 (unsigned long)_mapped_rtosdata_size,
@@ -121,7 +123,7 @@ static struct ramdisk_block *ramdisk_device_alloc(uint32_t size)
     mapped_size = ramdisk_device_get_mapped_fs_size();
     if (mapped_size != 0U) {
         ramdisk_device_size = mapped_size;
-        ramdisk_device_addr_base = (void *)((uint32_t)&_user_heap_end -
+        ramdisk_device_addr_base = (void *)((uint32_t)im_heap_get_end() -
                                             ramdisk_device_size);
         ret = im_ramdisk_create_mapped(&rdev, RAMDISK_DEVICE_NAME,
                                        ramdisk_device_addr_base,

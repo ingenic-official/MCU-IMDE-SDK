@@ -2,12 +2,10 @@
  * @file im_log.h
  * @brief Common logging framework API.
  *
- * The logger is not interrupt safe and IM_LOG*() must not be called from
- * interrupt context: a line is formatted into a buffer on the caller stack,
- * the formatted queue is serialized through the backend lock, and the storage
- * sink enters DFS or the medium driver, which take locks and wait for the
- * device. Interrupt handlers that need to record an event should set a flag or
- * counter instead and log it from task or super-loop context.
+ * The logger state mutex serializes normal tasks only. Neither IM_LOG*()
+ * nor printf() redirected to the logger is safe to call from an ISR.
+ * Interrupt handlers should record events and log them from a task or the
+ * super-loop instead.
  */
 #ifndef IM_LOG_H
 #define IM_LOG_H
@@ -29,6 +27,7 @@
 #define IM_LOG_LEVEL_INFO_VALUE     3
 #define IM_LOG_LEVEL_DEBUG_VALUE    4
 #define IM_LOG_LEVEL_VERBOSE_VALUE  5
+#define IM_LOG_LEVEL_RAW_VALUE      6
 
 #ifndef CONFIG_SDK_LOG_COMPILETIME_LEVEL
 #define CONFIG_SDK_LOG_COMPILETIME_LEVEL IM_LOG_LEVEL_INFO_VALUE
@@ -117,6 +116,8 @@ typedef enum {
     IM_LOG_LEVEL_INFO = IM_LOG_LEVEL_INFO_VALUE,
     IM_LOG_LEVEL_DEBUG = IM_LOG_LEVEL_DEBUG_VALUE,
     IM_LOG_LEVEL_VERBOSE = IM_LOG_LEVEL_VERBOSE_VALUE,
+    /** Bypass log level filtering. The log prefix is disabled by default. */
+    IM_LOG_LEVEL_RAW = IM_LOG_LEVEL_RAW_VALUE,
 } im_log_level_t;
 
 typedef uint64_t (*im_log_get_timestamp_fn_t)(void *user_ctx);
@@ -188,9 +189,11 @@ bool im_log_is_enabled(void);
 uint32_t im_log_get_dropped_count(void);
 
 /**
- * @brief Check whether a log level passes both compile-time and runtime filters.
+ * @brief Check whether a message can pass the current log filters.
  * @param level Log level to evaluate.
  * @return true when the log should be emitted.
+ * @note IM_LOG_LEVEL_RAW bypasses compile-time and runtime level filters,
+ *       but still requires logging to be enabled and an output backend.
  */
 bool im_log_should_output(im_log_level_t level);
 
@@ -201,8 +204,11 @@ bool im_log_should_output(im_log_level_t level);
  * @param line Source line number.
  * @param function Source function name.
  * @param format printf-style format string interpreted by the toolchain snprintf implementation.
- * @note The logger guarantees a trailing IM_LOG_LINE_ENDING. Overlong lines are truncated and
- *       terminated with IM_LOG_TRUNCATED_SUFFIX instead of silently dropping the newline.
+ * @note All levels append IM_LOG_LINE_ENDING and use
+ *       IM_LOG_TRUNCATED_SUFFIX on overflow. IM_LOG_LEVEL_RAW bypasses level
+ *       filters and omits the prefix by default. It still honors the log
+ *       enable switch and requires an output backend.
+ * @note Do not call this function or IM_LOG* from a task while local interrupts are disabled.
  */
 void im_log_write(im_log_level_t level,
                    const char *file,
@@ -219,6 +225,7 @@ void im_log_write(im_log_level_t level,
  * @param function Source function name.
  * @param format printf-style format string interpreted by the toolchain snprintf implementation.
  * @param args Variable argument list.
+ * @see im_log_write() for IM_LOG_LEVEL_RAW behavior and context restrictions.
  */
 void im_log_vwrite(im_log_level_t level,
                     const char *file,

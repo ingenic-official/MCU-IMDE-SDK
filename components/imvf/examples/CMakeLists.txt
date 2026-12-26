@@ -8,7 +8,7 @@ set(_imvf_example_entry)
 
 set(_imvf_example_use_lvgl FALSE)
 
-if(CONFIG_IMVF_EXAMPLE_X264)
+if(CONFIG_IMVF_EXAMPLE_H264_ENCODE)
     set(_imvf_example_source im_vf_h264e_encode_normal.c)
     set(_imvf_example_entry example_im_vf_h264e_encode_normal_start)
 elseif(CONFIG_IMVF_EXAMPLE_JPEGD)
@@ -41,6 +41,10 @@ elseif(CONFIG_IMVF_EXAMPLE_EXTERNAL_I2D_LVGL_COPY)
 elseif(CONFIG_IMVF_EXAMPLE_EXTERNAL_I2D_LVGL_CACHED)
     set(_imvf_example_source im_vf_external_i2d_lvgl_cached.c)
     set(_imvf_example_entry example_im_vf_external_i2d_lvgl_cached_start)
+    set(_imvf_example_use_lvgl TRUE)
+elseif(CONFIG_IMVF_EXAMPLE_H264_I2D_LVGL)
+    set(_imvf_example_source im_vf_h264_i2d_lvgl.c)
+    set(_imvf_example_entry example_im_vf_h264_i2d_lvgl_start)
     set(_imvf_example_use_lvgl TRUE)
 elseif(CONFIG_IMVF_EXAMPLE_H264_DECODE)
     set(_imvf_example_source im_vf_h264_decode.c)
@@ -91,7 +95,7 @@ set(_imvf_example_sources
 # Data-only examples do not require a camera or LCD board port.
 if(NOT CONFIG_IMVF_EXAMPLE_JPEGD
    AND NOT CONFIG_IMVF_EXAMPLE_EXTERNAL_INPUT
-   AND NOT CONFIG_IMVF_EXAMPLE_X264
+   AND NOT CONFIG_IMVF_EXAMPLE_H264_ENCODE
    AND NOT CONFIG_IMVF_EXAMPLE_H264_DECODE)
     list(APPEND _imvf_example_sources
         "${CMAKE_CURRENT_LIST_DIR}/im_vf_example_board.c")

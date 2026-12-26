@@ -15,17 +15,13 @@ typedef enum {
     IM_HMI_TYPE_FACE,            /* Face service */
     IM_HMI_TYPE_UPGRADE,         /* Upgrade */
     IM_HMI_TYPE_AUDIO_RECORD,    /* Audio record */
-    IM_HMI_CMD_AUDIO,            /* Aliyun voice assistant */
+    IM_HMI_TYPE_VOICE_ASSISTANT, /* Voice assistant service */
     IM_HMI_TYPE_MULTI_OBJ,       /* Multi-object detection */
     IM_HMI_TYPE_FACE_JPEGINFO,   /* Face capture */
     IM_HMI_TYPE_BLE,             /* BLE service */
     IM_HMI_TYPE_BT,              /* Bluetooth service */
-    IM_HMI_TYPE_TTS              /* Text-to-speech */
+    IM_HMI_TYPE_TTS            /* Text-to-speech */
 } im_msg_type_t;
-
-/* Kept for the existing Aliyun code (app_aliyun was not renamed, see aliyun.c):
- * this is the only JZ name left on purpose */
-#define JZ_HMI_CMD_AUDIO IM_HMI_CMD_AUDIO
 
 typedef struct {
     im_msg_type_t msg_type;
@@ -133,6 +129,10 @@ int im_hmi_register_service_handler(uint32_t msg_type, im_hmi_service_msg_handle
  *         when a payload cannot be copied into the pool the caller still owns the original.
  */
 bool im_send_message_to_ui(im_hmi_msg_t data);
+
+/* Try to queue a payload-free notification from task context, without waiting.
+ * Returns false if the UI queue is full or not initialized. */
+bool im_try_send_ui_notification(im_msg_type_t msg_type, uint32_t cmd);
 
 /**
  * @brief UI → service: send a message (dispatched to the handler registered on the service side)

@@ -1,3 +1,8 @@
+/**
+ * @file url_audio_service.c
+ * @brief Manage URL playback requests, audio interruptions, and playback state.
+ */
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -8,8 +13,8 @@
 #include "internal/url_audio_transport_http.h"
 
 struct url_audio_service {
-    bool eos_sent;
-    uint32_t block_mask;
+    bool eos_sent; /**< True after signaling end of stream to the player; false before that. */
+    uint32_t block_mask; /**< Active @ref url_audio_block_reason_t flags; zero means no block reasons. */
     char pending_url[URL_AUDIO_HTTP_URL_MAX_LEN];
     char current_url[URL_AUDIO_HTTP_URL_MAX_LEN];
     url_audio_service_state_t state;
@@ -59,7 +64,7 @@ static int url_audio_service_start_locked(url_audio_service_t *service, const ch
     url_audio_player_sink_stop(&service->sink, false);
     service->eos_sent = false;
 
-    /* Create and start the encoded IMAF stream before HTTP data arrives. */
+    /* Open the player stream before starting the download tasks. */
     if (url_audio_player_sink_start(&service->sink) != 0) {
         service->state = URL_AUDIO_SERVICE_ERROR;
         return -1;

@@ -1,0 +1,8 @@
+config APP_GIMBAL_EXAMPLE
+    bool "G32S105 gimbal example"
+    depends on SOC_SERIES_G32S10 && BUILD_CORE_V1 && !BUILD_CORE_V0
+    depends on DRIVER_CPM && DRIVER_GPIO && DRIVER_PWM && DRIVER_IRQ
+    depends on DRIVER_ADC
+    depends on !OS && !DRIVER_OST
+    select MIDDLEWARE_GIMBAL
+    default n

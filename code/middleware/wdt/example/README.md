@@ -1,12 +1,12 @@
-# WDT Middleware Example
+# WDT 中间件示例
 
-This in-tree application demonstrates the public `im_wdt_*` API. It starts
-`HP_WDT` in DIRECT mode and feeds it once per second. This is a safe keep-alive
-example and does not intentionally reset the chip.
+[English](README.en.md) | 中文
 
-## Build
+本树内应用演示公共 `im_wdt_*` API。它以 DIRECT 模式启动 `HP_WDT`，并每秒喂狗一次。这是一个安全的保活示例，不会主动复位芯片。
 
-Run from the SDK project root:
+## 构建
+
+在 SDK 工程根目录执行：
 
 ```sh
 source tools/imde/env.sh
@@ -15,15 +15,11 @@ imde -D SDK_APP_DIR=code/middleware/wdt/example configure
 imde build
 ```
 
-`SDK_APP_DIR` selects this example's `main/main.c`; platform startup remains
-in `main/core_v1/init.c`. The example defconfig intentionally does not force a
-board selection; select the board that matches the target so console output is
-routed to the expected UART.
+`SDK_APP_DIR` 选择本示例的 `main/main.c`；平台启动仍位于 `main/core_v1/init.c`。示例 defconfig 有意不强制选择板卡；请选择与目标板匹配的板卡，使控制台输出路由到预期 UART。
 
-## Return To The Default Application
+## 返回默认应用
 
-The build directory caches `SDK_APP_DIR`. Clear it before returning to the
-normal application:
+构建目录会缓存 `SDK_APP_DIR`。返回正常应用前请清除：
 
 ```sh
 source tools/imde/env.sh

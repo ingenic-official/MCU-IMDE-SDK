@@ -184,7 +184,7 @@ void atbm_wifi_app_cmd(struct cmd_arg *arg,int argc, char **args)
     }
     else if (!strcmp(args[1], "ap"))
     {
-#if (CONFIG_WIRELESS_ATBM_DEVICE == 0x6031)
+#if (CONFIG_WIRELESS_ATBM6162_DEVICE == 0x6031)
         if (argc == 3)
         {
             atbm_softap(args[2],NULL, 11,0 );
@@ -197,7 +197,7 @@ void atbm_wifi_app_cmd(struct cmd_arg *arg,int argc, char **args)
         {
             printf("atbm6031(x) only support 2.4G!");
         }
-#elif (CONFIG_WIRELESS_ATBM_DEVICE == 0x6132) || (CONFIG_WIRELESS_ATBM_DEVICE == 0x6162)
+#elif (CONFIG_WIRELESS_ATBM6162_DEVICE == 0x6132) || (CONFIG_WIRELESS_ATBM6162_DEVICE == 0x6162)
         if (argc == 3)
         {
             atbm_softap(args[2],NULL, 36,0 );

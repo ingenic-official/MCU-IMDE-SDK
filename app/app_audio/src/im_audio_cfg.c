@@ -1,3 +1,8 @@
+/**
+ * @file im_audio_cfg.c
+ * @brief Local keyword spotting settings and shared volume persistence.
+ */
+
 #include <stdio.h>
 #include <string.h>
 #include "im_audio_cfg.h"
@@ -11,14 +16,14 @@ static im_audio_cfg_t audio_param = {0};
 static const im_audio_cfg_t audio_factory_param = {
     .play_volume = 100,
     .cap_volume = 80,
-    .kws_threshold = 0.1f,
+    .kws_threshold = 0.5f,
     .kws_response_enabled = 1,
 };
 
 /** @brief Path to the local Audio configuration file. */
 #define AUDIO_PARAM_JSON_PATH "/fs/audio/config/audio_param.json"
 
-/** @brief Whether the local configuration has been loaded (0 or 1). */
+/** @brief Local settings load state: 0 until successfully loaded; 1 after loading. */
 static int g_audio_param_loaded = 0;
 #define IM_AUDIO_CAPTURE_MIN_VOLUME 70u
 #define IM_AUDIO_CAPTURE_MAX_VOLUME 81u
@@ -73,7 +78,7 @@ int im_audio_capture_ui_to_volume(int ui_level)
 
 int im_audio_capture_volume_to_ui(unsigned int volume)
 {
-    /* Preserve the existing mapping: 73% is level 3 and 78% is level 8. */
+    /** Map each supported gain percentage to its slider level; 73% maps to level 3 and 78% to level 8. */
     static const int capture_volume_levels[] = {
         1, 2, 3, 3, 4, 5, 6, 7, 8, 8, 9, 10
     };
@@ -184,20 +189,18 @@ int im_save_audio_param(im_audio_cfg_t *param)
 
     im_get_audio_param();
 
-    /* Load the JSON root object. */
     cJSON *root = json_load(AUDIO_PARAM_JSON_PATH);
     if (!root) {
         IM_LOGE("json load failed\n");
         return -1;
     }
 
-    /* Upgraded devices may still carry legacy copies of the shared gains. */
+    /** Volume belongs to the shared system settings, not the Audio keyword spotting file. */
     cJSON_DeleteItemFromObject(root, "play_volume");
     cJSON_DeleteItemFromObject(root, "cap_volume");
     update_audio_number(root, "kws_threshold", param->kws_threshold, false);
     update_audio_number(root, "kws_response_enabled", param->kws_response_enabled, true);
 
-    /* Save the configuration and release the JSON object. */
     int ret = json_save(AUDIO_PARAM_JSON_PATH, root);
     if (ret != 0) {
         IM_LOGE("json save failed: %d", ret);
@@ -216,7 +219,7 @@ void im_audio_get_system_volume(im_audio_cfg_t *cfg)
     uint32_t input = audio_volume_percent(audio, "volume_in");
 
     cfg->play_volume = audio_volume_percent(audio, "volume_out");
-    /* The shared file stores the selected input level, not Audio's codec gain. */
+    /** Convert the shared input percentage to a slider level, then map that level to the Audio codec gain. */
     cfg->cap_volume = im_audio_capture_ui_to_volume(
         (int)(input / IM_AUDIO_SYSTEM_CAPTURE_PERCENT_PER_STEP));
     json_release(root);
@@ -287,14 +290,12 @@ static int load_audio_param(void)
 {
     cJSON *kws_sound_enabled = NULL;
 
-    /* Load the JSON root object. */
     cJSON *root = json_load(AUDIO_PARAM_JSON_PATH);
     if (!root) {
         IM_LOGE("json load failed\n");
         return -1;
     }
 
-    /* Load the KWS detection threshold. */
     if (cJSON_HasObjectItem(root, "kws_threshold")) {
         cJSON *kws_threshold = cJSON_GetObjectItem(root, "kws_threshold");
         if (kws_threshold != NULL && cJSON_IsNumber(kws_threshold)) {
@@ -302,7 +303,6 @@ static int load_audio_param(void)
         }
     }
 
-    /* Load the KWS response sound setting. */
     if (cJSON_HasObjectItem(root, "kws_response_enabled")) {
         kws_sound_enabled = cJSON_GetObjectItem(root, "kws_response_enabled");
         if (kws_sound_enabled != NULL && cJSON_IsNumber(kws_sound_enabled)) {
@@ -310,7 +310,6 @@ static int load_audio_param(void)
         }
     }
 
-    /* Release the JSON object. */
     json_release(root);
 
     return 0;
@@ -318,7 +317,7 @@ static int load_audio_param(void)
 
 im_audio_cfg_t *im_get_audio_param(void)
 {
-    /* Load the configuration on first use. */
+    /** Load local settings over defaults, and retry on later access if the load fails. */
     if (!g_audio_param_loaded) {
         audio_param = audio_factory_param;
         if (load_audio_param() == 0) {

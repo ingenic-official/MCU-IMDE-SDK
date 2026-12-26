@@ -11,6 +11,13 @@
 * limitations under the License.
 */
 
+/**
+ * @file app_module_cmd.c
+ * @brief Register cloud command handlers and dispatch supported device actions.
+ */
+
+#include <string.h>
+
 #include "c_mmi.h"
 #include "c_mmi_cmd.h"
 #include "c_mmi_cmd_application.h"
@@ -30,19 +37,19 @@
 
 
 #if JZ_FREERTOS
-#include "im_config.h"
 #include "aliyun.h"
+#include "app_board.h"
 #endif
 
 static uint8_t _log_level = UTIL_LOG_LV_DEFAULT;
 
 static int32_t _cmd_vol_callback(uint32_t event, char *req_id, void *p)
 {
-    c_mm_volume_param_t *param = (c_mm_volume_param_t *)p;
     (void)req_id;
 
 #if JZ_FREERTOS
-    /* No prior mute in this session: restore unity gain on unmute. */
+    const c_mm_volume_param_t *param = p;
+    /* Until a successful mute saves a nonzero volume, restore unity gain on unmute. */
     static int volume_before_mute = 100;
     int current = im_aliyun_get_play_volume();
     int target;
@@ -57,9 +64,13 @@ static int32_t _cmd_vol_callback(uint32_t event, char *req_id, void *p)
         if (param == NULL) {
             return UTIL_ERR_FAIL;
         }
-        target = (param->value <= 100U) ? (int)param->value : 100;
+        target = 100;
+        if (param->value <= 100U) {
+            target = (int)param->value;
+        }
         break;
     case C_MMI_CMD_VOLUME_INCREASE:
+        /* Increasing volume must not lower a level already above 100 percent. */
         target = current + 10;
         break;
     case C_MMI_CMD_VOLUME_DECREASE:
@@ -80,44 +91,40 @@ static int32_t _cmd_vol_callback(uint32_t event, char *req_id, void *p)
 
     ret = im_aliyun_set_play_volume(target);
     if (ret != 0) {
+        UTIL_LOG_W("set playback volume failed, target=%d ret=%d", target, ret);
         return UTIL_ERR_FAIL;
     }
     if (event == C_MMI_CMD_VOLUME_MUTE && current > 0) {
         volume_before_mute = current;
     }
     return UTIL_SUCCESS;
-
 #else
-    switch (event) {
-        case C_MMI_CMD_VOLUME_SET:
-            UTIL_LOG_I("set volume to [%u] for [%u]", param->value, param->type);
-            break;
-        case C_MMI_CMD_VOLUME_INCREASE:
-            UTIL_LOG_I("increase volume by [%u] for [%u]", param->value, param->type);
-            break;                          
-        case C_MMI_CMD_VOLUME_DECREASE:
-            UTIL_LOG_I("decrease volume by [%u] for [%u]", param->value, param->type);
-            break;        
-        case C_MMI_CMD_VOLUME_MUTE:
-            UTIL_LOG_I("mute");
-            break;                              
-        case C_MMI_CMD_VOLUME_UNMUTE:
-            UTIL_LOG_I("unmute");
-            break;
-        default:
-            UTIL_LOG_W("invalid volume command");
-            return UTIL_ERR_FAIL;
-            break;
-    }
-
-    return UTIL_SUCCESS;
+    (void)event;
+    (void)p;
+    return UTIL_ERR_FAIL;
 #endif /* JZ_FREERTOS */
 }
 
-static int32_t _cmd_bri_callback(uint32_t event, char *req_id, void *p)    
+/* Disable voice brightness adjustment until the board supports brightness levels. */
+#if 0
+static int32_t _cmd_bri_callback(uint32_t event, char *req_id, void *p)
 {
-    c_mmi_cmd_brightness_param_t *param = (c_mmi_cmd_brightness_param_t *)p;
+    const c_mmi_cmd_brightness_param_t *param = p;
     (void)req_id;
+
+#if JZ_FREERTOS
+    if (event == C_MMI_CMD_BRIGHTNESS_SET && param != NULL) {
+        error_code_t ret = app_board_backlight_set_brightness(param->value);
+
+        if (ret == IM_OK) {
+            return UTIL_SUCCESS;
+        }
+        UTIL_LOG_W("set brightness %u failed: %d", (unsigned)param->value, (int)ret);
+        return ret == IM_ERR_UNSUPPORTED ? UTIL_ERR_UNSUPPORT : UTIL_ERR_FAIL;
+    }
+    UTIL_LOG_W("unsupported brightness command: %u", (unsigned)event);
+    return UTIL_ERR_FAIL;
+#else
 
     switch (event) {
         case C_MMI_CMD_BRIGHTNESS_SET:
@@ -142,7 +149,9 @@ static int32_t _cmd_bri_callback(uint32_t event, char *req_id, void *p)
             return UTIL_ERR_FAIL;
     }
     return UTIL_SUCCESS;
+#endif
 }
+#endif
 
 static int32_t _cmd_device_callback(uint32_t event, char *req_id, void *p)
 {
@@ -203,8 +212,20 @@ static int32_t _cmd_device_callback(uint32_t event, char *req_id, void *p)
 
 static int32_t _cmd_multimedia_callback(uint32_t event, char *req_id, void *p)
 {
-    c_mmi_cmd_multimedia_param_t *param = (c_mmi_cmd_multimedia_param_t *)p;
     (void)req_id;
+#if JZ_FREERTOS
+    /* The SDK maps both stop and pause to STOP. Only the parameterless
+     * stop request is supported; a pause request does not stop playback. */
+    if (event == C_MMI_CMD_MULTIMEDIA_STOP && p == NULL) {
+        if (im_aliyun_stop_url_audio() == 0) {
+            return UTIL_SUCCESS;
+        }
+        return UTIL_ERR_FAIL;
+    }
+    UTIL_LOG_W("unsupported multimedia command: %u", event);
+    return UTIL_ERR_FAIL;
+#else
+    c_mmi_cmd_multimedia_param_t *param = (c_mmi_cmd_multimedia_param_t *)p;
 
     switch (event) {
         case C_MMI_CMD_MULTIMEDIA_PLAY:
@@ -245,12 +266,20 @@ static int32_t _cmd_multimedia_callback(uint32_t event, char *req_id, void *p)
             return UTIL_ERR_FAIL;
     }
     return UTIL_SUCCESS;
+#endif
 }
 
 static int32_t _cmd_screen_callback(uint32_t event, char *req_id, void *p)
 {
     (void)req_id;
     (void)p;
+#if JZ_FREERTOS
+    if (event == C_MMI_CMD_SCREEN_OFF) {
+        return app_board_backlight_set_brightness(0U) == IM_OK ? UTIL_SUCCESS : UTIL_ERR_FAIL;
+    }
+    UTIL_LOG_W("unsupported screen command: %u", event);
+    return UTIL_ERR_FAIL;
+#else
     switch (event) {
         case C_MMI_CMD_SCREEN_OFF:
             UTIL_LOG_I("turn screen off");
@@ -269,6 +298,7 @@ static int32_t _cmd_screen_callback(uint32_t event, char *req_id, void *p)
             return UTIL_ERR_FAIL;
     }
     return UTIL_SUCCESS;
+#endif
 }
 
 static int32_t _cmd_telephone_callback(uint32_t event, char *req_id, void *p)
@@ -302,6 +332,115 @@ static int32_t _cmd_telephone_callback(uint32_t event, char *req_id, void *p)
             break;
         default:
             UTIL_LOG_W("invalid screen command: %u", event);
+            return UTIL_ERR_FAIL;
+    }
+    return UTIL_SUCCESS;
+}
+
+#if !JZ_FREERTOS
+static int32_t aliyun_app_handle_application_command(uint32_t event, char *req_id, void *p)
+{
+    (void)req_id;
+    switch (event) {
+        /* Commands without parameters. */
+        case C_MM_CMD_APP_OPEN_NOTIFICATION:
+            UTIL_LOG_I("open notification");
+            break;
+        case C_MM_CMD_APP_QUIT_NOTIFICATION:
+            UTIL_LOG_I("quit notification");
+            break;
+        case C_MM_CMD_APP_CLEAN_NOTIFICATION:
+            UTIL_LOG_I("clean notification");
+            break;
+        case C_MM_CMD_APP_OPEN_PHOTOS:
+            UTIL_LOG_I("open photos");
+            break;
+        case C_MM_CMD_APP_QUIT_PHOTOS:
+            UTIL_LOG_I("quit photos");
+            break;
+        case C_MM_CMD_APP_OPEN_PLAYER:
+            UTIL_LOG_I("open player (multimedia control)");
+            break;
+        case C_MM_CMD_APP_QUIT_PLAYER:
+            UTIL_LOG_I("quit player (multimedia control)");
+            break;
+        case C_MM_CMD_APP_OPEN_APP_CENTER:
+            UTIL_LOG_I("open app center");
+            break;
+        case C_MM_CMD_APP_QUIT_APP_CENTER:
+            UTIL_LOG_I("quit app center");
+            break;
+        case C_MM_CMD_APP_OPEN_PROMPTER:
+            UTIL_LOG_I("open prompter");
+            break;
+        case C_MM_CMD_APP_QUIT_PROMPTER:
+            UTIL_LOG_I("quit prompter");
+            break;
+        case C_MM_CMD_APP_OPEN_SYSTEM_UPDATE:
+            UTIL_LOG_I("open system update");
+            break;
+        case C_MM_CMD_APP_QUIT_SYSTEM_UPDATE:
+            UTIL_LOG_I("quit system update");
+            break;
+        case C_MM_CMD_APP_OPEN_DND_MODE:
+            UTIL_LOG_I("open do not disturb mode");
+            break;
+        case C_MM_CMD_APP_QUIT_DND_MODE:
+            UTIL_LOG_I("quit do not disturb mode");
+            break;
+        case C_MM_CMD_APP_OPEN_AUTO_BRIGHTNESS:
+            UTIL_LOG_I("open auto brightness");
+            break;
+        case C_MM_CMD_APP_QUIT_AUTO_BRIGHTNESS:
+            UTIL_LOG_I("quit auto brightness");
+            break;
+        case C_MM_CMD_APP_OPEN_VR_CALIBRATION:
+            UTIL_LOG_I("open VR calibration");
+            break;
+        case C_MM_CMD_APP_QUIT_VR_CALIBRATION:
+            UTIL_LOG_I("quit VR calibration");
+            break;
+
+        /* Commands with parameters. */
+        case C_MM_CMD_APP_OPEN_APP: {
+            c_mm_cmd_app_name_param_t *param = (c_mm_cmd_app_name_param_t *)p;
+            if (param && param->app_name[0] != '\0') {
+                UTIL_LOG_I("open app: [%s]", param->app_name);
+            } else {
+                UTIL_LOG_I("open app without app_name param");
+            }
+            break;
+        }
+        case C_MM_CMD_APP_QUIT_APP: {
+            c_mm_cmd_app_name_param_t *param = (c_mm_cmd_app_name_param_t *)p;
+            if (param && param->app_name[0] != '\0') {
+                UTIL_LOG_I("quit app: [%s]", param->app_name);
+            } else {
+                UTIL_LOG_I("quit app without app_name param");
+            }
+            break;
+        }
+        case C_MM_CMD_APP_OPEN_SETTING: {
+            c_mm_cmd_app_setting_param_t *param = (c_mm_cmd_app_setting_param_t *)p;
+            if (param && param->type[0] != '\0') {
+                UTIL_LOG_I("open setting: [%s]", param->type);
+            } else {
+                UTIL_LOG_I("open setting without type param");
+            }
+            break;
+        }
+        case C_MM_CMD_APP_QUIT_SETTING: {
+            c_mm_cmd_app_setting_param_t *param = (c_mm_cmd_app_setting_param_t *)p;
+            if (param && param->type[0] != '\0') {
+                UTIL_LOG_I("quit setting: [%s]", param->type);
+            } else {
+                UTIL_LOG_I("quit setting without type param");
+            }
+            break;
+        }
+
+        default:
+            UTIL_LOG_W("invalid application command: %u", event);
             return UTIL_ERR_FAIL;
     }
     return UTIL_SUCCESS;
@@ -355,6 +494,7 @@ static int32_t _cmd_camera_callback(uint32_t event, char *req_id, void *p)
     }
     return UTIL_SUCCESS;
 }
+#endif
 
 static int32_t _cmd_recording_callback(uint32_t event, char *req_id, void *p)
 {
@@ -451,7 +591,7 @@ static int32_t _cmd_navigate_callback(uint32_t event, char *req_id, void *p)
 
 static int32_t _cmd_music_callback(uint32_t event, char *req_id, void *p)
 {
-    // p is non-NULL only when the event has parameters.
+    /* Only events with parameters provide a payload. */
     c_mmi_cmd_music_param_t *param = (c_mmi_cmd_music_param_t *)p;
     (void)req_id;
 
@@ -488,6 +628,7 @@ static int32_t _cmd_music_callback(uint32_t event, char *req_id, void *p)
                 if (param->media_name[0] != '\0') {
                     UTIL_LOG_I("params - media_name: [%s]", param->media_name);
                 }
+                /* Log the sort parameter only when it is not UNKNOWN. */
                 if (param->sort != C_MMI_CMD_MUSIC_SORT_UNKNOWN) {
                     UTIL_LOG_I("params - sort: [%u]", param->sort);
                 }
@@ -532,7 +673,12 @@ static int32_t _cmd_music_radio_callback(uint32_t event, char *req_id, void *p)
 
     switch (event) {
         case C_MMI_CMD_MUSIC_RADIO_PLAY:
-            UTIL_LOG_I("play [%s] [%s]", param->name, param->url);
+            if (param == NULL || memchr(param->url, '\0', sizeof(param->url)) == NULL ||
+                (strncmp(param->url, "http://", sizeof("http://") - 1) != 0 &&
+                 strncmp(param->url, "https://", sizeof("https://") - 1) != 0)) {
+                UTIL_LOG_W("URL music command has no valid HTTP(S) URL");
+                return UTIL_ERR_FAIL;
+            }
 		#if JZ_FREERTOS
             int ret = im_aliyun_play_url(param->url);
             if (ret != 0) {
@@ -548,114 +694,6 @@ static int32_t _cmd_music_radio_callback(uint32_t event, char *req_id, void *p)
     return UTIL_SUCCESS;
 }
 
-static int32_t _cmd_application_callback(uint32_t event, char *req_id, void *p)
-{
-    (void)req_id;
-    switch (event) {
-        // Commands without parameters
-        case C_MM_CMD_APP_OPEN_NOTIFICATION:
-            UTIL_LOG_I("open notification");
-            break;
-        case C_MM_CMD_APP_QUIT_NOTIFICATION:
-            UTIL_LOG_I("quit notification");
-            break;
-        case C_MM_CMD_APP_CLEAN_NOTIFICATION:
-            UTIL_LOG_I("clean notification");
-            break;
-        case C_MM_CMD_APP_OPEN_PHOTOS:
-            UTIL_LOG_I("open photos");
-            break;
-        case C_MM_CMD_APP_QUIT_PHOTOS:
-            UTIL_LOG_I("quit photos");
-            break;
-        case C_MM_CMD_APP_OPEN_PLAYER:
-            UTIL_LOG_I("open player (multimedia control)");
-            break;
-        case C_MM_CMD_APP_QUIT_PLAYER:
-            UTIL_LOG_I("quit player (multimedia control)");
-            break;
-        case C_MM_CMD_APP_OPEN_APP_CENTER:
-            UTIL_LOG_I("open app center");
-            break;
-        case C_MM_CMD_APP_QUIT_APP_CENTER:
-            UTIL_LOG_I("quit app center");
-            break;
-        case C_MM_CMD_APP_OPEN_PROMPTER:
-            UTIL_LOG_I("open prompter");
-            break;
-        case C_MM_CMD_APP_QUIT_PROMPTER:
-            UTIL_LOG_I("quit prompter");
-            break;
-        case C_MM_CMD_APP_OPEN_SYSTEM_UPDATE:
-            UTIL_LOG_I("open system update");
-            break;
-        case C_MM_CMD_APP_QUIT_SYSTEM_UPDATE:
-            UTIL_LOG_I("quit system update");
-            break;
-        case C_MM_CMD_APP_OPEN_DND_MODE:
-            UTIL_LOG_I("open do not disturb mode");
-            break;
-        case C_MM_CMD_APP_QUIT_DND_MODE:
-            UTIL_LOG_I("quit do not disturb mode");
-            break;
-        case C_MM_CMD_APP_OPEN_AUTO_BRIGHTNESS:
-            UTIL_LOG_I("open auto brightness");
-            break;
-        case C_MM_CMD_APP_QUIT_AUTO_BRIGHTNESS:
-            UTIL_LOG_I("quit auto brightness");
-            break;
-        case C_MM_CMD_APP_OPEN_VR_CALIBRATION:
-            UTIL_LOG_I("open VR calibration");
-            break;
-        case C_MM_CMD_APP_QUIT_VR_CALIBRATION:
-            UTIL_LOG_I("quit VR calibration");
-            break;
-        
-        // Commands with parameters
-        case C_MM_CMD_APP_OPEN_APP: {
-            c_mm_cmd_app_name_param_t *param = (c_mm_cmd_app_name_param_t *)p;
-            if (param && param->app_name[0] != '\0') {
-                UTIL_LOG_I("open app: [%s]", param->app_name);
-            } else {
-                UTIL_LOG_I("open app without app_name param");
-            }
-            break;
-        }
-        case C_MM_CMD_APP_QUIT_APP: {
-            c_mm_cmd_app_name_param_t *param = (c_mm_cmd_app_name_param_t *)p;
-            if (param && param->app_name[0] != '\0') {
-                UTIL_LOG_I("quit app: [%s]", param->app_name);
-            } else {
-                UTIL_LOG_I("quit app without app_name param");
-            }
-            break;
-        }
-        case C_MM_CMD_APP_OPEN_SETTING: {
-            c_mm_cmd_app_setting_param_t *param = (c_mm_cmd_app_setting_param_t *)p;
-            if (param && param->type[0] != '\0') {
-                UTIL_LOG_I("open setting: [%s]", param->type);
-            } else {
-                UTIL_LOG_I("open setting without type param");
-            }
-            break;
-        }
-        case C_MM_CMD_APP_QUIT_SETTING: {
-            c_mm_cmd_app_setting_param_t *param = (c_mm_cmd_app_setting_param_t *)p;
-            if (param && param->type[0] != '\0') {
-                UTIL_LOG_I("quit setting: [%s]", param->type);
-            } else {
-                UTIL_LOG_I("quit setting without type param");
-            }
-            break;
-        }
-
-        default:
-            UTIL_LOG_W("invalid application command: %u", event);
-            return UTIL_ERR_FAIL;
-    }
-    return UTIL_SUCCESS;
-}
-
 static int32_t _cmd_bypass(char *cmd, char *param, char *req_id)
 {
     UTIL_LOG_D("[%s/%p/%p]", cmd, param, req_id);
@@ -665,73 +703,44 @@ static int32_t _cmd_bypass(char *cmd, char *param, char *req_id)
 
 int32_t app_cmd_init(void)
 {
-    // Check that each command module loads successfully.
+    static bool commands_registered; /**< True after all enabled handlers register; false otherwise. */
+    bool loaded = true;
     int32_t err;
-    
-    err = c_mmi_cmd_application_register(_cmd_application_callback);
+
+    /* Command registrations persist across cloud sessions. */
+    if (commands_registered) {
+        return UTIL_SUCCESS;
+    }
+
+    // Check that each enabled command module loads successfully.
+#if !JZ_FREERTOS
+    err = c_mmi_cmd_application_register(aliyun_app_handle_application_command);
     if (err) {
         UTIL_LOG_E("application no load");
+        loaded = false;
     }
+#endif
 
-    err = c_mmi_cmd_brightness_register(_cmd_bri_callback);
-    if (err) {
-        UTIL_LOG_E("brightness no load");
+#if 0
+#if JZ_FREERTOS
+    /* The board decides whether this product has a supported backlight. */
+    if (app_board_backlight_supported())
+#endif
+    {
+        err = c_mmi_cmd_brightness_register(_cmd_bri_callback);
+        if (err) {
+            UTIL_LOG_E("brightness no load");
+            loaded = false;
+        }
     }
-    
-    // err = c_mmi_cmd_camera_register(_cmd_camera_callback);
-    // if (err) {
-    //     UTIL_LOG_E("camera no load");
-    // }
-    
-    // err = c_mmi_cmd_device_register(_cmd_device_callback);
-    // if (err) {
-    //     UTIL_LOG_E("device no load");
-    // }
-    
-    // err = c_mmi_cmd_multimedia_register(_cmd_multimedia_callback);
-    // if (err) {
-    //     UTIL_LOG_E("multimedia no load");
-    // }
-
-    // err = c_mmi_cmd_music_register(_cmd_music_callback);
-    // if (err) {
-    //     UTIL_LOG_E("music no load");
-    // }
-
-    // err = c_mmi_cmd_music_radio_register(_cmd_music_radio_callback);
-    // if (err) {
-    //     UTIL_LOG_E("music_radio no load");
-    // }
-
-    // err = c_mmi_cmd_navigate_register(_cmd_navigate_callback);
-    // if (err) {
-    //     UTIL_LOG_E("navigate no load");
-    // }
-
-    // err = c_mmi_cmd_recording_register(_cmd_recording_callback);
-    // if (err) {
-    //     UTIL_LOG_E("recording no load");
-    // }
-
-    // err = c_mmi_cmd_screen_register(_cmd_screen_callback);
-    // if (err) {
-    //     UTIL_LOG_E("screen no load");
-    // }
-
-    // err = c_mmi_cmd_telephone_register(_cmd_telephone_callback);
-    // if (err) {
-    //     UTIL_LOG_E("telephone no load");
-    // }
-
-    // err = c_mmi_cmd_voice_translate_register(NULL);
-    // if (err) {
-    //     UTIL_LOG_E("voice_translate no load");
-    // }
+#endif
 
     err = c_mmi_cmd_volume_register(_cmd_vol_callback);
     if (err) {
         UTIL_LOG_E("volume no load");
+        loaded = false;
     }
+
 	#if 0
     err = c_mmi_cmd_bypass_register(_cmd_bypass);
     if (err) {
@@ -741,9 +750,11 @@ int32_t app_cmd_init(void)
 	
     err = c_mmi_cmd_music_radio_register(_cmd_music_radio_callback);
     if (err) {
-        UTIL_LOG_E("volume no load");
+        UTIL_LOG_E("music_radio no load");
+        loaded = false;
     }
 
+    commands_registered = loaded;
     UTIL_LOG_I("done");
     return UTIL_SUCCESS;
 }

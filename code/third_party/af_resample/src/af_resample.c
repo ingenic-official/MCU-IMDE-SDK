@@ -1,27 +1,3 @@
-/*
- * SPDX-License-Identifier: GPL-2.0-or-later
- *
- * Copyright (C) 2001 Anders Johansson <ajh@atri.curtin.edu.au>
- * Copyright (C) 2002 Anders Johansson <ajh@atri.curtin.edu.au>
- *
- * Derived from MPlayer libaf/af_resample.c, af_resample_template.c,
- * filter.c and window.c.
- * Modified for the G32S10X SDK on 2026-07-15: combined the filter and
- * resampling code, added a standalone API and adapted buffer handling
- * and sample format conversion.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
- * General Public License for more details.
- * See ../COPYING for a copy of the GNU General Public License.
- */
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -42,7 +18,7 @@ typedef struct af_resample_s {
 	unsigned long long step;	/* Step size for linear interpolation */
 	unsigned long long pt;		/* Pointer remainder for linear interpolation */
 	int fir_order;
-
+    
     enum af_sample_fmt fmt;
     int sample_size;
     int channels;

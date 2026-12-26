@@ -9,6 +9,9 @@
 #include "im_irq.h"
 #include "irqflags.h"
 
+#if defined(CONFIG_THIRD_PARTY_CPP17)
+#include "im_cpp17_runtime.h"
+#endif
 #if defined(CONFIG_DRIVER_CPM)
 #include "hal_cpm.h"
 #endif
@@ -122,6 +125,9 @@ void core_v0_init(void)
 
     (void)driver_console_init();
 
+#if defined(CONFIG_THIRD_PARTY_CPP17)
+    imde_cpp17_init();
+#endif
 #if !defined(CONFIG_OS_BACKEND_FREERTOS)
     (void)im_cpu_irq_enable_mexternal();
     local_irq_enable();

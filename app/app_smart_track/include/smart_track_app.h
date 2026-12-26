@@ -25,6 +25,8 @@
 
 /** Class id reported for a person detection. */
 #define JZ_PERSON_CLASS 0
+/** Class id reported for the thumbs up gesture. */
+#define JZ_GESTURE_THUMBS_UP 17
 /** Class id reported for the OK gesture. */
 #define JZ_GESTURE_OK 18
 /** Class id reported for the stop gesture. */

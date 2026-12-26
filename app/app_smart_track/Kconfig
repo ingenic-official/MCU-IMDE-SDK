@@ -1,58 +1,60 @@
 config APP_SMART_TRACK
-    bool "Smart-track detection"
+    bool "Smart-track detection application"
+    depends on APPLICATION_LAUNCHER
+    depends on IMVF && IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D
+    depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && IMVF_ENABLE_LVGL
+    depends on IMVF_ENABLE_JPEGE && IMVF_ENABLE_OSD
+    depends on IMVF_ENABLE_IMG_CIRCULAR_BUFFER
+    depends on IMAE
+    depends on ENABLE_AIE && MIDDLEWARE_TNPU && COMPONENT_ALGORITHM_MULTI_OBJ
+    depends on COMPONENT_HMI && JPEG_INFO && JPEG_INFO_PROTO && PIC_STORE
+    depends on DEBUG_TOOLS && DEBUG_TOOLS_TIME_STATS
+    depends on DFS && DFS_MSC_ADAPTER && MIDDLEWARE_MSC
+    depends on MIDDLEWARE_STEP_MOTOR
+    default n
+
+config APP_SMART_TRACK_PRODUCT
+    bool "Smart-track product application"
     depends on BUILD_CORE_V1
-    # The detection pages use the home navigation and shared UI modules.
-    select APPLICATION_HOME
-    select COMPONENT_HMI
-    # Camera capture chain: VIC -> camera middleware -> GC0308 sensor.
-    select DRIVER_VIC
-    select DRIVER_I2C
-    select MIDDLEWARE_I2C
-    select DRIVER_IRQ
-    select MIDDLEWARE_CAMERA
-    select DEVICE_SENSOR_GC0308_DVP
-    select IMVF
-    select IMVF_ENABLE_CAMERA
-    select IMVF_ENABLE_JPEGE
+    depends on !APPLICATION_LAUNCHER
+    depends on IMVF && IMVF_ENABLE_CAMERA
+    depends on IMAE
+    depends on ENABLE_FPU && ENABLE_AIE
+    depends on MIDDLEWARE_TNPU
+    depends on COMPONENT_ALGORITHM && COMPONENT_ALGORITHM_MULTI_OBJ
+    depends on DEBUG_TOOLS && DEBUG_TOOLS_TIME_STATS
+    depends on MIDDLEWARE_STEP_MOTOR
+    depends on !MIDDLEWARE_STEP_MOTOR_BACKEND_GPIO || BOARD_G32S103_GIMBAL
+    depends on MIDDLEWARE_SFC && (MIDDLEWARE_SFC_NOR || MIDDLEWARE_SFC_NAND)
     select IMVF_ENABLE_IMG_CIRCULAR_BUFFER
-    select IMAE
-    # JPEG encoder chain used by snapshot capture.
-    select DRIVER_JPEGE
-    select MIDDLEWARE_JPEGE
-    # Inference and image processing chain.
-    select ENABLE_AIE
-    select SAVE_AIE_CONTEXT
-    select DRIVER_I2D
-    select DRIVER_IPU
-    select DRIVER_TNPU
-    select DRIVER_PWM
-    select DRIVER_TCU
-    select MIDDLEWARE_I2D
-    select MIDDLEWARE_IPU
-    select MIDDLEWARE_TNPU
-    select IMVF_ENABLE_I2D
-    select IMVF_ENABLE_DISPLAY
-    select IMVF_ENABLE_IPU
-    select IMVF_ENABLE_LVGL
-    select IMVF_ENABLE_OSD
-    select COMPONENT_ALGORITHM
-    select COMPONENT_ALGORITHM_MULTI_OBJ
-    # Pan/tilt motors and their storage.
-    select MIDDLEWARE_MSC
-    select MIDDLEWARE_STEP_MOTOR
-    select DFS_MSC_ADAPTER
-    select DFS_ELMFAT
-    # Snapshot store and profiling helpers.
-    select JPEG_INFO
-    select JPEG_INFO_PROTO
-    select PIC_STORE
-    select DEBUG_TOOLS
-    select DEBUG_TOOLS_TIME_STATS
+    default n
+
+if APP_SMART_TRACK_PRODUCT
+
+config SMART_TRACK_LED
+    bool "Tracking and battery status LEDs (CZQ7)"
+    depends on BSP_BOARD && BOARD_G32S103_GIMBAL
+    default y
+
+config SMART_TRACK_BATTERY
+    bool "Battery voltage monitor (CZQ7 ADC_BAT_PC15)"
+    depends on BSP_BOARD && BOARD_G32S103_GIMBAL
+    depends on DRIVER_ADC && MIDDLEWARE_ADC
+    default y
+
+config SMART_TRACK_POWER
+    bool "Smart-track power management and power-key actions"
+    depends on BSP_BOARD && BOARD_G32S103_GIMBAL
     default n
     help
-      Smart-track detection application: GC0308 camera, AIE/TNPU inference,
-      image processing, pan/tilt motors and the detection pages. Can be
-      combined with System settings; UVC must be selected alone.
+      Enable long-press power on/off, idle auto-off and low-battery shutdown
+      when the battery monitor is enabled. Short clicks control tracking and pan.
+      Enable only on a gimbal that supports unbounded rotation.
 
-comment "Smart track needs the IMVF camera backend"
-    depends on APP_SMART_TRACK && !IMVF
+config APP_SMART_TRACK_UVC
+    bool "Stream smart-track frames over USB (AE tuning)"
+    depends on APP_SMART_TRACK_PRODUCT
+    depends on IMVF_ENABLE_JPEGE && USB0 && USB_GADGET_UVC
+    default n
+
+endif # APP_SMART_TRACK_PRODUCT

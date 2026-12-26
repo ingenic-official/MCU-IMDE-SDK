@@ -1,10 +1,16 @@
+/**
+ * @file ui_audio.h
+ * @brief Audio home page and its display resources.
+ */
+
 #ifndef _UI_AUDIO_H
 #define _UI_AUDIO_H
 
-/** @brief Background image path. */
 #ifdef CONFIG_DEVICE_LCD_TFT050_V30A05T
+/** @brief Background image for the TFT050 V30A05T display. */
 #define AUDIO_BG_IMAGE "home/pic/desktop_480x854.bin"
 #else
+/** @brief Background image for other displays. */
 #define AUDIO_BG_IMAGE "home/pic/desktop_320x480.png"
 #endif
 
@@ -23,6 +29,11 @@
 #define AUDIO_AMPLITUDE 50    /**< Waveform amplitude. */
 #define UI_AUDIO_BG_COLOR  0xE0F0FF
 
+/**
+ * @brief Start the Audio app and populate the active LVGL screen.
+ * @param page_id Page identifier used by the UI page registry.
+ * @return 0 on success or an error code if the Audio app cannot start.
+ */
 int create_audio_page(int page_id);
 
-#endif // _UI_AUDIO_H
+#endif /* _UI_AUDIO_H */

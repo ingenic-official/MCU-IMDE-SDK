@@ -9,12 +9,6 @@ config BSP_PINMUX
     help
       Enable the generated pinmux initialization entry for the selected board.
 
-config BSP_TEST
-    bool
-    default n
-    help
-      Enable test BSP build integration for a selected test board.
-
 if SOC_SERIES_G32S10
     source "code/bsp/g32s10/Kconfig"
 endif

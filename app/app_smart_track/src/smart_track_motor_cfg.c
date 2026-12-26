@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "im_config.h"
 #include "im_log.h"
 #include <ctype.h>
 #include <errno.h>
@@ -9,8 +10,17 @@
 #include <string.h>
 
 #include "smart_track_motor_cfg.h"
+#if defined(CONFIG_APP_SMART_TRACK_PRODUCT)
+#include "smart_track_model_loader.h"
+#endif
 
+/* The headless build has no filesystem: the INI is packed as the motor_cfg
+ * entry of the raw Flash model image. */
+#if defined(CONFIG_APP_SMART_TRACK_PRODUCT)
+#define MOTOR_CFG_LOAD_FROM_FLASH 1
+#else
 #define MOTOR_CFG_LOAD_FROM_FS 1
+#endif
 
 static jz_smart_track_motor_config_t g_smart_track_motor_cfg;
 static bool g_motor_cfg_inited;
@@ -362,6 +372,14 @@ static int jz_smart_track_motor_apply_driver_key(motor_driver_config_t *driver,
         driver->slow_speed = (uint16_t)uint_value;
         return 0;
     }
+    if (strcmp(key, "manual_speed") == 0) {
+        if (jz_smart_track_motor_parse_uint32(value, &uint_value) < 0 ||
+            uint_value < MOTOR_CFG_TCU_PERIOD_MIN || uint_value > MOTOR_CFG_TCU_PERIOD_MAX) {
+            return -1;
+        }
+        driver->manual_period_us = (uint16_t)uint_value;
+        return 0;
+    }
     if (strcmp(key, "speed_step") == 0) {
         if (jz_smart_track_motor_parse_uint32(value, &uint_value) < 0 ||
             uint_value > UINT16_MAX) return -1;
@@ -535,10 +553,10 @@ static int jz_smart_track_motor_config_valid(const jz_smart_track_motor_config_t
         !isfinite(driver->start_move_duty) ||
         !isfinite(driver->stop_duty_step) ||
         !isfinite(driver->hold_duty) ||
-        driver->start_duty_step < (100.0f / IM_STEP_MOTOR_FULL_DUTY) ||
+        driver->start_duty_step < (100.0f / MOTOR_CFG_DUTY_SCALE_MAX) ||
         driver->start_duty_step > 100.0f ||
         driver->start_move_duty < 0.0f || driver->start_move_duty > 100.0f ||
-        driver->stop_duty_step < (100.0f / IM_STEP_MOTOR_FULL_DUTY) ||
+        driver->stop_duty_step < (100.0f / MOTOR_CFG_DUTY_SCALE_MAX) ||
         driver->stop_duty_step > 100.0f ||
         driver->hold_duty < 0.0f || driver->hold_duty > 100.0f) {
         IM_LOGE("motor config invalid\n");
@@ -554,6 +572,45 @@ static int jz_smart_track_motor_config_valid(const jz_smart_track_motor_config_t
     return 0;
 }
 
+#if defined(MOTOR_CFG_LOAD_FROM_FLASH)
+static int jz_smart_track_motor_config_load_flash(void)
+{
+    smart_track_model_buf_t model = {0};
+    uint32_t length;
+    int ret;
+    error_code_t err;
+
+    err = smart_track_model_flash_init();
+    if (err != IM_OK) {
+        IM_LOGE("motor config flash init failed ret=%d\n", (int)err);
+        return -1;
+    }
+
+    err = smart_track_model_load(SMART_TRACK_MODEL_NAME_MOTOR_CFG, &model);
+    if (err != IM_OK) {
+        IM_LOGE("motor config entry load failed ret=%d\n", (int)err);
+        return -1;
+    }
+
+    length = model.size;
+    if (length == 0U || length > MOTOR_CFG_MAX_PAYLOAD_SIZE ||
+        memchr(model.data, '\0', length) != NULL) {
+        IM_LOGE("motor config entry invalid, size=%lu\n",
+                (unsigned long)length);
+        smart_track_model_unload(&model);
+        return -1;
+    }
+
+    memcpy(g_motor_cfg_payload, model.data, length);
+    g_motor_cfg_payload[length] = '\0';
+    smart_track_model_unload(&model);
+
+    ret = jz_smart_track_motor_config_parse_ini(&g_smart_track_motor_cfg,
+                                                (char *)g_motor_cfg_payload,
+                                                length);
+    return ret;
+}
+#else
 static int jz_smart_track_motor_config_load_file(void)
 {
     FILE *file;
@@ -577,9 +634,11 @@ static int jz_smart_track_motor_config_load_file(void)
                                                  (char *)g_motor_cfg_payload,
                                                  (uint32_t)length);
 }
+#endif
 
 int jz_smart_track_motor_config_init(void)
 {
+    motor_driver_config_t *driver = &g_smart_track_motor_cfg.motor_driver;
     int ret;
 
     if (g_motor_cfg_inited) {
@@ -587,7 +646,16 @@ int jz_smart_track_motor_config_init(void)
     }
 
     jz_smart_track_motor_default_config();
-#if MOTOR_CFG_LOAD_FROM_FS
+#if defined(MOTOR_CFG_LOAD_FROM_FLASH)
+    ret = jz_smart_track_motor_config_load_flash();
+    if (ret < 0 || jz_smart_track_motor_config_valid(&g_smart_track_motor_cfg) < 0) {
+        IM_LOGI("motor config flash entry unavailable or invalid, use default config\n");
+        jz_smart_track_motor_default_config();
+    } else {
+        IM_LOGI("motor config loaded from flash entry %s\n",
+                SMART_TRACK_MODEL_NAME_MOTOR_CFG);
+    }
+#elif MOTOR_CFG_LOAD_FROM_FS
     ret = jz_smart_track_motor_config_load_file();
     if (ret < 0 || jz_smart_track_motor_config_valid(&g_smart_track_motor_cfg) < 0) {
         IM_LOGI("motor config file unavailable or invalid, use default config\n");
@@ -602,15 +670,26 @@ int jz_smart_track_motor_config_init(void)
         return -1;
     }
 
+    if (driver->manual_period_us == 0U) {
+        driver->manual_period_us = driver->slow_speed;
+    }
     g_motor_cfg_inited = true;
     return 0;
 }
 
 int jz_smart_track_motor_config_restore_default(void)
 {
+#if defined(MOTOR_CFG_LOAD_FROM_FLASH)
+    /* The Flash entry is part of the programmable model image; restoring the
+     * defaults means rebuilding that image with tools/pack_smart_track_bin.py. */
+    IM_LOGE("motor config is stored in the Flash image and cannot be removed "
+            "at run time\n");
+    return -1;
+#else
     /* Restoring means dropping the customer file: the next init falls back to
      * the compiled-in defaults. */
     return (remove(MOTOR_CFG_INI_PATH) == 0) ? 0 : -1;
+#endif
 }
 
 const jz_smart_track_motor_config_t *jz_smart_track_motor_config_get(void)

@@ -3,3 +3,13 @@ config THIRD_PARTY_OPUS
     select ENABLE_FPU
     help
       Build the opus third-party source files.
+
+config THIRD_PARTY_OPUS_FLOAT32
+    bool "Use the SILK float32 optimization"
+    depends on THIRD_PARTY_OPUS
+    default n
+    help
+      Use single-precision arithmetic for selected SILK encoder analysis
+      operations. This reduces software double arithmetic,
+      but changes numerical precision and may change the encoded bitstream.
+      Disable this option to retain the original double arithmetic.

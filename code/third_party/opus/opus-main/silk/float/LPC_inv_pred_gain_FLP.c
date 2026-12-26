@@ -42,12 +42,12 @@ silk_float silk_LPC_inverse_pred_gain_FLP(  /* O    return inverse prediction ga
 )
 {
     opus_int   k, n;
-    double     invGain, rc, rc_mult1, rc_mult2, tmp1, tmp2;
+    silk_accum invGain, rc, rc_mult1, rc_mult2, tmp1, tmp2;
     silk_float Atmp[ SILK_MAX_ORDER_LPC ];
 
     silk_memcpy( Atmp, A, order * sizeof(silk_float) );
 
-    invGain = 1.0;
+    invGain = SILK_ACCUM_CONST(1.0);
     for( k = order - 1; k > 0; k-- ) {
         rc = -Atmp[ k ];
         rc_mult1 = 1.0f - rc * rc;

@@ -238,8 +238,28 @@ endif()
 # --------------------------------------------------------------------------
 #  Link precompiled vendor libraries
 # --------------------------------------------------------------------------
+# The vendor SDIO archive defines its own im_shell_custom_commands_register
+# (registering the skw_sdio_lite test command).  The application layer owns
+# that hook, so rename the archive's symbol and let the app call it instead.
+set(SKW6621_SDIO_SOURCE_ARCHIVE
+    "${SKW6621_DIR}/lib/libskw_sdio.a")
+set(SKW6621_SDIO_ARCHIVE
+    "${CMAKE_CURRENT_BINARY_DIR}/libskw_sdio_shell.a")
+execute_process(
+    COMMAND ${CMAKE_OBJCOPY}
+        "--redefine-sym=im_shell_custom_commands_register=skw6621_shell_commands_register"
+        "${SKW6621_SDIO_SOURCE_ARCHIVE}"
+        "${SKW6621_SDIO_ARCHIVE}"
+    RESULT_VARIABLE _skw6621_sdio_objcopy_result)
+if(NOT _skw6621_sdio_objcopy_result EQUAL 0)
+    message(FATAL_ERROR
+        "failed to rename im_shell_custom_commands_register in libskw_sdio.a (${_skw6621_sdio_objcopy_result})")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${SKW6621_SDIO_SOURCE_ARCHIVE}")
+
 set(SKW6621_LIBS
-    "${SKW6621_DIR}/lib/libskw_sdio.a"
+    "${SKW6621_SDIO_ARCHIVE}"
     "${SKW6621_DIR}/lib/libskw_wifi.a"
     "${SKW6621_DIR}/lib/libwpa_supplicant.a"
 )

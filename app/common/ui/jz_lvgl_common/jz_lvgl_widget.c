@@ -6,6 +6,7 @@
 #include "jz_lvgl_widget.h"
 #include "jz_lvgl_style.h"
 #include "jz_lv_pinyin_dict.h"
+#include "ui_theme_style.h"
 
 /*********************
  *  DEFUALT STYLES
@@ -685,6 +686,22 @@ lv_obj_t *jz_lv_keyboard_create(lv_obj_t *textarea)
     return kb;
 }
 
+void jz_lv_keyboard_use_panel_theme(lv_obj_t *kb)
+{
+    lv_obj_set_style_bg_color(kb, lv_color_hex(UI_THEME_BG), LV_PART_MAIN);
+    ui_theme_keys(kb);
+
+    /* The IME owns a separate candidate row above the keyboard. */
+    if (s_ime_pinyin != NULL && lv_obj_is_valid(s_ime_pinyin)) {
+        lv_obj_t *panel = lv_ime_pinyin_get_cand_panel(s_ime_pinyin);
+        if (panel != NULL) {
+            lv_obj_set_style_bg_color(panel, lv_color_hex(UI_THEME_BG), LV_PART_MAIN);
+            lv_obj_set_style_text_color(panel, lv_color_hex(UI_THEME_INK), LV_PART_MAIN);
+            ui_theme_keys(panel);
+        }
+    }
+}
+
 static void jz_lv_keyboard_lift_obj(lv_obj_t *kb, lv_obj_t *obj)
 {
     lv_coord_t kb_height;
@@ -761,7 +778,7 @@ static uint16_t jz_popup_clamp_selection(int value, int min, int max)
 lv_obj_t *jz_lv_popup_create(lv_obj_t *parent, const char *title, const jz_popup_item_t *items, uint32_t item_cnt)
 {
     if (jz_lv_popup_status != 0) {
-        return;
+        return NULL;
     }
 
     lv_obj_t *box = lv_obj_create(parent);

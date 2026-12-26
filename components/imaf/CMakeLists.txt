@@ -35,6 +35,11 @@ if(CONFIG_IMAF)
             list(APPEND _imaf_sources
                 "${CMAKE_CURRENT_LIST_DIR}/decoder/src/im_af_opus_decoder.c")
         endif()
+        if(CONFIG_IMAF_APE_DECODER)
+            list(APPEND _imaf_sources
+                "${CMAKE_CURRENT_LIST_DIR}/decoder/src/im_af_ape_decoder.c")
+            list(APPEND _imaf_requires tp_mediatek_apedec)
+        endif()
     endif()
 
     if(CONFIG_IMAF_ENCODER)

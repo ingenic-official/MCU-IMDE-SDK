@@ -11,6 +11,11 @@
 * limitations under the License.
 */
 
+/**
+ * @file app_module_json_config.c
+ * @brief Read and save the SDK configuration as JSON.
+ */
+
 #include "hal_util_fs.h"
 #include "c_mmi.h"
 #if CONFIG_PLATFORM_MAC
@@ -30,8 +35,6 @@ static uint8_t _log_level = UTIL_LOG_LV_DEFAULT;
 // Postpaid mode
 #define CONFIG_FILE_PATH    "/../cmake/config.json"
 #else
-// License test mode
-// #define CONFIG_FILE_PATH    "/../cmake/config_payg.json"
 // Fully managed license mode
 #define CONFIG_FILE_PATH    "/../cmake/config_license.json"
 #endif
@@ -55,12 +58,13 @@ static char* _get_config_dir(void)
     char *real = realpath(tmp, NULL);
     if (!real) return NULL;
 
-    /* Strip the file name, keeping only the directory. */
     uint32_t len;
     char *config_file;
     len = strlen(real) + strlen(CONFIG_FILE_PATH) + 1;
     config_file = util_malloc(len);
     if (config_file) {
+        /* Strip the file name, keeping only the directory.
+         * Resolve the configured path relative to that directory. */
         snprintf(config_file, len, "%s" CONFIG_FILE_PATH, dirname(real));
     }
     free(real);

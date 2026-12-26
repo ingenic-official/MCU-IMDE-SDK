@@ -2,9 +2,8 @@ config BOARD_G32S105_EVB
     bool "G32S105 EVB V1.0 board"
     select DRIVER_GPIO
     select BSP_PINMUX
-    # GT9xx sits on the fixed panel FPC; CAM and touch both use this bus.
-    select DRIVER_I2C
-    select MIDDLEWARE_I2C
+    # The camera sensor uses the board I2C bus.
+    select MIDDLEWARE_I2C if DEVICE_SENSOR_SC035_MIPI
     select MIDDLEWARE_FB if DEVICE_LCD_FW070TFT_V40M12
     select MIDDLEWARE_AUDIO_BOARD if MIDDLEWARE_AUDIO_CORE
     select DEVICE_AUDIO_CODEC_ICODEC if MIDDLEWARE_AUDIO_BOARD
@@ -15,6 +14,4 @@ config BOARD_G32S105_EVB
     select MIDDLEWARE_DMA if MIDDLEWARE_AUDIO_BOARD
     select MIDDLEWARE_AUDIO_BACKEND_PDMA if MIDDLEWARE_AUDIO_BOARD
     help
-      G32S105 QFN100 EVB V1.0, schematic revision 20261026A.
-      Audio uses the internal microphone codec and PWMA speaker output.
-      The display is a two-lane FW070TFT-V40M12 with GT9xx touch.
+      Build board support code for the G32S105 EVB.

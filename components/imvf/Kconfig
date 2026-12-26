@@ -38,7 +38,25 @@ config IMVF_ENABLE_JPEGE
 
 config IMVF_ENABLE_H264_SW
     bool "H.264 software encoder"
-    depends on THIRD_PARTY_X264
+    depends on !OS_FREERTOS_USE_HEAP4
+    help
+      Select an encoder backend below. Its third-party library is enabled
+      automatically; minih264e is the default.
+
+choice
+    prompt "H.264 software encoder backend"
+    depends on IMVF_ENABLE_H264_SW
+    default IMVF_H264E_BACKEND_MINIH264E
+
+config IMVF_H264E_BACKEND_MINIH264E
+    bool "minih264e"
+    select THIRD_PARTY_MINIH264E
+
+config IMVF_H264E_BACKEND_X264
+    bool "x264"
+    select THIRD_PARTY_X264
+
+endchoice
 
 config IMVF_ENABLE_I2D
     bool "I2D processing"
@@ -162,12 +180,29 @@ config IMVF_EXAMPLE_EXTERNAL_I2D_LVGL_CACHED
       Files must be color 640x480 JPEGs. The UI refreshes independently
       between photos using the latest decoded video cache.
 
+config IMVF_EXAMPLE_H264_I2D_LVGL
+    bool "SD H.264 decode + I2D + LVGL"
+    depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && MIDDLEWARE_LVGL
+    select IMVF_ENABLE_LVGL
+    depends on IMVF_ENABLE_I2D && IMVF_ENABLE_H264D
+    depends on DFS && DFS_MSC_ADAPTER && MIDDLEWARE_MSC && OS_BACKEND_FREERTOS
+    help
+      Loop a complete Annex B H.264 clip from SD using tinyh264. Convert
+      I420 to NV12, rotate with I2D, and compose with dynamic LVGL UI
+      through IPU. Input must be 640x480 Baseline/CAVLC, one reference
+      frame, no B frames, and at most 1536 KiB. The cached video allows
+      the UI to refresh independently while waiting for the next frame.
+
 config IMVF_EXAMPLE_NONE
     bool "None"
 
-config IMVF_EXAMPLE_X264
-    bool "x264 examples"
+config IMVF_EXAMPLE_H264_ENCODE
+    bool "H.264 software encode example"
     depends on IMVF_ENABLE_H264_SW && DFS
+    help
+      Read raw I420 frames from SD and encode a complete H.264 stream
+      using the selected H.264 software encoder backend.
+
 config IMVF_EXAMPLE_H264_DECODE
     bool "H.264 decode"
     depends on IMVF_ENABLE_H264D && DFS && MIDDLEWARE_MSC && OS_BACKEND_FREERTOS
@@ -237,6 +272,22 @@ config IMVF_EXAMPLE_CAM_I2D_DISPLAY_OSD
     depends on IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D && IMVF_ENABLE_DISPLAY && IMVF_ENABLE_OSD
 
 endchoice
+
+if IMVF_EXAMPLE_H264_I2D_LVGL
+
+config IMVF_H264_LVGL_EXAMPLE_INPUT_FILE
+    string "Input Annex B H.264 path"
+    default "/mscblk1p0/vga.h264"
+
+config IMVF_H264_LVGL_EXAMPLE_FPS
+    int "Video playback frame rate"
+    range 1 60
+    default 10
+    help
+      Maximum playback rate. Annex B has no container timestamps; select
+      the source frame rate here. Decoding speed may limit the actual rate.
+
+endif
 
 if IMVF_EXAMPLE_JPEGD
 

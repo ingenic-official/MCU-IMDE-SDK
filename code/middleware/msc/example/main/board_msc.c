@@ -27,6 +27,7 @@ error_code_t msc_register_devices(void)
             .bus_width = 4U,
             .speed_mode = IM_MSC_SPEED_EMMC_HS,
             .io_voltage = IM_MSC_SIGNAL_VOLTAGE_3V3,
+            .dma_mode = HAL_MSC_DMA_SDMA_IRQ,
         },
     };
 
@@ -41,6 +42,7 @@ error_code_t msc_register_devices(void)
         .variant.sd = {
             .bus_width = 4U,
             .speed_mode = IM_MSC_SPEED_SD_HS,
+            .dma_mode = HAL_MSC_DMA_SDMA_IRQ,
             .detect = s_msc_sd_detect,
             .detect_pull = IM_GPIO_PULL_UP,
             .voltage_1v8 = s_msc_sd_voltage_1v8,

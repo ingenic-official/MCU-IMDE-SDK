@@ -10,6 +10,8 @@
 #include "ivs_common.h"
 #include "im_vf_types.h"
 
+#define SMART_TRACK_AE_CFG_INI_PATH "/fs/smart_track/config/smart_track_ae_gc0308.ini"
+
 /**
  * @brief Auto-exposure scene derived from the tracking state.
  */

@@ -2962,9 +2962,9 @@ static int dwc2_hcd_hub_control(struct dwc2_hsotg *hsotg, u16 typereq,
 
 			/* Clear reset bit in 10ms (FS/LS) or 50ms (HS) */
 #ifdef CONFIG_USB_HOST_FAST_ENUM
-			if (!dwc2_hcd_is_b_host(hsotg))
-				os_msleep(DWC2_HOST_FAST_PORT_RESET_MS);
-			else
+			// if (!dwc2_hcd_is_b_host(hsotg))
+			// 	os_msleep(DWC2_HOST_FAST_PORT_RESET_MS);
+			// else
 				os_msleep(50);
 #else
 			os_msleep(50);
@@ -3661,30 +3661,30 @@ fail0:
 }
 
 /*
- * Aborts/cancels a USB transfer request. Always returns 0 to indicate success.
+ * Cancels a USB transfer and gives it back outside the controller lock.
  */
 static int _dwc2_hcd_urb_dequeue(struct usb_hcd *hcd, struct urb *urb)
 {
 	struct dwc2_hsotg *hsotg = dwc2_hcd_to_hsotg(hcd);
-	int rc = 0;
+	int rc;
 	unsigned long flags;
 
 	usb_spin_lock_irqsave(&hsotg->lock, flags);
 
 	if (!urb->hcpriv) {
+		usb_spin_unlock_irqrestore(&hsotg->lock, flags);
 		printf("## urb->hcpriv is NULL ##\n");
-		goto out;
+		return 0;
 	}
 
 	rc = dwc2_hcd_urb_dequeue(hsotg, urb->hcpriv);
 
 	free(urb->hcpriv);
 	urb->hcpriv = NULL;
+	usb_spin_unlock_irqrestore(&hsotg->lock, flags);
 
 	/* Higher layer software sets URB status */
 	usb_hcd_giveback_urb(hcd, urb);
-out:
-	usb_spin_unlock_irqrestore(&hsotg->lock, flags);
 	return rc;
 }
 

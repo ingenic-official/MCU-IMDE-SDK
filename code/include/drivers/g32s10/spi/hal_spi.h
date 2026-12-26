@@ -6,6 +6,7 @@
 #define HAL_SPI_H
 
 #include "hal_cpm.h"
+#include "hal_dma.h"
 #include "im_error.h"
 #include "im_types.h"
 #include "im_config.h"
@@ -23,9 +24,18 @@ extern "C" {
 #define HAL_SPI_BITS_PER_WORD_MIN           2U
 /** @brief Maximum bits per SPI data frame. */
 #define HAL_SPI_BITS_PER_WORD_MAX           32U
+/** @brief Minimum Microwire command-frame length in bits. */
+#define HAL_SPI_COMMAND_BITS_MIN            1U
+/** @brief Maximum Microwire command-frame length in bits. */
+#define HAL_SPI_COMMAND_BITS_MAX            16U
+/** @brief Default Microwire command-frame length in bits. */
+#define HAL_SPI_COMMAND_BITS_DEFAULT        8U
 /** @brief Maximum clock-divider field value accepted by SSIGR.CGV. */
 #define HAL_SPI_CLOCK_DIVIDER_MAX           0xFFU
-/** @brief Hardware chip-select disabled; software/BSP may control CS externally. */
+/** @brief No HAL-managed hardware CS; the board must configure CS pin routing.
+ *  @note FSEL is set to CS0, not disabled. A pin still muxed to SSI CS may
+ *        output the hardware CS signal during transfers.
+ */
 #define HAL_SPI_HARDWARE_CHIP_SELECT_NONE 0xFFFFFFFFU
 /** @brief Maximum SPI hardware chip-select index exposed by this HAL. */
 #define HAL_SPI_HARDWARE_CHIP_SELECT_MAX  0x1U
@@ -225,6 +235,11 @@ typedef struct {
      * hal_spi_init() normalizes it to the requested rate.
      */
     uint32_t module_clock_hz;
+    /**
+     * Microwire command-frame length in bits, 1 through 16.
+     * Zero selects HAL_SPI_COMMAND_BITS_DEFAULT. Ignored by non-Microwire formats.
+     */
+    uint32_t command_bits;
 } hal_spi_config_t;
 
 /**
@@ -416,6 +431,18 @@ error_code_t hal_spi_irq_config(hal_spi_handle_t *handle,
  */
 error_code_t hal_spi_dma_request_config(hal_spi_handle_t *handle,
                                         uint32_t request_mask);
+
+/**
+ * @brief Resolve the SoC DMA request source for one SPI direction.
+ * @param handle Initialized SPI HAL handle.
+ * @param direction HAL_SPI_DMA_REQUEST_TX or HAL_SPI_DMA_REQUEST_RX.
+ * @param request_out Output DMA request source.
+ * @return IM_OK on success, IM_ERR_UNSUPPORTED when the instance has no DMA
+ *         route, otherwise an error code.
+ */
+error_code_t hal_spi_dma_request_get(const hal_spi_handle_t *handle,
+                                     uint32_t direction,
+                                     hal_dma_request_t *request_out);
 
 /**
  * @brief Register one SPI event callback or restore the default callback.

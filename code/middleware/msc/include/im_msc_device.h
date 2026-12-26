@@ -94,6 +94,8 @@ typedef struct {
     im_gpio_pull_t detect_pull;
     hal_gpio_irq_trigger_t detect_trigger;
     uint32_t detect_debounce_us;
+    /** Request transfer mode; zero-initialized configurations use SDMA. */
+    hal_msc_dma_mode_t dma_mode;
 } im_msc_sd_config_t;
 
 typedef struct {
@@ -101,11 +103,14 @@ typedef struct {
     im_msc_speed_mode_t speed_mode;
     /* Fixed VCCQ selected by the eMMC board circuit. */
     im_msc_signal_voltage_t io_voltage;
+    /** Request transfer mode; zero-initialized configurations use SDMA. */
+    hal_msc_dma_mode_t dma_mode;
 } im_msc_emmc_config_t;
 
 typedef struct {
     uint8_t bus_width;
     bool high_speed;
+    /** Request transfer mode; zero-initialized configurations use SDMA. */
     hal_msc_dma_mode_t dma_mode;
     /** Invalid signal selects controller-native SDIO IRQ; valid selects GPIO. */
     im_gpio_signal_t irq_gpio;

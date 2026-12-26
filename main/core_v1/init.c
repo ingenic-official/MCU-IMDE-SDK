@@ -9,13 +9,18 @@
 #include "driver_console.h"
 #include "im_config.h"
 
+#if defined(CONFIG_THIRD_PARTY_CPP17)
+#include "im_cpp17_runtime.h"
+#endif
 #if defined(CONFIG_G32S10_V1_BOOT_V0)
 #include "hal_v0_boot.h"
 #endif
 #include "im_error.h"
+#include "im_heap.h"
 #include "im_log.h"
 #include "im_time.h"
 #include "im_irq.h"
+#include "psram_info.h"
 #include "irqflags.h"
 #include "os/os.h"
 #include "v1_cpu.h"
@@ -102,6 +107,12 @@ static error_code_t core_v1_early_init(void)
         return ret;
     }
 
+    if (im_heap_init()) {
+        im_psram_show_info(true);
+    } else {
+        im_psram_show_info(false);
+    }
+
 #if defined(CONFIG_MIDDLEWARE_SFC)
     /* Registration only copies the board description and initializes the
      * lifecycle mutex; the SFC hardware is not touched before the scheduler
@@ -124,40 +135,7 @@ static error_code_t core_v1_early_init(void)
 static void core_v1_driver_init(void)
 {
 #if defined(CONFIG_G32S10_V1_BOOT_V0)
-    error_code_t ret;
-    hal_v0_boot_status_t v0_status = {0};
-
-#if defined(CONFIG_DRIVER_CPM)
-    /* Calibrate the internal ROSC2 before V0 is released, so both cores run
-     * off a trimmed LP clock. This is deliberately not inside hal_cpm_init():
-     * that runs before bsp_pinmux_init()/driver_console_init(), where a
-     * failure could not be reported at all. The clock table's ROSC2 rate is a
-     * nominal constant fixed by FSEL, so calibrating after it was built does
-     * not leave a stale frequency behind. */
-    ret = hal_cpm_rosc2_trim();
-    if (ret != IM_OK) {
-        IM_LOGW("rosc2 trim failed ret=%d (LP-domain clock may be off)",
-                (int)ret);
-    }
-#endif
-
-    ret = hal_v0_boot_start_embedded(CONFIG_G32S10_V1_BOOT_V0_TIMEOUT_MS, &v0_status);
-    if (ret != IM_OK) {
-        IM_LOGE("V0 boot failed ret=%d marker=0x%08lx magic=0x%08lx state=0x%08lx heartbeat=0x%08lx",
-                (int)ret,
-                (unsigned long)v0_status.marker_addr,
-                (unsigned long)v0_status.magic,
-                (unsigned long)v0_status.state,
-                (unsigned long)v0_status.heartbeat);
-        return;
-    }
-
-    IM_LOGI("V0 boot ok marker=0x%08lx magic=0x%08lx state=0x%08lx heartbeat=0x%08lx",
-            (unsigned long)v0_status.marker_addr,
-            (unsigned long)v0_status.magic,
-            (unsigned long)v0_status.state,
-            (unsigned long)v0_status.heartbeat);
-
+    (void)hal_v0_boot_up();
 #endif
 }
 
@@ -260,6 +238,9 @@ void core_v1_init(void)
     }
 
     core_v1_driver_init();
+#if defined(CONFIG_THIRD_PARTY_CPP17)
+    imde_cpp17_init();
+#endif
 #if !defined(CONFIG_OS_BACKEND_FREERTOS)
     local_irq_enable();
 #endif

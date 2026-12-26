@@ -4,6 +4,7 @@ if(CONFIG_MIDDLEWARE_PM)
 
     if(CONFIG_BUILD_CORE_V1)
         list(APPEND _im_pm_v1_sources
+            "${CMAKE_CURRENT_LIST_DIR}/src/pm_context.c"
             "${CMAKE_CURRENT_LIST_DIR}/src/pm_context.S")
     endif()
 

@@ -1,6 +1,7 @@
 # Aliyun voice service: SDK adaptation and the URL audio (HTTP) pipeline.
 set(_aliyun_dir "${CMAKE_CURRENT_LIST_DIR}")
 set(_ali_qwen "${SDK_ROOT}/components/aliyun_sdk/qwen_sdk")
+set(_ali_public "${CMAKE_CURRENT_LIST_DIR}/public")
 
 target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
     "${_aliyun_dir}/src/aliyun_config.c"
@@ -10,22 +11,19 @@ target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
     "${_aliyun_dir}/url_audio/src/url_audio_ringbuf.c"
     "${_aliyun_dir}/url_audio/src/url_audio_transport_http.c"
     "${_aliyun_dir}/url_audio/src/url_audio_pipeline.c"
-    "${_aliyun_dir}/url_audio/src/url_audio_player_sink.c"
-    "${_aliyun_dir}/url_audio/sample/url_audio_sample.c")
+    "${_aliyun_dir}/url_audio/src/url_audio_player_sink.c")
 target_include_directories(${SDK_FIRMWARE_TARGET} BEFORE PRIVATE
-    "${_aliyun_dir}/public")
+    "${_ali_public}")
 target_include_directories(${SDK_FIRMWARE_TARGET} PRIVATE
     "${_aliyun_dir}/include"
     "${_aliyun_dir}/url_audio/include")
 
-# Build the App adapters and SDK HAL sources into one relocatable builtin.o, as
-# in the old SDK Makefile, and link it directly before the vendor archives.
-# Source list and order match freertos/third_party/aliyun_sdk/Makefile.
+# Combine the SDK application adapters and board HAL sources into one
+# relocatable object to link before the vendor libraries.
 add_library(aliyun_sdk_builtin_objects OBJECT
-    "${_aliyun_dir}/public/app_module_cmd.c"
-    "${_aliyun_dir}/public/app_module_json_config.c"
-    "${_aliyun_dir}/public/app_module_mmi.c"
-    "${_aliyun_dir}/public/app_module_test_hal.c"
+    "${_ali_public}/app_module_cmd.c"
+    "${_ali_public}/app_module_json_config.c"
+    "${_ali_public}/app_module_mmi.c"
     "${_ali_qwen}/hal/g32s10/hal_util.c"
     "${_ali_qwen}/hal/g32s10/hal_player.c"
     "${_ali_qwen}/hal/g32s10/hal_recorder.c"

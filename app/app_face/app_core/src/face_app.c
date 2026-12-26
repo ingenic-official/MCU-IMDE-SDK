@@ -36,6 +36,7 @@
 static im_feature_file_handle feat_handle;
 static im_feature_memory_manager feat_manager;
 static bool g_face_rec_init_ok = false;
+static bool g_face_player_service_held;
 static im_face_mode g_face_mode = IM_FACE_REC_MODE;
 static volatile im_face_status_t g_ivs_face_run_status = IM_FACE_INIT;
 static uint32_t old_reg_count = 0;
@@ -285,14 +286,19 @@ static void im_face_app_release_services(void)
 
     im_face_data_reset_seq();
     /* The prompt was already stopped in im_face_alg_stop(); wait briefly for the worker. */
-    af_ret = im_af_player_deinit();
-    while (af_ret == IM_AF_ERR_BUSY && waited_ms < 300U) {
-        os_msleep(FACE_APP_STOP_WAIT_STEP_MS);
-        waited_ms += FACE_APP_STOP_WAIT_STEP_MS;
+    if (g_face_player_service_held) {
         af_ret = im_af_player_deinit();
+        while (af_ret == IM_AF_ERR_BUSY && waited_ms < 300U) {
+            os_msleep(FACE_APP_STOP_WAIT_STEP_MS);
+            waited_ms += FACE_APP_STOP_WAIT_STEP_MS;
+            af_ret = im_af_player_deinit();
+        }
+        if (af_ret == IM_AF_OK) {
+            g_face_player_service_held = false;
+        } else {
+            IM_LOGE("af player release failed ret=%d\n", af_ret);
+        }
     }
-    if (af_ret != IM_AF_OK)
-        IM_LOGE("af player release failed ret=%d\n", af_ret);
     im_face_alg_time_stats_deinit();
     /* Leave both fill-light strings dark when the service stops. */
     board_led_set(BOARD_LED_WHITE, false);
@@ -432,8 +438,11 @@ int im_face_app_start(void)
         im_face_app_seed_mock_clock();
         ret = im_af_player_cfg_default(&cfg);
     }
-    if (ret == IM_OK) {
+    if (ret == IM_OK && !g_face_player_service_held) {
         ret = im_af_player_init(&cfg);
+        if (ret == IM_AF_OK) {
+            g_face_player_service_held = true;
+        }
     }
     if (ret != IM_OK) {
         IM_LOGE("face service init failed ret=%d\n", ret);
@@ -449,7 +458,10 @@ int im_face_app_start(void)
         IM_LOGE("face app worker create failed\n");
         board_led_set(BOARD_LED_WHITE, false);
         board_led_set(BOARD_LED_IR, false);
-        im_af_player_deinit();
+        if (g_face_player_service_held &&
+            im_af_player_deinit() == IM_AF_OK) {
+            g_face_player_service_held = false;
+        }
         im_face_alg_time_stats_deinit();
         im_face_app_reset_display_source_request();
         g_ivs_face_run_status = IM_FACE_INIT;

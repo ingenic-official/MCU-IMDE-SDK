@@ -1,5 +1,6 @@
 set(_sdk_common_sources
     "${CMAKE_CURRENT_LIST_DIR}/src/im_check.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/im_heap.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/im_log.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/newlib_port.c")
 

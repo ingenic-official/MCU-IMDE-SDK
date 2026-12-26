@@ -1,132 +1,83 @@
-# Network services component
+# 网络服务组件
 
-`components/net` contains the application-level Wi-Fi and BLE services. They sit
-on the current SDK middleware and include no legacy driver header.
+[English](README.en.md) | 中文
 
-| Library | Directory | Purpose |
+`components/net` 包含应用级 Wi-Fi 和 BLE 服务。它们基于当前 SDK 中间件实现，不包含旧驱动头文件。
+
+| 库 | 目录 | 用途 |
 | --- | --- | --- |
-| `net_wifi_service` | `wifi/` | Saved profiles, station reconnection with failover, scan hold, connect-result notification |
-| `net_ble_service` | `ble/` | Framed BLE command protocol (header + JSON) and the Wi-Fi provisioning command |
+| `net_wifi_service` | `wifi/` | 已保存配置、STA 重连与故障切换、扫描保持、连接结果通知 |
+| `net_ble_service` | `ble/` | 分帧 BLE 命令协议（头 + JSON）以及 Wi-Fi 配网命令 |
 
-Both are optional and selected with `CONFIG_NET_WIFI_SERVICE` and
-`CONFIG_NET_BLE_SERVICE`.
+两者均为可选组件，分别由 `CONFIG_NET_WIFI_SERVICE` 和 `CONFIG_NET_BLE_SERVICE` 选择。
 
-## Lifecycle convention
+## 生命周期约定
 
-- `init()` brings the layer up: it loads the configuration and starts whatever
-  the module owns (the reconnection worker, the radio). It is idempotent and
-  may be retried after a failure.
-- `start()`/`stop()` exist only where the runtime part can be switched off on
-  its own. The Wi-Fi service has no such pair -- `reconnect()`/`disconnect()`
-  control what its worker does; the BLE radio switch is
-  `im_net_ble_set_enabled()`; the time component splits them around its sync
-  worker.
-- Every public function returns `error_code_t`; `-1` is not part of the public
-  contract.
+- `init()` 启动该层：加载配置并启动模块拥有的运行时部件（重连工作线程、射频）。它是幂等的，失败后可以重试。
+- `start()`/`stop()` 仅用于可独立关闭的运行时部件。Wi-Fi 服务没有这对接口——`reconnect()`/`disconnect()` 控制工作线程的行为；BLE 射频开关是 `im_net_ble_set_enabled()`；时间组件则把启动/停止拆在同步工作线程周围。
+- 所有公共函数都返回 `error_code_t`；`-1` 不属于公共接口约定。
 
-## Porting notes
+## 移植说明
 
-| Old dependency | Replacement |
+| 旧依赖 | 替代实现 |
 | --- | --- |
-| `im_cfg` / `cJSON` configuration files | cJSON + `json_utils` in `code/third_party/cjson` (`CONFIG_THIRD_PARTY_CJSON`), called directly by each configuration module |
-| `jz_log.h` | `im_log.h` (`IM_LOGE/W/I/D`) |
-| `driver/ble/ble.h` | SDK BLE adapter `im_ble.h` in `code/middleware/net/net_adapter/wireless/ble` (`CONFIG_MIDDLEWARE_NET_ADAPTER_BLE`) |
-| `common.h`, `printf.h`, `driver/rtc.h` | Standard C headers and the SDK OS APIs |
+| `im_cfg` / `cJSON` 配置文件 | `code/third_party/cjson` 中的 cJSON + `json_utils`（`CONFIG_THIRD_PARTY_CJSON`），由各配置模块直接调用 |
+| `jz_log.h` | `im_log.h`（`IM_LOGE/W/I/D`） |
+| `driver/ble/ble.h` | `code/middleware/net/net_adapter/wireless/ble` 中的 SDK BLE 适配器 `im_ble.h`（`CONFIG_MIDDLEWARE_NET_ADAPTER_BLE`） |
+| `common.h`、`printf.h`、`driver/rtc.h` | 标准 C 头文件和 SDK OS API |
 
-The Wi-Fi adapter accepts exactly one driver event callback
-(`im_net_wifi_register_callback()`). The service owns it and republishes each
-attempt as `im_net_wifi_connect_result_t` through
-`im_net_wifi_service_subscribe_result()` (the old platform's
-`wireless_event_subscribe()`), so the BLE provisioning channel does not
-register a second callback and the separate join-timeout subscription is gone.
+Wi-Fi 适配器只接受一个驱动事件回调（`im_net_wifi_register_callback()`）。该回调由服务持有，并通过 `im_net_wifi_service_subscribe_result()` 将每次尝试重新发布为 `im_net_wifi_connect_result_t`（对应旧平台的 `wireless_event_subscribe()`），因此 BLE 配网通道不再注册第二个回调，独立的连接超时订阅也已移除。连接成功后，当链路获得非零 IPv4 地址时（DHCP 租约完成或静态 IPv4 已应用），服务会再发送一次 `IM_NET_WIFI_CONNECT_RESULT_GOT_IP` 通知；它不是连接尝试结果，只关心是否加入网络的调用方可以忽略。
 
-## Wi-Fi service
+## Wi-Fi 服务
 
-`im_net_wifi_service_init()` loads the configuration, brings the adapter up when
-needed, installs the driver event callback and starts the `wifi_reconnect`
-worker. Board bring-up -- power GPIO and SDIO controller registration -- must
-already have run; on the g32s107 EVB that is `board_wifi_init()`.
+`im_net_wifi_service_init()` 加载配置，在需要时启动适配器，安装驱动事件回调并启动 `wifi_reconnect` 工作线程。板级启动（电源 GPIO 和 SDIO 控制器注册）必须已经完成；在 g32s107 EVB 上由 `board_wifi_init()` 完成。
 
-Profiles live in `wifi/include/im_net_wifi_config.h`. The active profile is the
-user-selected preference and is tried first on boot. Runtime automatic
-failover may connect a different saved profile, but it does not overwrite that
-preference; the selected network is tried first again on the next boot. Settings
-and BLE provisioning explicitly update and save the active profile. The call
-contracts -- idempotency, the four connect outcomes and the callback rules -- are in
-`wifi/include/im_net_wifi_service.h`.
+配置保存在 `wifi/include/im_net_wifi_config.h`。活动配置是用户选择的偏好配置，启动时首先尝试。运行时自动故障切换可能连接另一个已保存配置，但不会覆盖该偏好；下次启动时仍会先尝试用户选择的网络。设置页和 BLE 配网会显式更新并保存活动配置。调用约定——幂等性、四种连接结果和回调规则——位于 `wifi/include/im_net_wifi_service.h`。
 
-## BLE capability layer
+## BLE 能力层
 
-`im_net_ble_service_init()` loads the configuration, starts the protocol worker
-and the peripheral, and installs the driver's write callback;
-`im_net_ble_set_enabled()` switches the radio and persists the choice. The write
-callback only queues a frame, so a command handler may block on file I/O or on
-the Wi-Fi service without stalling the radio stack. The exact return codes are
-in `ble/include/im_net_ble_service.h`.
+`im_net_ble_service_init()` 加载配置、启动协议工作线程和外设，并安装驱动写回调；`im_net_ble_set_enabled()` 切换射频并持久化选择。写回调只负责将帧入队，因此命令处理函数可以执行阻塞的文件 I/O 或调用 Wi-Fi 服务，而不会阻塞射频协议栈。准确的返回码位于 `ble/include/im_net_ble_service.h`。
 
-The radio is driven through the SDK BLE adapter (`im_ble.h`,
-`CONFIG_MIDDLEWARE_NET_ADAPTER_BLE`): a controller driver publishes its
-`im_ble_ops_t` table with `im_ble_register_ops()` and forwards writes with
-`im_ble_prov_write_received()`; the SKW6621 NimBLE backend does so from the
-Wi-Fi driver init (`CONFIG_WIRELESS_SKW6621_BLE`). Without a registered backend
-the radio calls report `IM_ERR_NOT_READY`.
+射频通过 SDK BLE 适配器驱动（`im_ble.h`、`CONFIG_MIDDLEWARE_NET_ADAPTER_BLE`）：控制器驱动通过 `im_ble_register_ops()` 发布 `im_ble_ops_t` 表，并通过 `im_ble_prov_write_received()` 转发写入；SKW6621 NimBLE 后端在 Wi-Fi 驱动初始化时完成这些注册（`CONFIG_WIRELESS_SKW6621_BLE`）。没有已注册后端时，射频调用返回 `IM_ERR_NOT_READY`。
 
-### Wire format
+### 线格式
 
-The provisioning characteristic carries framed commands. One GATT write must
-contain exactly one complete frame; there is no reassembly across writes.
+配网特征值承载分帧命令。一次 GATT 写入必须包含一个完整帧；不支持跨写入重组。
 
-| Offset | Size | Field | Meaning |
+| 偏移 | 大小 | 字段 | 含义 |
 | --- | --- | --- | --- |
-| 0 | 2 | `cmd` | `(service << 8) | op`, little-endian |
-| 2 | 1 | `ver` | Protocol version; currently `1` |
-| 3 | 2 | `len` | Length of the JSON body only, little-endian |
-| 5 | 3 | `rsv` | Zero on send, ignored on receive |
-| 8 | `len` | body | UTF-8 JSON, not NUL-terminated, may be empty |
+| 0 | 2 | `cmd` | `(service << 8) | op`，小端 |
+| 2 | 1 | `ver` | 协议版本；当前为 `1` |
+| 3 | 2 | `len` | 仅 JSON 正文长度，小端 |
+| 5 | 3 | `rsv` | 发送时置零，接收时忽略 |
+| 8 | `len` | body | UTF-8 JSON，不带 NUL 终止符，可为空 |
 
-`len` must equal `write_len - 8`. A frame is at most 512 bytes, so the body is
-at most 504 bytes. The phone must raise the ATT MTU above the 23-byte default
-(a credentials frame is about 42 bytes) before writing; a value that does not
-fit must not be split across writes.
+`len` 必须等于 `write_len - 8`。单帧最多 512 字节，因此正文最多 504 字节。手机在写入前必须将 ATT MTU 提升到高于默认的 23 字节（凭据帧约 42 字节）；无法容纳的数据不能拆成多次写入。
 
-Replies and unsolicited notifications use the same header and echo the
-request's `cmd`, so the phone can match them without a sequence field. The body
-always carries `code` (an `error_code_t` value, `0` on success) and `msg`, plus
-whatever the command defines. Malformed input is answered rather than dropped:
-`short_frame`, `length_mismatch`, `too_large`, `too_deep`, `bad_version`,
-`unknown_cmd`, `bad_json` or `no_memory`.
+回复和主动通知使用相同的头，并回显请求的 `cmd`，因此手机无需序列字段即可匹配。正文始终包含 `code`（`error_code_t` 值，成功为 `0`）和 `msg`，并可按命令附加字段。畸形输入会收到回复而不是被丢弃：`short_frame`、`length_mismatch`、`too_large`、`too_deep`、`bad_version`、`unknown_cmd`、`bad_json` 或 `no_memory`。
 
-### Commands
+### 命令
 
-| cmd | Service | Request body | Response body |
+| cmd | 服务 | 请求正文 | 响应正文 |
 | --- | --- | --- | --- |
-| `0x0101` | Wi-Fi provisioning | `{"ssid":"<1..32 bytes>","pwd":"<0..63 bytes, optional>"}` | `{"code":0,"msg":"ok","status":"accepted"}` |
+| `0x0101` | Wi-Fi 配网 | `{"ssid":"<1..32 bytes>","pwd":"<0..63 bytes, optional>"}` | `{"code":0,"msg":"ok","status":"accepted"}` |
 
-With `CONFIG_NET_BLE_WIFI_PROV` the handler saves the credentials as a profile
-and asks the Wi-Fi service to connect. `accepted` means the request was taken
-and a join is in progress; the outcome follows asynchronously, one notification
-per attempt:
+启用 `CONFIG_NET_BLE_WIFI_PROV` 时，处理函数会把凭据保存为配置，并请求 Wi-Fi 服务连接。`accepted` 表示请求已被接受且正在连接；结果随后异步通知，每次尝试一条通知：
 
-| `status` | `code` | Meaning |
+| `status` | `code` | 含义 |
 | --- | --- | --- |
-| `connected` | `IM_OK` | The link is up. |
-| `failed` | `IM_ERR_UNKNOWN` | The driver reported that the join failed (rejected password, refused association). |
-| `timeout` | `IM_ERR_TIMEOUT` | The attempt's deadline expired and the driver reported nothing. |
-| `cancelled` | `IM_ERR_INVALID_STATE` | The attempt was abandoned locally, e.g. Wi-Fi was switched off. |
+| `connected` | `IM_OK` | 链路已建立。 |
+| `failed` | `IM_ERR_UNKNOWN` | 驱动报告连接失败（密码错误、关联被拒绝）。 |
+| `timeout` | `IM_ERR_TIMEOUT` | 本次尝试超时且驱动没有报告结果。 |
+| `cancelled` | `IM_ERR_INVALID_STATE` | 本次尝试在本地被放弃，例如 Wi-Fi 被关闭。 |
 
-Validation failures are returned synchronously as `"status":"invalid"` with
-`code` 1 and a detail in `msg`. The older `ssid=...&pwd=...` text form is no
-longer accepted.
+校验失败会同步返回 `"status":"invalid"`，`code` 为 1，并在 `msg` 中说明详情。旧的 `ssid=...&pwd=...` 文本格式不再支持。
 
-## Configuration files
+## 配置文件
 
-Both modules persist through the cJSON package in `code/third_party/cjson`
-(`CONFIG_THIRD_PARTY_CJSON`), whose `json_utils` helpers (`json_load()`,
-`json_save()`) each module calls directly. A missing filesystem or file loads
-as an empty document, so the modules start from their defaults; a failed save
-is reported by the caller.
+两个模块都通过 `code/third_party/cjson` 中的 cJSON 包持久化（`CONFIG_THIRD_PARTY_CJSON`），并各自直接调用其 `json_utils` 辅助函数（`json_load()`、`json_save()`）。文件系统或文件缺失时会加载为空文档，因此模块使用默认值启动；保存失败由调用方报告。
 
-`/data/net_config.json`:
+`/data/net_config.json`：
 
 ```json
 {
@@ -139,7 +90,7 @@ is reported by the caller.
 }
 ```
 
-`/data/ble_config.json`:
+`/data/ble_config.json`：
 
 ```json
 {
@@ -147,70 +98,42 @@ is reported by the caller.
 }
 ```
 
-The profile list is authoritative: loading rebuilds `profile_count` from
-`wifi_profiles` and drops entries without an SSID. The paths can be overridden
-before initialisation with `im_net_wifi_config_init()` and
-`im_net_ble_config_init()`; the Wi-Fi configuration can also be injected
-without file I/O with `im_net_wifi_update_config()`.
+配置列表是权威来源：加载时会根据 `wifi_profiles` 重建 `profile_count`，并丢弃没有 SSID 的条目。路径可在初始化前通过 `im_net_wifi_config_init()` 和 `im_net_ble_config_init()` 覆盖；Wi-Fi 配置也可通过 `im_net_wifi_update_config()` 在不访问文件的情况下注入。
 
-`set`/`update` calls change RAM only; only `save` writes the file, so a
-successful set says nothing about what survives a reboot. The high-level
-actions that promise persistence (`im_net_ble_set_enabled()`, the failover
-write-back) perform the set and the save themselves.
+`set`/`update` 调用只修改 RAM；只有 `save` 才写入文件，因此设置成功并不保证重启后仍有效。承诺持久化的高层操作（`im_net_ble_set_enabled()`、故障切换回写）会自行执行 set 和 save。
 
-## Examples
+## 示例
 
-One example per service, each a complete firmware application built from its
-defconfig and kept next to the service it demonstrates. With
-`CONFIG_NET_BUILD_EXAMPLES=y` and no `SDK_APP_DIR`, the component aggregator
-uses `components/net/wifi/examples` for `CONFIG_NET_EXAMPLE_WIFI` /
-`CONFIG_NET_EXAMPLE_WIFI_DRIVER` and `components/net/ble/examples` for
-`CONFIG_NET_EXAMPLE_BLE`.
+每个服务提供一个示例，都是基于自身 defconfig 构建的完整固件应用，并放在对应服务旁边。当 `CONFIG_NET_BUILD_EXAMPLES=y` 且未提供 `SDK_APP_DIR` 时，组件聚合器会为 `CONFIG_NET_EXAMPLE_WIFI` / `CONFIG_NET_EXAMPLE_WIFI_DRIVER` 使用 `components/net/wifi/examples`，为 `CONFIG_NET_EXAMPLE_BLE` 使用 `components/net/ble/examples`。
 
-| Defconfig | Layer | What it demonstrates |
+| Defconfig | 层级 | 演示内容 |
 | --- | --- | --- |
-| `net_wifi_example_defconfig` | Wi-Fi service | Saving the configured network, letting the service join and reconnect automatically, and logging the connect result |
-| `net_wifi_driver_example_defconfig` | Wi-Fi netif adapter | Driving the adapter directly: init/start, register the event callback, `im_net_wifi_connect()` and wait for the result |
-| `net_ble_example_defconfig` | BLE service | Provisioning: the phone sends the Wi-Fi credentials over the framed command, and BLE stays available for another round |
+| `net_wifi_example_defconfig` | Wi-Fi 服务 | 保存配置的网络，让服务自动连接和重连，并记录连接结果与 IP 就绪通知 |
+| `net_wifi_driver_example_defconfig` | Wi-Fi netif 适配器 | 直接驱动适配器：init/start、注册事件回调、调用 `im_net_wifi_connect()` 并等待结果 |
+| `net_ble_example_defconfig` | BLE 服务 | 配网：手机通过分帧命令发送 Wi-Fi 凭据，BLE 保持可用以便再次配网 |
 
-All examples build for a board that provides `board_wifi_init()` (the g32s107
-EVB does with `CONFIG_DEVICE_WIRELESS`). Each is one self-contained source
-file written as a usage guide: every step is what an application does, with a
-comment naming the call a product would make there.
+所有示例都针对提供 `board_wifi_init()` 的板卡构建（g32s107 EVB 在启用 `CONFIG_DEVICE_WIRELESS` 时满足）。每个示例都是单个自包含源文件，按使用指南编写：每个步骤就是应用需要执行的操作，并在注释中说明产品在此处应调用的接口。
 
-### Entry point and call flow
+### 入口与调用流程
 
-Each example directory has its own `main.c`, which holds no application logic.
+每个示例目录都有自己的 `main.c`，其中不包含应用逻辑。
 
-The Wi-Fi directory holds two examples, so its `CMakeLists.txt` picks the
-source and defines `IM_NET_EXAMPLE_ENTRY()` from the selected Kconfig symbol:
+Wi-Fi 目录包含两个示例，因此 `CMakeLists.txt` 会根据所选 Kconfig 符号选择源文件，并定义 `IM_NET_EXAMPLE_ENTRY()`：
 
-| Kconfig symbol | Source compiled in | `IM_NET_EXAMPLE_ENTRY()` expands to |
+| Kconfig 符号 | 编译的源文件 | `IM_NET_EXAMPLE_ENTRY()` 展开为 |
 | --- | --- | --- |
 | `CONFIG_NET_EXAMPLE_WIFI` | `im_net_wifi_example.c` | `im_net_example_wifi_start()` |
 | `CONFIG_NET_EXAMPLE_WIFI_DRIVER` | `im_net_wifi_driver_example.c` | `im_net_example_wifi_driver_start()` |
 
-The BLE directory holds a single example, so there is nothing to select:
-`main.c` includes `im_net_ble_example.h` and calls
-`im_net_example_ble_start()` directly (`CONFIG_NET_EXAMPLE_BLE`,
-`im_net_ble_example.c`).
+BLE 目录只有一个示例，无需选择：`main.c` 包含 `im_net_ble_example.h`，并直接调用 `im_net_example_ble_start()`（`CONFIG_NET_EXAMPLE_BLE`、`im_net_ble_example.c`）。
 
-The Wi-Fi examples run their flow on the caller's thread; the BLE example
-creates its own thread. All entries return the status `main()` then returns:
+Wi-Fi 示例在调用线程上运行；BLE 示例会创建自己的线程。所有入口都返回状态，随后由 `main()` 返回：
 
-- **Wi-Fi service**: `board_wifi_init()` -> `im_net_wifi_config_init()` ->
-  `im_net_wifi_set_profile()`/`im_net_wifi_save_config()` ->
-  `im_net_wifi_service_init()` (starts the automatic join) ->
-  `im_net_wifi_service_subscribe_result()` -> log the result.
-- **Wi-Fi driver**: `board_wifi_init()` -> `im_net_wifi_init()`/`_start()` ->
-  `im_net_wifi_register_callback()` -> `im_net_wifi_connect()`; the callback
-  logs the result.
-- **BLE**: `board_wifi_init()` -> `im_net_wifi_service_init()` ->
-  `im_net_wifi_service_subscribe_result()` -> `im_net_ble_service_init()`
-  (advertising starts) -> the phone's `0x0101` write saves the Wi-Fi profile and
-  asks the service to join; the example thread only logs the state.
+- **Wi-Fi 服务**：`board_wifi_init()` -> `im_net_wifi_config_init()` -> `im_net_wifi_set_profile()`/`im_net_wifi_save_config()` -> `im_net_wifi_service_init()`（启动自动连接）-> `im_net_wifi_service_subscribe_result()` -> 记录结果以及后续 `GOT_IP` 通知。
+- **Wi-Fi 驱动**：`board_wifi_init()` -> `im_net_wifi_init()`/`_start()` -> `im_net_wifi_register_callback()` -> `im_net_wifi_connect()`；回调记录结果。
+- **BLE**：`board_wifi_init()` -> `im_net_wifi_service_init()` -> `im_net_wifi_service_subscribe_result()` -> `im_net_ble_service_init()`（开始广播）-> 手机写入 `0x0101` 保存 Wi-Fi 配置并请求连接；示例线程只记录状态。
 
-### Common build steps
+### 通用构建步骤
 
 ```text
 source tools/imde/env.sh
@@ -221,107 +144,59 @@ imde configure --fresh
 imde build
 ```
 
-`--fresh` matters because the build directory caches the `CONFIG_*` symbols and
-the selected component example; an explicit `SDK_APP_DIR` also overrides the
-aggregator, so clear it with `imde -D SDK_APP_DIR= configure --fresh` when
-returning to a component example.
+`--fresh` 很重要，因为构建目录会缓存 `CONFIG_*` 符号和所选组件示例；显式设置的 `SDK_APP_DIR` 也会覆盖聚合器，因此返回组件示例时请用 `imde -D SDK_APP_DIR= configure --fresh` 清除。
 
-Both Wi-Fi examples take the network from `IM_NET_EXAMPLE_WIFI_SSID` and
-`IM_NET_EXAMPLE_WIFI_PASSWORD` in `wifi/examples/im_net_wifi_example_config.h`
-(default `wifi_test` / `12345678`). Edit the macros for a bench run; for the
-service example an empty SSID falls back to the profiles already stored. Set
-the SSID for an out-of-the-box run -- the service example's RAM disk does not
-survive a
-reset (see Persistence).
+两个 Wi-Fi 示例都从 `wifi/examples/im_net_wifi_example_config.h` 中的 `IM_NET_EXAMPLE_WIFI_SSID` 和 `IM_NET_EXAMPLE_WIFI_PASSWORD` 获取网络信息（默认 `wifi_test` / `12345678`）。现场测试时请修改宏；对于服务示例，空 SSID 会回退到已保存的配置。开箱即用时请设置 SSID——服务示例的 RAM 磁盘在复位后不会保留（见“持久化”）。
 
-The examples do not judge anything: each step logs what the application would
-show the user, and a missing configuration is logged as a warning rather than
-treated as a failure.
+示例不做判断：每一步只记录应用会向用户显示的信息，缺少配置时记录警告而不是视为失败。
 
-### `net_wifi_example_defconfig` -- Wi-Fi service
+### `net_wifi_example_defconfig` -- Wi-Fi 服务
 
-Prerequisites: a reachable AP matching the configured SSID/password, or a saved
-profile in `/data/net_config.json`.
+前提条件：存在与配置 SSID/密码匹配且可达的 AP，或 `/data/net_config.json` 中已有保存的配置。
 
-What it does:
+执行流程：
 
-1. brings the board radio up and loads `/data/net_config.json`;
-2. saves `IM_NET_EXAMPLE_WIFI_SSID` as the active profile and persists it
-   (an empty SSID keeps the profiles already in the file);
-3. calls `im_net_wifi_service_init()`, which starts the adapter, the service
-   thread and the automatic join to the active profile;
-4. subscribes to the connect-result notification and logs the outcome.
+1. 启动板级射频并加载 `/data/net_config.json`；
+2. 将 `IM_NET_EXAMPLE_WIFI_SSID` 保存为活动配置并持久化（空 SSID 保留文件中已有配置）；
+3. 调用 `im_net_wifi_service_init()`，启动适配器、服务工作线程并自动连接活动配置；
+4. 订阅连接结果通知并记录结果，DHCP 完成后记录后续 `GOT_IP` 通知。
 
-There is no connection logic in the example: the service retries, fails over
-between the saved profiles and reconnects after a link drop on its own. A
-failed join is logged as `example: join result: failed` (rejected credentials)
-or `... timeout` (the AP never answered); a settings file that cannot be
-written is only a warning, the network is still used for this boot.
+示例本身没有连接逻辑：服务会自行重试、在已保存配置间故障切换，并在链路断开后重连。连接失败会记录为 `example: join result: failed`（凭据被拒绝）或 `... timeout`（AP 无响应）；设置文件无法写入只记录警告，本次启动仍使用该网络。
 
-Closing Wi-Fi follows the settings-page rule: write the persisted switch off
-before `im_net_wifi_service_disconnect()`, otherwise the driver's link-down
-event starts the automatic reconnection again. The example itself only covers
-startup and the automatic join.
+关闭 Wi-Fi 遵循设置页规则：先写入持久化开关为关闭，再调用 `im_net_wifi_service_disconnect()`，否则驱动的 link-down 事件会再次启动自动重连。示例本身只覆盖启动和自动连接。
 
-### `net_wifi_driver_example_defconfig` -- Wi-Fi driver (direct connect)
+### `net_wifi_driver_example_defconfig` -- Wi-Fi 驱动（直接连接）
 
-Prerequisites: a reachable AP matching the configured SSID/password.
+前提条件：存在与配置 SSID/密码匹配且可达的 AP。
 
-This example bypasses `im_net_wifi_service_*` and drives the netif adapter
-directly:
+该示例绕过 `im_net_wifi_service_*`，直接驱动 netif 适配器：
 
-1. brings the board radio up;
-2. calls `im_net_wifi_init()` and `im_net_wifi_start()`;
-3. registers the adapter's event callback;
-4. calls `im_net_wifi_connect()`; the callback logs
-   `IM_NET_WIFI_EVENT_CONNECT_SUCCESS` or `..._CONNECT_FAILED`.
+1. 启动板级射频；
+2. 调用 `im_net_wifi_init()` 和 `im_net_wifi_start()`；
+3. 注册适配器事件回调；
+4. 调用 `im_net_wifi_connect()`；回调记录 `IM_NET_WIFI_EVENT_CONNECT_SUCCESS` 或 `..._CONNECT_FAILED`。
 
-There is no retry, failover or saved profile here -- the adapter connects once
-and a dropped link is just an event. Use the service example when the product
-needs reconnection behaviour. The defconfig leaves `CONFIG_NET_WIFI_SERVICE`
-off; the example only needs `CONFIG_MIDDLEWARE_NET_ADAPTER_WIFI`.
+这里没有重试、故障切换或保存配置——适配器只连接一次，链路断开只作为事件报告。产品需要重连行为时请使用服务示例。该 defconfig 关闭 `CONFIG_NET_WIFI_SERVICE`；示例只需要 `CONFIG_MIDDLEWARE_NET_ADAPTER_WIFI`。
 
-### `net_ble_example_defconfig` -- BLE service (Wi-Fi provisioning)
+### `net_ble_example_defconfig` -- BLE 服务（Wi-Fi 配网）
 
-Prerequisites: the SKW6621 BLE backend (`CONFIG_WIRELESS_SKW6621_BLE`), whose
-operation table is registered during Wi-Fi init, and a phone-side BLE
-application.
+前提条件：SKW6621 BLE 后端（`CONFIG_WIRELESS_SKW6621_BLE`，其操作表在 Wi-Fi 初始化期间注册），以及手机端 BLE 应用。
 
-The example starts the board radio, initialises the Wi-Fi service (the
-provisioning channel subscribes to it while initialising) and then the BLE
-layer, which advertises when `ble_enable` is set. BLE is left running after the
-link comes up, so the phone can provision another network without
-reconnecting; a status line is logged every 10 s.
+示例启动板级射频，初始化 Wi-Fi 服务（配网通道在初始化期间订阅该服务），然后启动 BLE 层；当 `ble_enable` 置位时开始广播。链路建立后 BLE 继续运行，手机无需重连即可再次配网；每 10 秒记录一行状态。
 
-To walk through it, connect the phone, raise the ATT MTU to at least 64, enable
-notifications on the TX characteristic and write one framed command to RX. This
-write asks for `TestAP` / `12345678`:
+操作时，连接手机，将 ATT MTU 提升到至少 64，启用 TX 特征值的通知，并向 RX 写入一个分帧命令。以下写入请求 `TestAP` / `12345678`：
 
 ```text
 01 01 01 22 00 00 00 00 7B 22 73 73 69 64 22 3A 22 54 65 73 74 41 50 22 2C
 22 70 77 64 22 3A 22 31 32 33 34 35 36 37 38 22 7D
 ```
 
-The first notification is `{"code":0,"msg":"ok","status":"accepted"}`, followed
-later by `connected` or `failed`. A GATT read of the TX characteristic replays
-the last frame.
+第一条通知为 `{"code":0,"msg":"ok","status":"accepted"}`，之后是 `connected` 或 `failed`。读取 TX 特征值会重放最后一帧。
 
-## Persistence
+## 持久化
 
-The example defconfigs enable `CONFIG_DFS_ELMFAT` with the default RAM disk
-root (`CONFIG_RAMDISK_DEVICE_SIZE`, 576 KiB), so `/` is writable after
-`file_system_init()` and the configuration files are created on first save.
-`json_save()` creates missing parent directories (such as `/data`), writes
-`<file>.tmp` and renames it into place, so an interrupted save keeps the
-previous document.
+示例 defconfig 启用 `CONFIG_DFS_ELMFAT` 并使用默认 RAM 磁盘根（`CONFIG_RAMDISK_DEVICE_SIZE`，576 KiB），因此 `file_system_init()` 后 `/` 可写，配置文件在首次保存时创建。`json_save()` 会创建缺失的父目录（如 `/data`），先写入 `<file>.tmp` 再重命名到位，因此保存中断时保留旧文档。
 
-The RAM disk is formatted at every boot and comes from the newlib heap, not
-from `CONFIG_OS_FREERTOS_TOTAL_HEAP_SIZE`: with `CONFIG_OS_FREERTOS_USE_HEAP4`
-off, FreeRTOS allocation is routed to newlib's `_user_heap_*` region (about
-13 MB free in these builds). Its contents are lost on reset.
+RAM 磁盘每次启动都会重新格式化，其空间来自 newlib 堆，而不是 `CONFIG_OS_FREERTOS_TOTAL_HEAP_SIZE`：当 `CONFIG_OS_FREERTOS_USE_HEAP4` 关闭时，FreeRTOS 分配会路由到 newlib 的 `_user_heap_*` 区域（这些构建中约 13 MB 可用）。其内容在复位后丢失。
 
-For a store that survives a reboot, use either a NOR `rootfs` partition
-(`CONFIG_DFS_ELMFAT` + `CONFIG_DFS_ROOT_DEVICE_FLASH` +
-`CONFIG_MIDDLEWARE_SFC_NOR`) or an MSC/FAT partition
-(`CONFIG_DFS_MSC_ADAPTER` auto-mounts a probed card at `/<device name>`; to put
-it at `/data`, call `im_dfs_msc_mount()` with that path).
+如需重启后仍保留，可使用 NOR `rootfs` 分区（`CONFIG_DFS_ELMFAT` + `CONFIG_DFS_ROOT_DEVICE_FLASH` + `CONFIG_MIDDLEWARE_SFC_NOR`），或 MSC/FAT 分区（`CONFIG_DFS_MSC_ADAPTER` 会自动将探测到的卡挂载到 `/<device name>`；要挂载到 `/data`，请以该路径调用 `im_dfs_msc_mount()`）。

@@ -201,8 +201,12 @@ static inline void ll_ipu_set_source_ping_pong_addresses(ipu_regs_t *ipux,
 /**
  * @brief Configure the input frame width and height (IPU_IN_FM_GS 0x018).
  * @param ipux Valid IPU register block pointer; must not be NULL.
- * @param width Input width in pixels, valid range is 4..1280.
- * @param height Input height in pixels, valid range is 4..1280.
+ * @param width Input width in pixels. Both fields are 16-bit wide (0..65535);
+ *              the HAL accepts 4..2560 and the datasheet maximum is 1280.
+ * @param height Input height in pixels. Both fields are 16-bit wide (0..65535);
+ *               the HAL accepts 4..65535 and the datasheet maximum is 1280.
+ * @note The HAL logs a warning when width or height exceeds the datasheet
+ *       1280x1280 limit.
  */
 static inline void ll_ipu_set_input_size(ipu_regs_t *ipux,
                                          uint32_t width,

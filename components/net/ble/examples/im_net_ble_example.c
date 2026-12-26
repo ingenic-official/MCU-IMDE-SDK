@@ -38,21 +38,26 @@ static volatile bool g_net_example_connected;
 
 static void im_net_example_ble_result_cb(im_net_wifi_connect_result_t result)
 {
-    g_net_example_connected = (result == IM_NET_WIFI_CONNECT_RESULT_CONNECTED);
-
     switch (result) {
     case IM_NET_WIFI_CONNECT_RESULT_CONNECTED:
+        g_net_example_connected = true;
         IM_LOGI("example: join result: connected");
         break;
+    case IM_NET_WIFI_CONNECT_RESULT_GOT_IP:
+        IM_LOGI("example: join result: got an IP address");
+        break;
     case IM_NET_WIFI_CONNECT_RESULT_TIMEOUT:
+        g_net_example_connected = false;
         IM_LOGW("example: join result: timeout (no answer from the network "
                 "before the deadline)");
         break;
     case IM_NET_WIFI_CONNECT_RESULT_CANCELLED:
+        g_net_example_connected = false;
         IM_LOGW("example: join result: cancelled");
         break;
     case IM_NET_WIFI_CONNECT_RESULT_FAILED:
     default:
+        g_net_example_connected = false;
         IM_LOGW("example: join result: failed (the credentials were rejected "
                 "or the network refused the join)");
         break;

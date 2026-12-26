@@ -1,5 +1,8 @@
 menu "LCD panels"
 
+source "code/devices/lcd/gc9b72/Kconfig"
+source "code/devices/lcd/fl7707n/Kconfig"
+
 source "code/devices/lcd/kwh035/Kconfig"
 source "code/devices/lcd/fw050/Kconfig"
 source "code/devices/lcd/tft050_v30a05t/Kconfig"

@@ -8,9 +8,7 @@
 #include <string.h>
 
 #include "wifi_hal.h"
-#include "skw6621_lwip.h"
 #include "wifi_hal_priv.h"
-#include "im_check.h"
 
 #include "lwip/opt.h"
 #include "lwip/err.h"
@@ -22,10 +20,10 @@
 #include "lwip/inet.h"
 #include "lwip/udp.h"
 #include "lwip/netif.h"
-#include "lwip/netifapi.h"
 #include "lwip/init.h"
 #include "lwip/inet_chksum.h"
 #include "lwip/prot/dhcp.h"
+#include "lwip/sys.h"
 #include "netif/etharp.h"
 
 /* 复用 lwIP 的 DHCP（客户端）内部结构/宏 */
@@ -47,7 +45,8 @@
 #endif
 
 #define DHCP_MAX_HLEN            6
-#define DHCP_DEFAULT_LIVE_TIME   0x80510100
+#define DHCP_DEFAULT_LIVE_SECS   86400U                    /* 默认租期 24 小时 */
+#define DHCP_MAX_LEASE_SECS      (24U * 24U * 60U * 60U)   /* 上限 24 天：2.0736e9 ms < 2^31，兼容 32 位 ms 回绕 */
 #define DHCP_MIN_REQUEST_LEN     44
 
 #ifndef DHCP_SERVER_PORT
@@ -59,7 +58,7 @@ struct dhcp_client_node
     struct dhcp_client_node *next;
     u8_t chaddr[DHCP_MAX_HLEN];
     ip4_addr_t ipaddr;
-    u32_t lease_end;
+    u32_t lease_end;   /* 到期时间（ms，基于 sys_now()） */
 };
 
 struct dhcp_server
@@ -71,7 +70,7 @@ struct dhcp_server
     ip4_addr_t start;
     ip4_addr_t end;
     ip4_addr_t current;
-    u32_t lease_time;   /* 与 DHCP_DEFAULT_LIVE_TIME 同网络序编码（option 51） */
+    u32_t lease_secs;   /* 主机序，秒；用于租约过期和 option 51 */
 };
 
 static u8_t *dhcp_server_option_find(u8_t *buf, u16_t len, u8_t option);
@@ -105,6 +104,9 @@ dhcp_client_find_by_mac(struct dhcp_server *dhcpserver, const u8_t *chaddr, u8_t
 {
     struct dhcp_client_node *node;
 
+    if (hlen == 0 || hlen > DHCP_MAX_HLEN)
+        return NULL;
+
     for (node = dhcpserver->node_list; node != NULL; node = node->next)
         if (memcmp(node->chaddr, chaddr, hlen) == 0)
             return node;
@@ -136,10 +138,15 @@ dhcp_client_find(struct dhcp_server *dhcpserver, struct dhcp_msg *msg,
         return node;
 
     opt = dhcp_server_option_find(opt_buf, len, DHCP_OPTION_REQUESTED_IP);
-    if (opt != NULL)
+    if (opt != NULL && opt[1] == sizeof(ip4_addr_t))
     {
-        node = dhcp_client_find_by_ip(dhcpserver, (ip4_addr_t *)(&opt[2]));
-        if (node != NULL)
+        ip4_addr_t requested_ip;
+
+        memcpy(&requested_ip, &opt[2], sizeof(requested_ip));
+        node = dhcp_client_find_by_ip(dhcpserver, &requested_ip);
+        /* 只有同一 MAC 才能复用该租约；否则返回 NULL，由调用方回 NAK */
+        if (node != NULL && msg->hlen > 0 &&
+            memcmp(node->chaddr, msg->chaddr, msg->hlen) == 0)
             return node;
     }
 
@@ -152,6 +159,10 @@ dhcp_client_alloc(struct dhcp_server *dhcpserver, struct dhcp_msg *msg,
 {
     u8_t *opt;
     u32_t ipaddr;
+    u32_t scanned = 0;
+    u32_t pool_size;
+    u32_t pool_start;
+    u32_t pool_end;
     struct dhcp_client_node *node;
 
     node = dhcp_client_find_by_mac(dhcpserver, msg->chaddr, msg->hlen);
@@ -159,14 +170,27 @@ dhcp_client_alloc(struct dhcp_server *dhcpserver, struct dhcp_msg *msg,
         return node;
 
     opt = dhcp_server_option_find(opt_buf, len, DHCP_OPTION_REQUESTED_IP);
-    if (opt != NULL)
+    if (opt != NULL && opt[1] == sizeof(ip4_addr_t))
     {
-        node = dhcp_client_find_by_ip(dhcpserver, (ip4_addr_t *)(&opt[2]));
-        if (node != NULL)
+        ip4_addr_t requested_ip;
+
+        memcpy(&requested_ip, &opt[2], sizeof(requested_ip));
+        node = dhcp_client_find_by_ip(dhcpserver, &requested_ip);
+        /* 只有同一 MAC 才能复用该租约；否则忽略请求地址，继续分配空闲地址 */
+        if (node != NULL && msg->hlen > 0 &&
+            memcmp(node->chaddr, msg->chaddr, msg->hlen) == 0)
             return node;
     }
 
+    pool_start = ntohl(dhcpserver->start.addr);
+    pool_end = ntohl(dhcpserver->end.addr);
+    pool_size = (pool_end >= pool_start) ? (pool_end - pool_start + 1U) : 0U;
+    if (pool_size == 0)
+        return NULL;
+
 dhcp_alloc_again:
+    if (scanned++ >= pool_size)
+        return NULL;
     node = dhcp_client_find_by_ip(dhcpserver, &dhcpserver->current);
     if (node != NULL)
     {
@@ -189,15 +213,70 @@ dhcp_alloc_again:
     return node;
 }
 
+/* 取生效租期（秒）：0 用默认值，超上限截断，保证 option 51 与过期时间一致 */
+static u32_t dhcp_lease_secs(const struct dhcp_server *dhcpserver)
+{
+    u32_t secs = dhcpserver->lease_secs;
+
+    if (secs == 0)
+        secs = DHCP_DEFAULT_LIVE_SECS;
+    if (secs > DHCP_MAX_LEASE_SECS)
+        secs = DHCP_MAX_LEASE_SECS;
+    return secs;
+}
+
+static u32_t dhcp_lease_ms(const struct dhcp_server *dhcpserver)
+{
+    return dhcp_lease_secs(dhcpserver) * 1000U;
+}
+
+/* 更新节点到期时间（ms；租期 <= 24 天 = 2.0736e9 ms < 2^31，兼容 ms 回绕） */
+static void dhcp_client_renew(struct dhcp_server *dhcpserver,
+                              struct dhcp_client_node *node)
+{
+    node->lease_end = sys_now() + dhcp_lease_ms(dhcpserver);
+}
+
+/* 清理过期租约；只在 DHCP 回调（lwIP 线程）中调用 */
+static void dhcp_client_purge_expired(struct dhcp_server *dhcpserver)
+{
+    struct dhcp_client_node **pp = &dhcpserver->node_list;
+    u32_t now = sys_now();
+
+    while (*pp != NULL)
+    {
+        struct dhcp_client_node *node = *pp;
+
+        if ((s32_t)(now - node->lease_end) >= 0)
+        {
+            *pp = node->next;
+            mem_free(node);
+        }
+        else
+        {
+            pp = &node->next;
+        }
+    }
+}
+
 static u8_t *
 dhcp_server_option_find(u8_t *buf, u16_t len, u8_t option)
 {
     u8_t *end = buf + len;
-    while ((buf < end) && (*buf != DHCP_OPTION_END))
+
+    while (buf < end && *buf != DHCP_OPTION_END)
     {
+        u16_t remaining = (u16_t)(end - buf);
+        u8_t opt_len;
+
+        if (remaining < 2U)
+            return NULL;
+        opt_len = buf[1];
+        if (remaining < (u16_t)(opt_len + 2U))
+            return NULL;
         if (*buf == option)
             return buf;
-        buf += (buf[1] + 2);
+        buf += opt_len + 2U;
     }
     return NULL;
 }
@@ -214,6 +293,7 @@ dhcp_server_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     struct dhcp_client_node *node;
     u8_t msg_type;
     u16_t length;
+    u16_t pkt_len;
     ip_addr_t addr = *recv_addr;
     u32_t tmp;
 
@@ -227,9 +307,18 @@ dhcp_server_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         return;
     }
 
-    q = pbuf_alloc(PBUF_TRANSPORT, 1500, PBUF_RAM);
-    if (q == NULL || q->tot_len < p->tot_len)
+    pkt_len = p->tot_len;
+    if (pkt_len < DHCP_OPTIONS_OFS)
     {
+        pbuf_free(p);
+        return;
+    }
+
+    q = pbuf_alloc(PBUF_TRANSPORT, 1500, PBUF_RAM);
+    if (q == NULL || q->tot_len < pkt_len)
+    {
+        if (q != NULL)
+            pbuf_free(q);
         pbuf_free(p);
         return;
     }
@@ -237,28 +326,35 @@ dhcp_server_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     pbuf_copy(q, p);
     pbuf_free(p);
 
+    /* 注意：不要 pbuf_realloc(q, pkt_len)。lwIP 的 pbuf_realloc 只能缩小，
+     * 缩到请求长度后响应（OFFER/ACK 274 字节、NAK 250 字节）无法扩回，
+     * 会被 udp_sendto_if() 截断。option 扫描上界用实际 pkt_len。 */
+
     msg = (struct dhcp_msg *)q->payload;
     if (msg->op != DHCP_BOOTREQUEST)
         goto free_pbuf_and_return;
     if (msg->cookie != PP_HTONL(DHCP_MAGIC_COOKIE))
         goto free_pbuf_and_return;
-    if (msg->hlen > DHCP_MAX_HLEN)
+    if (msg->hlen == 0 || msg->hlen > DHCP_MAX_HLEN)
         goto free_pbuf_and_return;
 
     opt_buf = (u8_t *)msg + DHCP_OPTIONS_OFS;
-    length = q->tot_len - DHCP_OPTIONS_OFS;
+    length = (u16_t)(pkt_len - DHCP_OPTIONS_OFS);
     opt = dhcp_server_option_find(opt_buf, length, DHCP_OPTION_MESSAGE_TYPE);
     if (!opt)
         goto free_pbuf_and_return;
 
     msg_type = *(opt + 2);
 
+    /* 先回收过期租约，避免地址池被长期占用 */
+    dhcp_client_purge_expired(dhcp_server);
+
     if (msg_type == DHCP_DISCOVER)
     {
         node = dhcp_client_alloc(dhcp_server, msg, opt_buf, length);
         if (node == NULL)
             goto free_pbuf_and_return;
-        node->lease_end = dhcp_server->lease_time;
+        dhcp_client_renew(dhcp_server, node);
 
         msg->op = DHCP_BOOTREPLY;
         msg->hops = 0;
@@ -274,7 +370,7 @@ dhcp_server_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         *opt_buf++ = DHCP_OPTION_SERVER_ID;   *opt_buf++ = 4;
         SMEMCPY(opt_buf, &ip_2_ip4(&dhcp_server->netif->ip_addr)->addr, 4); opt_buf += 4;
         *opt_buf++ = DHCP_OPTION_LEASE_TIME;  *opt_buf++ = 4;
-        tmp = PP_HTONL(dhcp_server->lease_time);
+        tmp = PP_HTONL(dhcp_lease_secs(dhcp_server));
         SMEMCPY(opt_buf, &tmp, 4); opt_buf += 4;
         *opt_buf++ = DHCP_OPTION_SUBNET_MASK; *opt_buf++ = 4;
         SMEMCPY(opt_buf, &ip_2_ip4(&dhcp_server->netif->netmask)->addr, 4); opt_buf += 4;
@@ -295,7 +391,7 @@ dhcp_server_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         node = dhcp_client_find(dhcp_server, msg, opt_buf, length);
         if (node != NULL)
         {
-            node->lease_end = dhcp_server->lease_time;
+            dhcp_client_renew(dhcp_server, node);
             msg->op = DHCP_BOOTREPLY;
             msg->hops = 0;
             msg->secs = 0;
@@ -310,7 +406,7 @@ dhcp_server_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             *opt_buf++ = DHCP_OPTION_SERVER_ID;   *opt_buf++ = 4;
             SMEMCPY(opt_buf, &ip_2_ip4(&dhcp_server->netif->ip_addr)->addr, 4); opt_buf += 4;
             *opt_buf++ = DHCP_OPTION_LEASE_TIME;  *opt_buf++ = 4;
-            tmp = PP_HTONL(dhcp_server->lease_time);
+            tmp = PP_HTONL(dhcp_lease_secs(dhcp_server));
             SMEMCPY(opt_buf, &tmp, 4); opt_buf += 4;
             *opt_buf++ = DHCP_OPTION_SUBNET_MASK; *opt_buf++ = 4;
             SMEMCPY(opt_buf, &ip_2_ip4(&dhcp_server->netif->netmask)->addr, 4); opt_buf += 4;
@@ -407,7 +503,7 @@ dhcp_server_start(struct netif *netif, ip4_addr_t *start, ip4_addr_t *end)
     dhcp_server->start = *start;
     dhcp_server->end = *end;
     dhcp_server->current = *start;
-    dhcp_server->lease_time = DHCP_DEFAULT_LIVE_TIME;
+    dhcp_server->lease_secs = DHCP_DEFAULT_LIVE_SECS;
 
     dhcp_server->pcb = udp_new();
     if (dhcp_server->pcb == NULL)
@@ -472,8 +568,8 @@ static int dhcpd_start_cfg(struct netif *netif,
     {
         if (server->netif == netif)
         {
-            server->lease_time = lease_time_sec ? PP_HTONL(lease_time_sec)
-                                                : DHCP_DEFAULT_LIVE_TIME;
+            server->lease_secs = lease_time_sec ? lease_time_sec
+                                                : DHCP_DEFAULT_LIVE_SECS;
             break;
         }
     }
@@ -492,8 +588,9 @@ int wifi_hal_dhcpd_start(wifi_hal_netif_t *nif,
                            lease_time_sec);
 }
 
-static void dhcp_server_stop(struct netif *netif)
+void wifi_hal_dhcpd_stop(wifi_hal_netif_t *nif)
 {
+    struct netif *netif = wifi_hal_netif_to_lwip(nif);
     struct dhcp_server *dhcp_server, *server_node;
     struct dhcp_client_node *node, *next;
 
@@ -532,26 +629,4 @@ static void dhcp_server_stop(struct netif *netif)
 
     mem_free(dhcp_server);
     set_if_addr(netif, "0.0.0.0", "0.0.0.0", "0.0.0.0");
-}
-
-void wifi_hal_dhcpd_stop(wifi_hal_netif_t *nif)
-{
-    if (nif == NULL) {
-        return;
-    }
-
-    dhcp_server_stop(wifi_hal_netif_to_lwip(nif));
-}
-
-error_code_t skw6621_lwip_dhcpd_stop(struct netif *netif)
-{
-    IM_PARAM_CHECK(netif != NULL);
-
-    /* Wait for UDP PCB and lease removal before the adapter clears the AP
-     * address or starts a STA DHCP client on this same netif. */
-    if (netifapi_netif_common(netif, dhcp_server_stop, NULL) != ERR_OK) {
-        return IM_ERR_IO;
-    }
-
-    return IM_OK;
 }

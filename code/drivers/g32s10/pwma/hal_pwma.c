@@ -55,11 +55,6 @@ static bool hal_pwma_high_threshold_is_valid(uint32_t high_threshold)
     return (high_threshold & ~PWMA_AUDIO_HIGH_MASK) == 0U;
 }
 
-static bool hal_pwma_volume_gain_is_valid(uint32_t gain)
-{
-    return (gain & ~PWMA_AUDIO_VOLUME_GAIN_MASK) == 0U;
-}
-
 static bool hal_pwma_handle_is_valid(const hal_pwma_handle_t *handle)
 {
     return (handle != NULL) && (handle->instance != NULL) &&
@@ -204,15 +199,6 @@ static error_code_t hal_pwma_check_output_level_config(
     return IM_OK;
 }
 
-static error_code_t hal_pwma_check_volume_config(const hal_pwma_volume_config_t *volume_config)
-{
-    IM_HAL_PARAM_CHECK_RETURN(volume_config != NULL, IM_ERR_INVALID_PARAM);
-    IM_HAL_PARAM_CHECK_RETURN(hal_pwma_volume_gain_is_valid(volume_config->volume_gain),
-                              IM_ERR_INVALID_PARAM);
-
-    return IM_OK;
-}
-
 static error_code_t hal_pwma_check_interrupt_config(
     const hal_pwma_interrupt_config_t *interrupt_config)
 {
@@ -249,9 +235,6 @@ static error_code_t hal_pwma_check_init_config(const hal_pwma_init_t *pwma_init)
                               IM_ERR_INVALID_PARAM);
     IM_HAL_PARAM_CHECK_RETURN(hal_pwma_level_is_valid(pwma_init->idle_level),
                               IM_ERR_INVALID_PARAM);
-    IM_HAL_PARAM_CHECK_RETURN(hal_pwma_volume_gain_is_valid(pwma_init->volume_gain),
-                              IM_ERR_INVALID_PARAM);
-
     return IM_OK;
 }
 
@@ -269,9 +252,7 @@ void hal_pwma_struct_init(hal_pwma_init_t *pwma_init)
     pwma_init->prescaler = 0U;
     pwma_init->period_threshold = 0U;
     pwma_init->high_threshold = 0U;
-    pwma_init->volume_gain = 0U;
     pwma_init->dma_enable = false;
-    pwma_init->volume_down = false;
     pwma_init->first_wave_interrupt_masked = true;
     pwma_init->dma_fifo_empty_interrupt_masked = true;
 }
@@ -340,24 +321,6 @@ error_code_t hal_pwma_configure_output_level(
     return IM_OK;
 }
 
-error_code_t hal_pwma_configure_volume(hal_pwma_handle_t *handle,
-                                       const hal_pwma_volume_config_t *volume_config)
-{
-    IM_HAL_PARAM_CHECK_RETURN(hal_pwma_handle_is_valid(handle),
-                              IM_ERR_INVALID_PARAM);
-    IM_HAL_PARAM_CHECK_RETURN(hal_pwma_check_volume_config(volume_config) == IM_OK,
-                              IM_ERR_INVALID_PARAM);
-
-    if (volume_config->volume_down) {
-        ll_pwma_set_volume_down(handle->instance);
-    } else {
-        ll_pwma_set_volume_up(handle->instance);
-    }
-    ll_pwma_set_volume_gain(handle->instance, (uint8_t)volume_config->volume_gain);
-
-    return IM_OK;
-}
-
 error_code_t hal_pwma_configure_interrupt(
     hal_pwma_handle_t *handle,
     const hal_pwma_interrupt_config_t *interrupt_config)
@@ -405,7 +368,6 @@ error_code_t hal_pwma_init(hal_pwma_handle_t *handle,
     hal_pwma_input_config_t input_config;
     hal_pwma_timing_config_t timing_config = {0};
     hal_pwma_output_level_config_t output_level_config;
-    hal_pwma_volume_config_t volume_config;
     hal_pwma_interrupt_config_t interrupt_config;
     hal_pwma_dma_config_t dma_config;
     error_code_t ret;
@@ -433,9 +395,6 @@ error_code_t hal_pwma_init(hal_pwma_handle_t *handle,
     output_level_config.init_level = pwma_init->init_level;
     output_level_config.idle_level = pwma_init->idle_level;
 
-    volume_config.volume_down = pwma_init->volume_down;
-    volume_config.volume_gain = pwma_init->volume_gain;
-
     interrupt_config.first_wave_interrupt_masked =
         pwma_init->first_wave_interrupt_masked;
     interrupt_config.dma_fifo_empty_interrupt_masked =
@@ -456,11 +415,6 @@ error_code_t hal_pwma_init(hal_pwma_handle_t *handle,
     }
 
     ret = hal_pwma_configure_output_level(handle, &output_level_config);
-    if (ret != IM_OK) {
-        goto rollback;
-    }
-
-    ret = hal_pwma_configure_volume(handle, &volume_config);
     if (ret != IM_OK) {
         goto rollback;
     }
@@ -656,7 +610,6 @@ error_code_t hal_pwma_regs_dump(const hal_pwma_handle_t *handle)
 #else
     hal_pwma_dump_skipped_reg(name, 0x018U, "DMA_DATA");
 #endif
-    hal_pwma_dump_reg(name, 0x01CU, "AUDIO_VOLUME", handle->instance->audio_volume);
     hal_pwma_dump_reg(name, 0x020U, "SOFT_RESET", handle->instance->soft_reset);
     hal_pwma_dump_reg(name, 0x024U, "SOFT_RESET_STATUS", handle->instance->soft_reset_status);
 

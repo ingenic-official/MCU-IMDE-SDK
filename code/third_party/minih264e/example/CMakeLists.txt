@@ -1,9 +1,9 @@
 if(NOT TARGET imde_tp_minih264e_v1 OR NOT CONFIG_MIDDLEWARE_MSC OR
-   NOT CONFIG_BOARD_G32S107_EVB OR
+   NOT CONFIG_BSP_BOARD OR
    NOT CONFIG_DFS_ELMFAT OR
    NOT CONFIG_OS_BACKEND_FREERTOS)
     message(FATAL_ERROR
-        "Use g32s107_v1_minih264e_defconfig for the minih264e SD-card example")
+        "Use code/third_party/minih264e/example/minih264e_example_defconfig and a BSP providing board_msc_register_devices() for the minih264e SD-card example")
 endif()
 
 target_sources(${SDK_FIRMWARE_TARGET} PRIVATE

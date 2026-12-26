@@ -166,7 +166,21 @@ class Manifest:
         return text if text else None
 
     @property
-    def toolchain_sha256(self) -> str | None:
+    def toolchain_sha256_by_platform(self) -> dict[str, str]:
+        value = self.data.get("toolchain", {}).get("sha256ByPlatform", {})
+        if not isinstance(value, dict):
+            return {}
+        return {
+            str(platform_key): str(sha256).strip()
+            for platform_key, sha256 in value.items()
+            if isinstance(sha256, str) and sha256.strip()
+        }
+
+    def toolchain_sha256(self, platform_key: str) -> str | None:
+        by_platform = self.toolchain_sha256_by_platform
+        value = platform_dict_get(by_platform, platform_key)
+        if value:
+            return str(value).strip() or None
         value = self.data.get("toolchain", {}).get("sha256")
         if value is None:
             return None
@@ -185,8 +199,27 @@ class Manifest:
             raise ManifestError(f"Manifest missing {section}.{field} for platform: {platform_key}")
         return str(value)
 
+    def package_platform_key(self, section: str, field: str, platform_key: str) -> str:
+        """Return the manifest key that selects a package's shared install directory.
+
+        A universal package may be configured only under the base platform
+        (``macos``) while the host is architecture-specific (``macos-arm64``).
+        Package extraction, lookup, and persistence must all use that same key
+        so one universal download is not installed twice in different folders.
+        """
+        section_data = self.data.get(section, {})
+        mapping = section_data.get(field, {}) if isinstance(section_data, dict) else {}
+        if isinstance(mapping, dict):
+            for key in platform_lookup_keys(platform_key):
+                if mapping.get(key):
+                    return key
+        return platform_key
+
     def toolchain_package_name(self, platform_key: str) -> str:
         return self._platform_lookup("toolchain", "packagesByPlatform", platform_key)
+
+    def toolchain_platform_key(self, platform_key: str) -> str:
+        return self.package_platform_key("toolchain", "packagesByPlatform", platform_key)
 
     @property
     def toolchain_url_template(self) -> str | None:
@@ -223,8 +256,46 @@ class Manifest:
     def cmake_package_name(self, platform_key: str) -> str:
         return self._platform_lookup("cmake", "packagesByPlatform", platform_key)
 
+    def cmake_platform_key(self, platform_key: str) -> str:
+        return self.package_platform_key("cmake", "packagesByPlatform", platform_key)
+
     def cmake_binary_name(self, platform_key: str) -> str:
         return self._platform_lookup("cmake", "binaryByPlatform", platform_key)
+
+    def _package_sha256(self, section: str, platform_key: str) -> str | None:
+        data = self.data.get(section, {})
+        by_platform = data.get("sha256ByPlatform", {}) if isinstance(data, dict) else {}
+        value = platform_dict_get(by_platform, platform_key)
+        if not value and isinstance(data, dict):
+            value = data.get("sha256")
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+    def cmake_sha256(self, platform_key: str) -> str | None:
+        return self._package_sha256("cmake", platform_key)
+
+    @property
+    def cmake_min_version_text(self) -> str:
+        value = self.data.get("cmake", {}).get("minVersion", "3.24")
+        text = str(value).strip()
+        return text or "3.24"
+
+    @property
+    def cmake_min_version(self) -> tuple[int, int, int]:
+        parts = self.cmake_min_version_text.split(".")
+        if len(parts) not in {2, 3} or any(not part.isdigit() for part in parts):
+            raise ManifestError(
+                f"Invalid cmake.minVersion in {self.path}: {self.cmake_min_version_text!r}"
+            )
+        numbers = [int(part) for part in parts]
+        numbers.extend([0] * (3 - len(numbers)))
+        return tuple(numbers)  # type: ignore[return-value]
+
+    @property
+    def cmake_supported_version_text(self) -> str:
+        return ".".join(str(part) for part in self.cmake_min_version)
 
     @property
     def ninja_default_dest_root(self) -> str:
@@ -235,16 +306,17 @@ class Manifest:
         value = self.data.get("ninja", {}).get("downloadUrlTemplate")
         return str(value) if value else None
 
-    @property
-    def ninja_sha256(self) -> str | None:
-        value = self.data.get("ninja", {}).get("sha256")
-        if value is None:
-            return None
-        text = str(value).strip()
-        return text if text else None
+    def ninja_sha256(self, platform_key: str) -> str | None:
+        return self._package_sha256("ninja", platform_key)
+
+    def python_sha256(self, platform_key: str) -> str | None:
+        return self._package_sha256("python", platform_key)
 
     def ninja_package_name(self, platform_key: str) -> str:
         return self._platform_lookup("ninja", "packagesByPlatform", platform_key)
+
+    def ninja_platform_key(self, platform_key: str) -> str:
+        return self.package_platform_key("ninja", "packagesByPlatform", platform_key)
 
     def ninja_binary_name(self, platform_key: str) -> str:
         return self._platform_lookup("ninja", "binaryByPlatform", platform_key)

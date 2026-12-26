@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "im_config.h"
 #include "im_vf_img_circular_buffer.h"
 #include "im_vf_graph.h"
 #include "im_vf_osd.h"
@@ -38,17 +39,49 @@
 #define SMART_TRACK_VIDEO_DST_W     480U
 #define SMART_TRACK_VIDEO_DST_H     640U
 
+#if defined(CONFIG_APP_SMART_TRACK_PRODUCT)
 /**
- * @brief Create and configure the IMVF graph and subscribe the capture callback.
- *
- * When the LVGL adapter cannot be set up, the graph still runs with the camera
- * preview alone and the UI layer stays disabled.
- *
- * @param buffer Circular buffer that receives captured frames.
- * @return IM_VF_OK on success, -1 when @p buffer is NULL, or a negative IM_VF
- *         error code on failure.
+ * @brief Initialize the product capture graph and its camera frame subscriber.
+ * @param user_ctx Unused; pass NULL.
+ * @return IM_VF_OK on success or a negative IM_VF error code on failure.
+ * @note Call from the inference thread before starting the graph.
+ */
+int jz_smart_track_vf_init(void *user_ctx);
+#else
+/**
+ * @brief Initialize the launcher graph and subscribe the capture callback.
+ * @param buffer Circular buffer for copied detection images.
+ * @return IM_VF_OK on success, -1 for NULL, or a negative IM_VF error code.
+ * @note Without an LVGL adapter the graph still runs the camera preview.
  */
 int jz_smart_track_vf_init(im_vf_img_circular_buf_handle_t buffer);
+#endif
+
+#if defined(CONFIG_APP_SMART_TRACK_PRODUCT)
+/**
+ * @brief Wait for a retained camera image delivered by the IMVF callback.
+ * @param[out] image_out Non-NULL output receiving a borrowed, stable image view.
+ * @param timeout_ms Timeout in milliseconds; 0 waits indefinitely.
+ * @return IM_VF_OK, IM_VF_ERR_TIMEOUT, IM_VF_ERR_INVALID_ARG,
+ *         IM_VF_ERR_BUSY if the prior image is still held, or IM_VF_ERR_BAD_STATE.
+ * @note Single inference-thread consumer. Call after enabling frame delivery.
+ *       Release the image before waiting again or destroying the graph.
+ *       The image and its pixels remain valid until release.
+ *       Serialize lifecycle and wait/release calls in the inference task;
+ *       the camera callback runs concurrently. If raw UVC is enabled, this
+ *       call also waits for the previous USB reference to be returned.
+ */
+int jz_smart_track_vf_wait_image(const im_vf_image_t **image_out, uint32_t timeout_ms);
+
+/**
+ * @brief Release the image obtained from jz_smart_track_vf_wait_image().
+ * @param image Image returned by the last successful wait; NULL is ignored.
+ * @note Call from the inference thread after algorithms finish reading pixels.
+ *       Drops the inference reference. If UVC still holds a reference, the
+ *       driver buffer is returned after USB finishes. Do not reuse the image.
+ */
+void jz_smart_track_vf_release_image(const im_vf_image_t *image);
+#endif
 
 /* Borrow the camera handle owned by this application's Graph. */
 void *jz_smart_track_vf_get_camera_handle(void);
@@ -73,8 +106,9 @@ int jz_smart_track_vf_stop(void);
 int jz_smart_track_vf_deinit(void);
 
 /**
- * @brief Enable or disable forwarding captured frames to the circular buffer.
+ * @brief Enable or disable delivery of captured frames to inference.
  * @param enable true to accept frames.
+ * @note In product mode disabling also returns a pending, unread frame.
  */
 void jz_smart_track_vf_set_accept_frames(bool enable);
 

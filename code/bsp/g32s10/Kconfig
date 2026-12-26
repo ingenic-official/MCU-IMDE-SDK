@@ -1,10 +1,11 @@
 choice
     prompt "G32S10 project board"
-    default BOARD_G32S107_EVB
+    default BOARD_G32S103_SK_SLT
 
 source "code/bsp/g32s10/g32s107_evb/Kconfig"
 source "code/bsp/g32s10/g32s105_evb/Kconfig"
-source "code/bsp/g32s10/g32s103_smart_track/Kconfig"
+source "code/bsp/g32s10/g32s103_evb/Kconfig"
+source "code/bsp/g32s10/g32s103_gimbal/Kconfig"
 
 endchoice
 
@@ -34,33 +35,6 @@ config SPL_BIN_G32S10_SPL_SFCNAND_EFUSE_792_UART0
 config SPL_BIN_G32S10_SPL_SFCNOR_EFUSE_792_UART0
     bool "g32s10-spl-sfcnor-efuse-792-uart0.bin"
 
-config SPL_BIN_G32S103DZQ7_SPL_SFCNAND_800M_250M_UART0
-    bool "g32s103dzq7-spl-sfcnand-800M-250M-uart0.bin"
-
-config SPL_BIN_G32S103DZQ7_SPL_SFCNOR_1000M_250M_UART0
-    bool "g32s103dzq7-spl-sfcnor-1000M-250M-uart0.bin"
-
-config SPL_BIN_G32S103DZQ7_SPL_SFCNOR_792M_250M_UART0
-    bool "g32s103dzq7-spl-sfcnor-792M-250M-uart0.bin"
-
-config SPL_BIN_G32S103DZQ7_SPL_SFCNOR_800M_250M_UART0
-    bool "g32s103dzq7-spl-sfcnor-800M-250M-uart0.bin"
-
-config SPL_BIN_G32S103DZQ7_SPL_SFCNOR_900M_250M_UART0
-    bool "g32s103dzq7-spl-sfcnor-900M-250M-uart0.bin"
-
-config SPL_BIN_G32S105EZQA_SPL_SFCNOR_800M_250M_UART0
-    bool "g32s105ezqa-spl-sfcnor-800M-250M-uart0.bin"
-
-config SPL_BIN_G32S107EZQC_SPL_SFCNAND_792_250_UART0
-    bool "g32s107ezqc-spl-sfcnand-792-250-uart0.bin"
-
-config SPL_BIN_G32S107EZQC_SPL_SFCNAND_800_250_UART0
-    bool "g32s107ezqc-spl-sfcnand-800-250-uart0.bin"
-
-config SPL_BIN_G32S107EZQC_SPL_SFCNOR_800_250_UART0
-    bool "g32s107ezqc-spl-sfcnor-800-250-uart0.bin"
-
 endchoice
 
 config SPL_BIN_FILE
@@ -68,15 +42,6 @@ config SPL_BIN_FILE
     depends on FIRMWARE_PREPEND_SPL
     default "code/soc/g32s10/spl/g32s10-spl-sfcnand-efuse-792-uart0.bin" if SPL_BIN_G32S10_SPL_SFCNAND_EFUSE_792_UART0
     default "code/soc/g32s10/spl/g32s10-spl-sfcnor-efuse-792-uart0.bin" if SPL_BIN_G32S10_SPL_SFCNOR_EFUSE_792_UART0
-    default "code/soc/g32s10/spl/g32s103dzq7-spl-sfcnand-800M-250M-uart0.bin" if SPL_BIN_G32S103DZQ7_SPL_SFCNAND_800M_250M_UART0
-    default "code/soc/g32s10/spl/g32s103dzq7-spl-sfcnor-1000M-250M-uart0.bin" if SPL_BIN_G32S103DZQ7_SPL_SFCNOR_1000M_250M_UART0
-    default "code/soc/g32s10/spl/g32s103dzq7-spl-sfcnor-792M-250M-uart0.bin" if SPL_BIN_G32S103DZQ7_SPL_SFCNOR_792M_250M_UART0
-    default "code/soc/g32s10/spl/g32s103dzq7-spl-sfcnor-800M-250M-uart0.bin" if SPL_BIN_G32S103DZQ7_SPL_SFCNOR_800M_250M_UART0
-    default "code/soc/g32s10/spl/g32s103dzq7-spl-sfcnor-900M-250M-uart0.bin" if SPL_BIN_G32S103DZQ7_SPL_SFCNOR_900M_250M_UART0
-    default "code/soc/g32s10/spl/g32s105ezqa-spl-sfcnor-800M-250M-uart0.bin" if SPL_BIN_G32S105EZQA_SPL_SFCNOR_800M_250M_UART0
-    default "code/soc/g32s10/spl/g32s107ezqc-spl-sfcnand-792-250-uart0.bin" if SPL_BIN_G32S107EZQC_SPL_SFCNAND_792_250_UART0
-    default "code/soc/g32s10/spl/g32s107ezqc-spl-sfcnand-800-250-uart0.bin" if SPL_BIN_G32S107EZQC_SPL_SFCNAND_800_250_UART0
-    default "code/soc/g32s10/spl/g32s107ezqc-spl-sfcnor-800-250-uart0.bin" if SPL_BIN_G32S107EZQC_SPL_SFCNOR_800_250_UART0
     default ""
     help
       Path to the prebuilt SPL binary that must be placed at the beginning

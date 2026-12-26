@@ -1,17 +1,15 @@
-# JPEGE MID Example
+# JPEGE MID 示例
 
-This example runs two focused JPEGE MID cases with one embedded NV12 image:
+[English](README.en.md) | 中文
 
-1. `reuse`: encode two frames with the same job. The first
-   `im_jpege_encode()` configures the sequence; the second reuses it.
-2. `shadow_qp`: keep the job unchanged and update QP from 30 to 60 through
-   `frame.shadow` before the second encode.
+本示例使用一张内嵌 NV12 图像运行两个有针对性的 JPEGE MID 用例：
 
-The input image is embedded in the firmware. Source and destination buffers are
-allocated in RAM, and the encoded JPEG data remains in RAM. The example does not
-access SD cards, DFS, FatFs, or any other storage device.
+1. `reuse`：使用同一作业编码两帧。第一次 `im_jpege_encode()` 配置序列，第二次复用它。
+2. `shadow_qp`：保持作业不变，在第二次编码前通过 `frame.shadow` 将 QP 从 30 更新为 60。
 
-## Data Flow
+输入图像嵌入固件。源缓冲区和目标缓冲区在 RAM 中分配，编码后的 JPEG 数据保留在 RAM 中。示例不访问 SD 卡、DFS、FatFs 或其他存储设备。
+
+## 数据流
 
 ```text
 embedded input_640x480_nv12.bin
@@ -26,7 +24,7 @@ im_jpege_encode()
 JPEG bitstream in RAM
 ```
 
-## Case 1: Configuration Reuse
+## 用例 1：配置复用
 
 ```c
 frame.shadow.type = IM_JPEGE_SHADOW_NONE;
@@ -35,9 +33,9 @@ im_jpege_encode(&job, &frame);  /* configures JPEGE */
 im_jpege_encode(&job, &frame);  /* reuses the same configuration */
 ```
 
-The job parameters and destination address remain unchanged.
+作业参数和目标地址保持不变。
 
-## Case 2: Per-frame Shadow QP Update
+## 用例 2：逐帧 shadow QP 更新
 
 ```c
 im_jpege_encode(&job, &frame);  /* QP 30 */
@@ -49,38 +47,30 @@ frame.shadow.value = 60;
 im_jpege_encode(&job, &frame);  /* QP 60, same job */
 ```
 
-The shadow update changes hardware quantization for the next frame without
-reprogramming the whole sequence.
+shadow 更新会为下一帧改变硬件量化，无需重新配置整个序列。
 
-Changing `job.param.qp` or `job.config.codec.qt_table` also works, but those
-fields are part of the job comparison, so the next encode performs a full
-sequence reconfiguration.
+修改 `job.param.qp` 或 `job.config.codec.qt_table` 也可生效，但这些字段属于作业比较的一部分，因此下一次编码会执行完整序列重配置。
 
-## Other Useful Cases
+## 其他常用用例
 
-- Change `job.config.codec.qt_table` from `HAL_JPEGE_QT_TABLE_1` to
-  `HAL_JPEGE_QT_TABLE_2` to compare hardware quantization presets.
-- Use `HAL_JPEGE_QT_MODE_SOFT` with `job.param.qk_table`, then update the
-  software table with `IM_JPEGE_SHADOW_QK_TABLE`.
-- Enable `restart_markers_en` to exercise restart-marker output.
-- Use `im_jpege_set_configure()`, `im_jpege_start_frame()`, and
-  `im_jpege_wait_frame()` for the split MSCALER-to-JPEGE linkage flow.
+- 将 `job.config.codec.qt_table` 从 `HAL_JPEGE_QT_TABLE_1` 改为 `HAL_JPEGE_QT_TABLE_2`，比较硬件量化预设。
+- 使用 `HAL_JPEGE_QT_MODE_SOFT` 和 `job.param.qk_table`，然后通过 `IM_JPEGE_SHADOW_QK_TABLE` 更新软件表。
+- 启用 `restart_markers_en` 以验证 restart marker 输出。
+- 使用 `im_jpege_set_configure()`、`im_jpege_start_frame()` 和 `im_jpege_wait_frame()` 实现拆分式 MSCALER 到 JPEGE 联动流程。
 
-## Board And Boot Configuration
+## 板级与启动配置
 
-The example uses `g32s107_sk_full_8910`, UART0 at 115200 baud, and the SoC CPM
-path with `CONFIG_CPM_ENABLE_STUB` disabled.
+示例使用 `g32s107_sk_full_8910`、UART0 115200 波特，并走 SoC CPM 路径，`CONFIG_CPM_ENABLE_STUB` 关闭。
 
-The complete boot image is:
+完整启动镜像：
 
 ```text
 build/artifacts/spl_with_zero.bin
 ```
 
-It contains `g32s107ezqc-spl-sfcnand-800-250-uart0.bin` followed by the
-application.
+它由 `g32s107ezqc-spl-sfcnand-800-250-uart0.bin` 和应用程序组成。
 
-## Build And Run
+## 构建与运行
 
 ```sh
 tools/imde/bin/imde clean
@@ -89,13 +79,13 @@ tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/jpeg/jpege/example configure
 tools/imde/bin/imde build
 ```
 
-Successful output reports the encoded size for every frame and ends with:
+成功输出会报告每一帧的编码大小，并以以下内容结尾：
 
 ```text
 JPEGE example: reuse and shadow QP cases done
 ```
 
-## Return To The Default Application
+## 返回默认应用
 
 ```sh
 tools/imde/bin/imde -D SDK_APP_DIR= configure

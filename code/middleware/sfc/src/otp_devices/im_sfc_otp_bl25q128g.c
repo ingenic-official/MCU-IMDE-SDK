@@ -24,6 +24,7 @@
 #define BL25Q128G_STATUS_WIP          (0x01U)
 #define BL25Q128G_STATUS_WEL          (0x02U)
 #define BL25Q128G_STATUS1_SUSPEND     (0x84U)
+#define BL25Q128G_STATUS1_WRITABLE    (0x7BU)
 
 typedef struct {
     im_sfc_nor_t *nor;
@@ -35,8 +36,9 @@ typedef struct {
     bool write_enabled;
 } im_sfc_otp_bl25q128g_session_t;
 
-static error_code_t im_sfc_otp_bl25q128g_device_get(uint32_t device_id, uint32_t timeout_ms,
-                                            im_sfc_nor_t **nor_out)
+static error_code_t im_sfc_otp_bl25q128g_device_get(uint32_t device_id,
+                                                    uint32_t timeout_ms,
+                                                    im_sfc_nor_t **nor_out)
 {
     im_sfc_nor_t *nor;
 
@@ -54,8 +56,9 @@ static error_code_t im_sfc_otp_bl25q128g_device_get(uint32_t device_id, uint32_t
     return IM_OK;
 }
 
-static bool im_sfc_otp_bl25q128g_range_is_valid(uint32_t region, uint32_t offset,
-                                        uint32_t length)
+static bool im_sfc_otp_bl25q128g_range_is_valid(uint32_t region,
+                                                uint32_t offset,
+                                                uint32_t length)
 {
     return (region >= 1U) &&
            (region <= BL25Q128G_OTP_REGION_COUNT) &&
@@ -65,9 +68,11 @@ static bool im_sfc_otp_bl25q128g_range_is_valid(uint32_t region, uint32_t offset
 }
 
 static error_code_t im_sfc_otp_bl25q128g_transfer(im_sfc_otp_bl25q128g_session_t *session,
-                                          uint16_t command, uint32_t address,
-                                          const uint8_t *tx_buffer,
-                                          uint8_t *rx_buffer, uint32_t length)
+                                                  uint16_t command,
+                                                  uint32_t address,
+                                                  const uint8_t *tx_buffer,
+                                                  uint8_t *rx_buffer,
+                                                  uint32_t length)
 {
     im_sfc_direct_transfer_t transfer = {0};
     hal_sfc_direct_phase_config_t *phase = &transfer.execution.phases[0];
@@ -133,7 +138,7 @@ static error_code_t im_sfc_otp_bl25q128g_wait_ready(im_sfc_otp_bl25q128g_session
 }
 
 static error_code_t im_sfc_otp_bl25q128g_finish(im_sfc_otp_bl25q128g_session_t *session,
-                                        error_code_t ret)
+                                                error_code_t ret)
 {
     im_sfc_nor_t *nor = session->nor;
     error_code_t cleanup_ret;
@@ -166,8 +171,9 @@ static error_code_t im_sfc_otp_bl25q128g_finish(im_sfc_otp_bl25q128g_session_t *
 }
 
 static error_code_t im_sfc_otp_bl25q128g_begin(im_sfc_otp_bl25q128g_session_t *session,
-                                       uint32_t device_id, uint32_t region,
-                                       uint32_t timeout_ms)
+                                               uint32_t device_id,
+                                               uint32_t region,
+                                               uint32_t timeout_ms)
 {
     im_sfc_nor_t *nor;
     im_sfc_state_t sfc_state;
@@ -236,7 +242,7 @@ fail:
 }
 
 static bool im_sfc_otp_bl25q128g_locked(const im_sfc_otp_bl25q128g_session_t *session,
-                                uint32_t region)
+                                        uint32_t region)
 {
     return (session->status1 & (1U << (region + 2U))) != 0U;
 }
@@ -264,10 +270,31 @@ static error_code_t im_sfc_otp_bl25q128g_write_enable(im_sfc_otp_bl25q128g_sessi
     return session->write_enabled ? IM_OK : IM_ERR_PERMISSION_DENIED;
 }
 
+static error_code_t im_sfc_otp_bl25q128g_update(im_sfc_otp_bl25q128g_session_t *session,
+                                                uint16_t command,
+                                                uint32_t address,
+                                                const uint8_t *buffer,
+                                                uint32_t length)
+{
+    error_code_t ret;
+
+    ret = im_sfc_otp_bl25q128g_write_enable(session);
+    if (ret != IM_OK) {
+        return ret;
+    }
+    ret = im_sfc_otp_bl25q128g_transfer(session, command, address, buffer, NULL, length);
+    if (ret == IM_OK) {
+        ret = im_sfc_otp_bl25q128g_wait_ready(session);
+    }
+    return ((ret == IM_OK) && session->write_enabled) ? IM_ERR_IO : ret;
+}
+
 static error_code_t im_sfc_otp_bl25q128g_read(uint32_t device_id,
-                                      uint32_t region, uint32_t offset,
-                                      uint32_t length, uint8_t *buffer,
-                                      uint32_t timeout_ms)
+                                              uint32_t region,
+                                              uint32_t offset,
+                                              uint32_t length,
+                                              uint8_t *buffer,
+                                              uint32_t timeout_ms)
 {
     im_sfc_otp_bl25q128g_session_t session;
     error_code_t ret;
@@ -285,9 +312,11 @@ static error_code_t im_sfc_otp_bl25q128g_read(uint32_t device_id,
 }
 
 static error_code_t im_sfc_otp_bl25q128g_program(uint32_t device_id,
-                                         uint32_t region, uint32_t offset,
-                                         uint32_t length, const uint8_t *buffer,
-                                         uint32_t timeout_ms)
+                                                 uint32_t region,
+                                                 uint32_t offset,
+                                                 uint32_t length,
+                                                 const uint8_t *buffer,
+                                                 uint32_t timeout_ms)
 {
     im_sfc_otp_bl25q128g_session_t session;
     uint32_t completed = 0U;
@@ -311,17 +340,9 @@ static error_code_t im_sfc_otp_bl25q128g_program(uint32_t device_id,
         if (chunk > length - completed) {
             chunk = length - completed;
         }
-        ret = im_sfc_otp_bl25q128g_write_enable(&session);
-        if (ret != IM_OK) {
-            goto out;
-        }
-        ret = im_sfc_otp_bl25q128g_transfer(&session, BL25Q128G_CMD_SECURITY_PROGRAM,
-                                    (region << 12U) | (offset + completed),
-                                    &buffer[completed], NULL, chunk);
-        if (ret != IM_OK) {
-            goto out;
-        }
-        ret = im_sfc_otp_bl25q128g_wait_ready(&session);
+        ret = im_sfc_otp_bl25q128g_update(&session, BL25Q128G_CMD_SECURITY_PROGRAM,
+                                         (region << 12U) | (offset + completed),
+                                         &buffer[completed], chunk);
         if (ret != IM_OK) {
             goto out;
         }
@@ -333,7 +354,8 @@ out:
 }
 
 static error_code_t im_sfc_otp_bl25q128g_erase(uint32_t device_id,
-                                       uint32_t region, uint32_t timeout_ms)
+                                               uint32_t region,
+                                               uint32_t timeout_ms)
 {
     im_sfc_otp_bl25q128g_session_t session;
     uint8_t buffer[BL25Q128G_OTP_PAGE_SIZE];
@@ -349,16 +371,8 @@ static error_code_t im_sfc_otp_bl25q128g_erase(uint32_t device_id,
         ret = IM_ERR_READ_ONLY;
         goto out;
     }
-    ret = im_sfc_otp_bl25q128g_write_enable(&session);
-    if (ret != IM_OK) {
-        goto out;
-    }
-    ret = im_sfc_otp_bl25q128g_transfer(&session, BL25Q128G_CMD_SECURITY_ERASE,
-                                region << 12U, NULL, NULL, 0U);
-    if (ret != IM_OK) {
-        goto out;
-    }
-    ret = im_sfc_otp_bl25q128g_wait_ready(&session);
+    ret = im_sfc_otp_bl25q128g_update(&session, BL25Q128G_CMD_SECURITY_ERASE,
+                                     region << 12U, NULL, 0U);
     if (ret != IM_OK) {
         goto out;
     }
@@ -382,8 +396,9 @@ out:
 }
 
 static error_code_t im_sfc_otp_bl25q128g_is_locked(uint32_t device_id,
-                                           uint32_t region, bool *locked_out,
-                                           uint32_t timeout_ms)
+                                                   uint32_t region,
+                                                   bool *locked_out,
+                                                   uint32_t timeout_ms)
 {
     im_sfc_otp_bl25q128g_session_t session;
     error_code_t ret;
@@ -400,7 +415,8 @@ static error_code_t im_sfc_otp_bl25q128g_is_locked(uint32_t device_id,
 }
 
 static error_code_t im_sfc_otp_bl25q128g_lock(uint32_t device_id,
-                                      uint32_t region, uint32_t timeout_ms)
+                                              uint32_t region,
+                                              uint32_t timeout_ms)
 {
     im_sfc_otp_bl25q128g_session_t session;
     uint8_t expected;
@@ -414,23 +430,16 @@ static error_code_t im_sfc_otp_bl25q128g_lock(uint32_t device_id,
     if (im_sfc_otp_bl25q128g_locked(&session, region)) {
         goto out;
     }
-    expected = session.status1 | (uint8_t)(1U << (region + 2U));
-    ret = im_sfc_otp_bl25q128g_write_enable(&session);
-    if (ret != IM_OK) {
-        goto out;
-    }
-    ret = im_sfc_otp_bl25q128g_transfer(&session, BL25Q128G_CMD_WRITE_STATUS1,
-                                0U, &expected, NULL, 1U);
-    if (ret != IM_OK) {
-        goto out;
-    }
-    ret = im_sfc_otp_bl25q128g_wait_ready(&session);
+    expected = (uint8_t)((session.status1 & BL25Q128G_STATUS1_WRITABLE) |
+                         (1U << (region + 2U)));
+    ret = im_sfc_otp_bl25q128g_update(&session, BL25Q128G_CMD_WRITE_STATUS1,
+                                     0U, &expected, 1U);
     if (ret != IM_OK) {
         goto out;
     }
     ret = im_sfc_otp_bl25q128g_transfer(&session, IM_SFC_NOR_CMD_READ_STATUS_1,
                                 0U, NULL, &actual, 1U);
-    if ((ret == IM_OK) && (actual != expected)) {
+    if ((ret == IM_OK) && ((actual & BL25Q128G_STATUS1_WRITABLE) != expected)) {
         ret = IM_ERR_IO;
     }
 

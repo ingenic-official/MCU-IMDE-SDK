@@ -103,6 +103,18 @@ error_code_t hal_pm_deinit(void);
 error_code_t hal_pm_get_capabilities(hal_pm_capabilities_t *capabilities_out);
 
 /**
+ * @brief Switch LPCLK/RTCLK between CPM and ROSC2.
+ *
+ * On V1 this completes the cross-core clock handshake with V0. The caller must
+ * park V0 with only the CCU host-notify and systick timer IRQs enabled when
+ * requesting the ROSC2 source.
+ *
+ * @param to_cpm true selects the CPM-derived clocks; false selects ROSC2.
+ * @return IM_OK on success, otherwise a HAL/AON error.
+ */
+error_code_t hal_pm_set_clk_source(bool to_cpm);
+
+/**
  * @brief Enter a supported low-power mode through the HAL dispatcher.
  *
  * @param mode Low-power mode to enter; ACTIVE, POWER_OFF, and COUNT are invalid.
@@ -111,6 +123,10 @@ error_code_t hal_pm_get_capabilities(hal_pm_capabilities_t *capabilities_out);
  *         mode-specific HAL error.
  * @note Call from task context after hal_pm_init(); not reentrant. Check
  *       hal_pm_get_capabilities() before requesting a mode.
+ * @note Whenever a mode requires a V0-involved LPCLK/RTCLK switch, the caller
+ *       must park V0 with only its CCU host-notify and systick timer IRQs able
+ *       to wake it. HAL PM and AON HAL do not mask unrelated PLIC sources or
+ *       clear unrelated pending interrupts.
  * @note LIGHT_PD: on V0, V1 must publish HAL_AON_PM_HANDSHAKE_CTX_SAVE first,
  *       otherwise this returns IM_ERR_INVALID_STATE.
  * @note RETENTION/DEEP_SLEEP/HIBERNATE: V0 SRAM-only builds only.
@@ -126,6 +142,8 @@ error_code_t hal_pm_enter_mode(int mode, const hal_pm_request_config_t *cfg);
  *         mode-specific HAL error.
  * @note Call from task context; must pair with a successful
  *       hal_pm_enter_mode(); not reentrant.
+ * @note If the exit path switches LPCLK/RTCLK back to CPM through the V0/V1
+ *       handshake, the same caller-owned V0 wake-source precondition applies.
  * @note LIGHT_PD: V0 may run this as the wake companion for a V1-originated
  *       transaction; the context-free path is used when no local context was
  *       saved.

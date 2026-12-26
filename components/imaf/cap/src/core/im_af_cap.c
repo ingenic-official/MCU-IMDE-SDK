@@ -10,6 +10,23 @@
      IM_AF_CAP_OUTPUT_PROCESSED | IM_AF_CAP_OUTPUT_PROCESSED_FOR_VI)
 
 static im_af_cap_session_t *g_cap_session;
+/* Serialize session and stream lifecycle transitions in task context. */
+static unsigned int g_cap_lifecycle_gate;
+static unsigned int g_cap_refs;
+static unsigned int g_cap_start_refs;
+static bool g_cap_deinit_pending;
+
+static void im_af_cap_lifecycle_lock(void)
+{
+    while (__atomic_exchange_n(&g_cap_lifecycle_gate, 1U, __ATOMIC_ACQUIRE) != 0U) {
+        os_msleep(1u);
+    }
+}
+
+static void im_af_cap_lifecycle_unlock(void)
+{
+    __atomic_store_n(&g_cap_lifecycle_gate, 0U, __ATOMIC_RELEASE);
+}
 
 im_af_cap_session_t *im_af_cap_session_get(void)
 {
@@ -84,7 +101,7 @@ int im_af_cap_cfg_default(im_af_cap_cfg_t *cfg)
     cfg->format.sample_format = IM_AF_SAMPLE_S16LE;
     cfg->loop_enabled = false;
     cfg->frames_per_period = 320u;
-    cfg->periods_per_buffer = 5u;
+    cfg->periods_per_buffer = 20u;
     cfg->cap_output_mask = 0u;
     cfg->audio_3a.enabled = false;
     cfg->audio_3a.loop_cap_diff_ms = 20;
@@ -168,7 +185,7 @@ int im_af_cap_unsubscribe(im_af_cap_frame_cb callback, void *user_data)
     return IM_AF_OK;
 }
 
-int im_af_cap_start(void)
+static int im_af_cap_start_impl(void)
 {
     im_af_cap_session_t *cap = im_af_cap_session_get();
     int ret;
@@ -218,7 +235,7 @@ int im_af_cap_start(void)
     return IM_AF_OK;
 }
 
-int im_af_cap_stop(void)
+static int im_af_cap_stop_impl(void)
 {
     im_af_cap_session_t *cap = im_af_cap_session_get();
     int ret;
@@ -251,7 +268,7 @@ int im_af_cap_stop(void)
     return ret;
 }
 
-int im_af_cap_init(const im_af_cap_cfg_t *cfg)
+static int im_af_cap_init_impl(const im_af_cap_cfg_t *cfg)
 {
     im_af_cap_session_t *cap;
     uint32_t buffer_frames;
@@ -350,7 +367,7 @@ out_free:
     return ret;
 }
 
-int im_af_cap_deinit(void)
+static int im_af_cap_deinit_impl(void)
 {
     im_af_cap_session_t *cap = im_af_cap_session_get();
     int ret;
@@ -358,7 +375,7 @@ int im_af_cap_deinit(void)
     if (cap == NULL) {
         return IM_AF_OK;
     }
-    ret = im_af_cap_stop();
+    ret = im_af_cap_stop_impl();
     if (ret != IM_AF_OK) {
         return ret;
     }
@@ -381,4 +398,77 @@ int im_af_cap_deinit(void)
     g_cap_session = NULL;
     free(cap);
     return IM_AF_OK;
+}
+
+int im_af_cap_init(const im_af_cap_cfg_t *cfg)
+{
+    int ret = IM_AF_OK;
+
+    im_af_cap_lifecycle_lock();
+    if (g_cap_deinit_pending) {
+        ret = IM_AF_ERR_BUSY;
+    } else if (g_cap_refs == 0U) {
+        ret = im_af_cap_init_impl(cfg);
+    }
+    if (ret == IM_AF_OK) {
+        ++g_cap_refs;
+    }
+    im_af_cap_lifecycle_unlock();
+    return ret;
+}
+
+int im_af_cap_deinit(void)
+{
+    int ret = IM_AF_OK;
+
+    im_af_cap_lifecycle_lock();
+    if (g_cap_refs > 1U) {
+        --g_cap_refs;
+    } else if (g_cap_refs == 1U) {
+        /* The final owner can deinit without stopping the stream first. */
+        g_cap_deinit_pending = true;
+        ret = im_af_cap_deinit_impl();
+        if (ret == IM_AF_OK) {
+            g_cap_refs = 0U;
+            g_cap_start_refs = 0U;
+            g_cap_deinit_pending = false;
+        }
+    }
+    im_af_cap_lifecycle_unlock();
+    return ret;
+}
+
+int im_af_cap_start(void)
+{
+    int ret = IM_AF_OK;
+
+    im_af_cap_lifecycle_lock();
+    if (g_cap_deinit_pending) {
+        ret = IM_AF_ERR_BUSY;
+    } else if (g_cap_start_refs == 0U) {
+        ret = im_af_cap_start_impl();
+    }
+    if (ret == IM_AF_OK) {
+        ++g_cap_start_refs;
+    }
+    im_af_cap_lifecycle_unlock();
+    return ret;
+}
+
+int im_af_cap_stop(void)
+{
+    int ret = IM_AF_OK;
+
+    im_af_cap_lifecycle_lock();
+    if (g_cap_start_refs > 1U) {
+        --g_cap_start_refs;
+    } else {
+        /* With no start references this can still clean up a failed start. */
+        ret = im_af_cap_stop_impl();
+        if (ret == IM_AF_OK) {
+            g_cap_start_refs = 0U;
+        }
+    }
+    im_af_cap_lifecycle_unlock();
+    return ret;
 }

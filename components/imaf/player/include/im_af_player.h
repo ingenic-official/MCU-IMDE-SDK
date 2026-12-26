@@ -34,8 +34,8 @@ typedef enum {
  * @brief Source type used by a player task.
  */
 typedef enum {
-    IM_AF_PLAYER_SOURCE_FILE = 0,   /**< PCM, WAV, MP3, or Opus file source. */
-    IM_AF_PLAYER_SOURCE_STREAM = 1, /**< Application-fed live stream source. */
+    IM_AF_PLAYER_SOURCE_FILE = 0,   /**< PCM, WAV, MP3, Opus, or APE file source. */
+    IM_AF_PLAYER_SOURCE_STREAM = 1, /**< Application-fed live encoded or PCM stream. */
 } im_af_player_source_type_t;
 
 /**
@@ -45,6 +45,7 @@ typedef enum {
     IM_AF_PLAYER_STREAM_TYPE_PCM = 0, /**< Interleaved PCM bytes. */
     IM_AF_PLAYER_STREAM_TYPE_MP3,     /**< MP3 bitstream decoded inside Player. */
     IM_AF_PLAYER_STREAM_TYPE_OPUS,    /**< Ogg or framed Opus decoded inside Player. */
+    IM_AF_PLAYER_STREAM_TYPE_APE,     /**< APE file bytes decoded inside Player. */
 } im_af_player_stream_type_t;
 
 /**
@@ -55,6 +56,7 @@ typedef enum {
     IM_AF_PLAYER_FILE_TYPE_WAV,     /**< WAV file with format in its header. */
     IM_AF_PLAYER_FILE_TYPE_MP3,     /**< MP3 file decoded inside Player. */
     IM_AF_PLAYER_FILE_TYPE_OPUS,    /**< Standard Ogg Opus file. */
+    IM_AF_PLAYER_FILE_TYPE_APE,     /**< Monkey's Audio APE file decoded inside Player. */
 } im_af_player_file_type_t;
 
 /**
@@ -367,17 +369,20 @@ int im_af_player_write(im_af_player_handle_t handle, const void *data,
  */
 bool im_af_player_is_initialized(void);
 /**
- * @brief Initialize the player subsystem.
- * @param cfg Global configuration; NULL selects the built-in defaults.
+ * @brief Initialize or retain the player subsystem.
+ * @param cfg Configuration for the first successful init; NULL selects defaults.
+ *            Later calls retain the existing configuration.
  * @return IM_AF_OK on success, or an im_af_err_t value on failure.
- * @note Repeated initialization is idempotent while the subsystem is active.
+ * @note Pair every successful call with im_af_player_deinit().
+ *       Call from task context.
  */
 int im_af_player_init(const im_af_player_cfg_t *cfg);
 /**
- * @brief Deinitialize the player subsystem.
- * @return IM_AF_OK on success, IM_AF_ERR_BUSY while tasks remain, or a device
- *         cleanup error. After cleanup begins, failed calls retain resources
- *         for a later deinit retry and the player is no longer ready for tasks.
+ * @brief Release one player reference; only the last call shuts it down.
+ * @return IM_AF_OK on success, IM_AF_ERR_BUSY if the last reference still has
+ *         open tasks, or a device cleanup error.
+ * @note Close the caller's tasks before releasing its reference. A failed
+ *       final deinit retains the reference for retry. Call from task context.
  */
 int im_af_player_deinit(void);
 

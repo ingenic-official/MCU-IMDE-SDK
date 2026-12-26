@@ -1,5 +1,6 @@
 # GPIO 模拟 SPI 示例
 
+[English](README.en.md) | 中文
 ## 示例功能
 
 本示例演示如何通过 GPIO 模拟 SPI 主机，并通过统一 SPI 设备接口完成传输。程序将 GPIO SPI 后端注册为总线 `10`，执行一笔 8 bit、SPI Mode 0 的全双工传输，然后校验接收数据。
@@ -23,11 +24,10 @@ im_spi_device_close();
 ### 测试环境
 
 先检查板级配置里是否将下述引脚配置成对应功能，并检查spl。
-
+pc0~3配置为普通gpio引脚。
 
 | 项目 | 当前配置 |
 | --- | --- |
-| 目标板卡 | `G32S107_SK_FULL_8910` |
 | 调试串口 | `UART0`，115200 bps |
 | GPIO SPI | 启用 |
 | 硬件 SPI 驱动 | 关闭 |
@@ -49,10 +49,9 @@ im_spi_device_close();
 运行前需要将 **PC2（MOSI）与 PC3（MISO）直接短接**。CS 和 CLK 可以连接逻辑分析仪观察，但回环校验本身不要求连接到其他设备。
 
 示例运行时申请 PC0 至 PC3，并临时切换为 GPIO 功能；完成传输或发生错误后，
-会恢复各引脚原有功能并释放申请。当前 defconfig 关闭了
-`CONFIG_DRIVER_SPI`，因此板级 pinmux 不会预先保留 PC0～PC3。不要在该示例中
-同时启用硬件 SPI 驱动，除非已经调整板级引脚所有权，否则应用申请这些引脚
-时可能得到 `IM_ERR_BUSY`。
+会恢复各引脚原有功能并释放申请。G32S10 示例 defconfig 关闭了
+`CONFIG_DRIVER_SPI`；如果启用硬件 SPI 驱动，应确认板级配置没有占用这些
+GPIO，否则应用申请引脚时可能得到 `IM_ERR_BUSY`。
 
 在其他板卡上运行时，需要同时修改 `main/main.c` 中的引脚定义，并确认这些
 引脚没有被 BSP 或其他驱动占用。
@@ -78,7 +77,6 @@ tools/imde/bin/imde --no-preset -B build/gpio_spi_example \
 ```text
 CONFIG_DRIVER_GPIO_SPI=y
 CONFIG_MIDDLEWARE_SPI=y
-# CONFIG_DRIVER_SPI is not set
 ```
 
 固件位于 `build/gpio_spi_example/artifacts/g32s10_v1.bin`，其中已经按当前

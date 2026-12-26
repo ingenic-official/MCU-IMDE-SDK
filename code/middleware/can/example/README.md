@@ -1,5 +1,6 @@
 # CAN Middleware 示例
 
+[English](README.en.md) | 中文
 本目录中的示例程序演示一次完整的 Classic CAN 传输：
 
 ```text
@@ -32,14 +33,14 @@ CAN0 TX  ->  CAN 总线与外部收发器  ->  CAN1 RX
 在 SDK 工程根目录执行：
 
 ```sh
-tools/imde/bin/imde use-defconfig <支持目标板卡的-defconfig>
+tools/imde/bin/imde use-defconfig code/middleware/can/example/g32s10_can_example_defconfig
 tools/imde/bin/imde menuconfig
 tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/can/example configure
 tools/imde/bin/imde build
 ```
 
-公开版不附带依赖内部测试板的 CAN defconfig。请先选用实际硬件对应的公开 defconfig，再在
-`menuconfig` 中使能 `CONFIG_DRIVER_CAN`、`CONFIG_MIDDLEWARE_CAN` 和本文要求的中断配置。
+示例 defconfig 会使能 `CONFIG_DRIVER_CAN` 和 `CONFIG_MIDDLEWARE_CAN`，但板级配置
+仍由 `menuconfig` 选择。请根据待测硬件选择匹配的板级配置。
 
 `SDK_APP_DIR` 会选择 `example/main/main.c`，替代默认的
 `main/core_v1/main.c`；板级启动代码仍使用 `main/core_v1/init.c`。
@@ -66,6 +67,7 @@ code/middleware/can/
 └── example/
     ├── CMakeLists.txt
     ├── README.md
+    ├── g32s10_can_example_defconfig
     └── main/
         ├── CMakeLists.txt
         └── main.c

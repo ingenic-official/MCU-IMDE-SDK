@@ -1,3 +1,8 @@
+/**
+ * @file im_record_cfg.c
+ * @brief Defaults and persistence for recording settings.
+ */
+
 #include <string.h>
 #include "im_record_cfg.h"
 #include "json_utils.h"
@@ -9,7 +14,7 @@
 static im_record_cfg_t g_record_config = {0};
 static int g_record_config_loaded = 0;
 
-/** @brief Initialize the default recording configuration. */
+/** @brief Default recording configuration. */
 static void init_default_config(void)
 {
     memset(&g_record_config, 0, sizeof(g_record_config));
@@ -261,7 +266,7 @@ static int load_record_config(void)
                 valid_for_vi_file_time->valueint;
         }
     } else {
-        /* Older configurations lack this field; reuse the processed audio duration. */
+        /** Use the processed audio duration when the voice interaction duration field is absent. */
         g_record_config.valid_for_vi_file_time = g_record_config.valid_file_time;
     }
 

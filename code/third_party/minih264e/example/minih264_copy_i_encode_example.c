@@ -23,7 +23,7 @@
 
 #include "minih264e.h"
 
-/* G32S107 EVB 的 SD 卡挂载点。 */
+/* SD 卡挂载点，须与所选 BSP 注册的设备和分区一致。 */
 #define SD_MOUNT        "/mscblk1p0"
 #define INPUT_FILE      SD_MOUNT "/ui_vga_90f.yuv"
 #define OUTPUT_H264     SD_MOUNT "/minih264_ui_vga_90f_ip.h264"

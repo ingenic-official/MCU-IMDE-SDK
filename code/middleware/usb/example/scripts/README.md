@@ -1,5 +1,6 @@
 # USB Accessory AOA 测试
 
+[English](README.en.md) | 中文
 [返回 USB 示例](../README.md)
 
 `host_accessory_test.py` 用于验证 Android Open Accessory（AOA）gadget 的

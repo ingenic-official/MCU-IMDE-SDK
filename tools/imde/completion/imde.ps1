@@ -95,6 +95,16 @@ $imdeCompleter = {
                 Invoke-ImdeCompletionValues -Kind 'property' -Prefix $wordToComplete
             }
         }
+        'edit-spl' {
+            $editSplPrevious = if ($wordToComplete -eq '' -and $words.Count -gt ($subcommandIndex + 1)) { $words[-1] } else { $previous }
+            if ($editSplPrevious -in @('--input','-i','--output','-o')) {
+                [System.Management.Automation.CompletionCompleters]::CompleteFilename($wordToComplete)
+            } elseif ($editSplPrevious -notin @('--divider','--smp','--ce','--timing','--descriptor','--field')) {
+                foreach ($value in @('--input','-i','--output','-o','--divider','--smp','--ce','--timing','--descriptor','--field','--force','--json','--help','-h')) {
+                    if ($value.StartsWith($wordToComplete)) { $value }
+                }
+            }
+        }
         'fs' {
             $argumentCount = $words.Count - ($subcommandIndex + 1)
             $fsCommand = if ($words.Count -gt ($subcommandIndex + 1)) { $words[$subcommandIndex + 1] } else { '' }

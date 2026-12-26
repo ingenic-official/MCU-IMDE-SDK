@@ -1,13 +1,16 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include "im_config.h"
 #include "im_log.h"
 #include "im_ae.h"
 #include "im_vf_camera.h"
 #include "smart_track_ae.h"
 #include "smart_track_vf.h"
+#if defined(CONFIG_APP_SMART_TRACK_PRODUCT)
+#include "smart_track_model_loader.h"
+#endif
 
-#define SMART_TRACK_AE_LOSS_HOLD_FRAMES 10
 #define SMART_TRACK_AE_HIGH_LIGHT_HEAD_MAX 170
 #define SMART_TRACK_AE_HIGH_LIGHT_HEAD_MIN 145
 #define SMART_TRACK_AE_HIGH_LIGHT_PERSON_HEAD_GAP_MAX 85
@@ -182,8 +185,6 @@ static void jz_smart_track_ae_log(const char *scene_name, const im_ae_result_t *
 
 void jz_smart_track_ae_init(void)
 {
-    im_ae_cfg_t cfg;
-    im_ae_cfg_init_param_t param;
     error_code_t ret;
 
     if (g_smart_track_ae_ready) {
@@ -197,54 +198,40 @@ void jz_smart_track_ae_init(void)
         return;
     }
 
-    ret = im_ae_get_default_cfg(&cfg);
-    if (ret != IM_OK) {
-        IM_LOGE("smart track ae default cfg failed ret=%d\n", (int)ret);
-        g_smart_track_ae_ctx = NULL;
-        return;
+#if defined(CONFIG_APP_SMART_TRACK_PRODUCT)
+    {
+        smart_track_model_buf_t model = {0};
+        im_ae_buf_init_param_t param = {0};
+
+        if (smart_track_model_flash_init() == IM_OK &&
+            smart_track_model_load(SMART_TRACK_MODEL_NAME_AE_CFG, &model) == IM_OK) {
+            param.cfg_buf = model.data;
+            param.cfg_buf_size = model.size;
+        } else {
+            /* IMAE logs the missing buffer and runs on its built-in tables. */
+            IM_LOGE("smart track ae config entry %s unavailable, use built-in tables\n",
+                    SMART_TRACK_MODEL_NAME_AE_CFG);
+        }
+        param.sensor_id = (int)SMART_TRACK_AE_SENSOR_ID;
+        param.camera_handle = jz_smart_track_vf_get_camera_handle();
+        param.raw_rotation = IM_AE_RAW_ROT_0;
+
+        ret = im_ae_init_from_buf(g_smart_track_ae_ctx, &param);
+        smart_track_model_unload(&model);
     }
+#else
+    {
+        im_ae_ini_init_param_t param = {0};
 
-    /* Thresholds and timing carried over from the FPGA bring-up table. */
-    cfg.normal_th = 110U;
-    cfg.low_light_th = 70U;
-    cfg.high_light_th = 120U;
-    cfg.backlight_target_delta = 30U;
-    cfg.frontlight_target_delta = 30U;
-    cfg.deadband = 15U;
-    cfg.low_light_deadband = 50U;
-    cfg.ae_max_rise_ratio_x1000 = 2000U;
-    cfg.ae_max_fall_ratio_x1000 = 1300U;
-    cfg.scene_enter_frames = 3U;
-    cfg.scene_exit_frames = 3U;
-    cfg.low_light_luma_enter = 40U;
-    cfg.low_light_luma_exit = 60U;
-    cfg.low_light_ag_enter = 10000U;
-    cfg.low_light_ag_exit = 6000U;
-    cfg.high_light_luma_enter = 170U;
-    cfg.high_light_luma_exit = 145U;
-    cfg.high_light_exp_enter = 150U;
-    cfg.high_light_ag_enter = 1200U;
+        param.cfg_path = SMART_TRACK_AE_CFG_INI_PATH;
+        param.sensor_id = (int)SMART_TRACK_AE_SENSOR_ID;
+        param.camera_handle = jz_smart_track_vf_get_camera_handle();
+        param.raw_rotation = IM_AE_RAW_ROT_0;
 
-    /* No obj: meter the middle band of the frame, 25% off the top and 10% off
-     * each side, matching the old full-frame crop. */
-    cfg.no_obj_edge.pct.ul_x_pct = 10U;
-    cfg.no_obj_edge.pct.ul_y_pct = 25U;
-    cfg.no_obj_edge.pct.br_x_pct = 10U;
-    cfg.no_obj_edge.pct.br_y_pct = 0U;
-    cfg.no_obj_edge.dir = IM_AE_RECT_EDGE_IN;
+        ret = im_ae_init_from_ini(g_smart_track_ae_ctx, &param);
+    }
+#endif
 
-    /* Keep the last trusted rect while a tracked obj is briefly missing. */
-    cfg.meter_track_enable = true;
-    cfg.meter_switch.enter_frames = 1U;
-    cfg.meter_switch.exit_frames = SMART_TRACK_AE_LOSS_HOLD_FRAMES;
-    cfg.meter_switch.wait_action = IM_AE_METER_WAIT_KEEP_RECT;
-
-    param.cfg = &cfg;
-    param.sensor_id = (int)SMART_TRACK_AE_SENSOR_ID;
-    param.camera_handle = jz_smart_track_vf_get_camera_handle();
-    param.raw_rotation = IM_AE_RAW_ROT_0;
-
-    ret = im_ae_init_from_cfg(g_smart_track_ae_ctx, &param);
     if (ret != IM_OK) {
         IM_LOGE("smart track ae init failed ret=%d\n", (int)ret);
         g_smart_track_ae_ctx = NULL;

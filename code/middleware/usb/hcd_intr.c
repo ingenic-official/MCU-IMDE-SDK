@@ -1661,10 +1661,11 @@ static void dwc2_hc_n_intr(struct dwc2_hsotg *hsotg, int chnum)
 	hcintraw = dwc2_readl(hsotg, HCINT(chnum));
 	hcintmsk = dwc2_readl(hsotg, HCINTMSK(chnum));
 	hcint = hcintraw & hcintmsk;
-	/* HCINTn 为写 1 清零：必须写回含被屏蔽位的原始值，否则锁存的
-	 * 屏蔽位永不清除，HCINT 残留会让下次中断的 chan->hcint 误判
-	 * halt 原因；hcint 仅用于软件分发 */
-	dwc2_writel(hsotg, hcintraw, HCINT(chnum));
+	/*
+	 * HCINTn is write-one-to-clear. Clear the enabled events handled by
+	 * this pass; chan->hcint keeps the raw snapshot for DMA halt decoding.
+	 */
+	dwc2_writel(hsotg, hcint, HCINT(chnum));
 
 	if (!chan) {
 		printf("## hc_ptr_array for channel is NULL ##\n");

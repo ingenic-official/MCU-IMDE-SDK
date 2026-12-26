@@ -1,8 +1,10 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.24)
 
 set(SDK_PROJECT_NAME "main")
 set(SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
-set(SDK_DOT_CONFIG "${SDK_ROOT}/.config")
+if(NOT DEFINED SDK_DOT_CONFIG)
+    set(SDK_DOT_CONFIG "${SDK_ROOT}/.config")
+endif()
 set(SDK_SYNC_CONFIG_SCRIPT "${SDK_ROOT}/tools/imde/config/sync_config.py")
 set(SDK_GENERATED_CONFIG_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/config")
 set(SDK_GENERATED_CONFIG_HEADER "${SDK_GENERATED_CONFIG_DIR}/sdk_config.h")
@@ -47,6 +49,10 @@ endif()
 
 include("${SDK_GENERATED_CONFIG_CMAKE}")
 
+if((NOT DEFINED SDK_APP_DIR OR SDK_APP_DIR STREQUAL "") AND CONFIG_APP_GIMBAL)
+    set(SDK_APP_DIR "app/app_gimbal")
+endif()
+
 sdk_resolve_config_file(SDK_SELECTED_TOOLCHAIN_FILE
     CONFIG_SDK_CMAKE_TOOLCHAIN_FILE
     "CMake toolchain file")
@@ -54,7 +60,19 @@ if(NOT CMAKE_TOOLCHAIN_FILE)
     set(CMAKE_TOOLCHAIN_FILE "${SDK_SELECTED_TOOLCHAIN_FILE}" CACHE FILEPATH "Toolchain file selected by Kconfig")
 endif()
 
-project(${SDK_PROJECT_NAME} LANGUAGES C ASM)
+set(_sdk_languages C ASM)
+if(CONFIG_THIRD_PARTY_CPP17)
+    if(CONFIG_OS_FREERTOS_USE_HEAP4)
+        message(FATAL_ERROR
+            "CONFIG_THIRD_PARTY_CPP17 requires the SDK newlib heap. "
+            "Disable CONFIG_OS_FREERTOS_USE_HEAP4 before enabling C++17.")
+    endif()
+    list(APPEND _sdk_languages CXX)
+    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+endif()
+project(${SDK_PROJECT_NAME} LANGUAGES ${_sdk_languages})
 
 # Resolve the host Python 3 used by build-time codegen scripts (prefers the
 # developer's own interpreter, falls back to the bundled one). Must run before

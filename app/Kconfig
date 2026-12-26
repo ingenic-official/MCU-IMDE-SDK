@@ -24,7 +24,8 @@ config APPLICATION_COMMON_UI
     select MIDDLEWARE_INPUT
     select MIDDLEWARE_LVGL
     select MIDDLEWARE_LVGL_V8
-    select DEVICE_LCD_TFT050_V30A05T
+    select DEVICE_LCD_TFT050_V30A05T if !BOARD_G32S105_EVB
+    select DEVICE_LCD_FW070TFT_V40M12 if BOARD_G32S105_EVB
     select DEVICE_TOUCH_GT9XX
     select DFS
     default n
@@ -41,13 +42,17 @@ config APPLICATION_HOME
     select APPLICATION_STATUS_BAR
     default n
 
-# Optional home page placeholder entries. TTS is also shown when APP_TTS is
-# enabled, in which case it opens the text reader application.
-config APP_HOME_ENTRY_AUDIO
-    bool "Home entry: audio (placeholder)"
+config APP_HOME_SHOW_UNAVAILABLE
+    bool "Show unavailable camera, tracking and TTS entries"
     depends on APPLICATION_HOME
-    default n
+    default y
+    help
+      Keep the existing home shortcuts even when these applications are not
+      built; selecting one opens the unsupported page. Disable this to show
+      these shortcuts only when their applications are enabled, regardless of
+      screen orientation.
 
+# Optional home page placeholder for scan code.
 config APP_HOME_ENTRY_SCANCODE
     bool "Home entry: scan code (placeholder)"
     depends on APPLICATION_HOME

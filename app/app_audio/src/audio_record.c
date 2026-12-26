@@ -1,3 +1,8 @@
+/**
+ * @file audio_record.c
+ * @brief PCM capture, recording file rotation, and time-based file operations.
+ */
+
 #include <os.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,7 +21,7 @@
 #define AUDIO_RECORD_BUFFER_LEN (320 * 500)
 
 typedef struct audio_file {
-    int save_audio_file;
+    int save_audio_file; /**< 0 to discard capture frames; 1 to save enabled outputs. */
     bool files_opened;
     uint64_t cap_bytes;
     uint64_t loop_bytes;
@@ -149,10 +154,12 @@ static void record_set_save_status(int status)
 }
 
 /**
- * @brief  Parse the date out of a directory name (audio_20250101 -> 2025,1,1)
- * @param  dir_name  Directory name (e.g. audio_20250101)
- * @param  year/month/day Output: year, month, day
- * @return 0 on success, -1 on failure
+ * @brief Parse a recording directory name such as audio_20250101.
+ * @param dir_name Name of the recording directory.
+ * @param[out] year Parsed year.
+ * @param[out] month Parsed month.
+ * @param[out] day Parsed day.
+ * @return 3 when all fields are parsed; otherwise the scan result, or -1 for a null argument.
  */
 static int parse_dir_date(const char *dir_name, int *year, int *month, int *day)
 {
@@ -161,12 +168,6 @@ static int parse_dir_date(const char *dir_name, int *year, int *month, int *day)
     return sscanf(dir_name, "audio_%4d%2d%2d", year, month, day);
 }
 
-/**
- * @brief  Parse the full timestamp out of a file name (audio_loop_10s_20250101000517.pcm -> 20250101000517)
- * @param  file_name  File name (e.g. audio_loop_10s_20250101000517.pcm)
- * @param  timestamp  Output: 14-digit timestamp (YYYYMMDDHHMMSS)
- * @return 0 on success, -1 on failure
- */
 int parse_file_timestamp(const char *file_name, long long *timestamp)
 {
     if (file_name == NULL || timestamp == NULL)
@@ -180,10 +181,10 @@ int parse_file_timestamp(const char *file_name, long long *timestamp)
 }
 
 /**
- * @brief  Convert a time range into timestamp bounds (2025-01-01 hour 00 -> 20250101000000)
- * @param  range      Time range (year, month, day, hour)
- * @param  is_start   Start bound (true = 00:00:00, false = 59:59:59)
- * @return The matching 14-digit timestamp
+ * @brief Form a decimal timestamp from a calendar hour.
+ * @param range Year, month, day, and hour.
+ * @param is_start Nonzero for the first second of the hour; 0 for the last second.
+ * @return Timestamp in YYYYMMDDHHMMSS format.
  */
 static long long range_to_timestamp(time_range_t *range, int is_start)
 {
@@ -239,8 +240,8 @@ void im_set_record_start_status(int status)
 }
 
 /**
- * @brief Notify the UI that record saving finished
- * @param status 0 - failed, 1 - success
+ * @brief Send a recording save result to the UI.
+ * @param status 0 to report failure; 1 to report success.
  */
 static void im_audio_record_send_save_result(int status)
 {
@@ -485,13 +486,6 @@ int im_get_pcm_files_in_range(time_range_t start, time_range_t end, char file_li
     return file_count;
 }
 
-/**
- * @brief Delete the PCM files inside a time range
- * @param start Start of the time range
- * @param end End of the time range
- * @param max_delete Max files deleted per call (0 means unlimited)
- * @return Number of deleted files (-1 on failure, the reason is logged)
- */
 int im_delete_pcm_files_in_range(time_range_t start, time_range_t end, int max_delete)
 {
     if (max_delete < 0) {
@@ -690,7 +684,10 @@ int im_parse_audio_file(const char *file_name, char *full_path, size_t path_len)
 }
 
 /**
- * @brief Record service data callback: copy the audio frame data into the loop buffer
+ * @brief Queue a captured PCM frame and its output type for the recording worker.
+ * @param output_mask Capture output that produced the frame.
+ * @param frame Capture frame to enqueue.
+ * @param user_data Unused callback context.
  */
 static void record_data_cb(im_af_cap_output_t output_mask,
                            const im_af_frame_t *frame, void *user_data)
@@ -767,6 +764,9 @@ void im_audio_record_process(void *arg)
     char *audio_data = arg;
     audio_record_frame_info_t info;
 
+    /** Shutdown waits for the worker to report its idle state rather than joining the detached thread. */
+    os_thread_detach(NULL);
+
     while (record_status == AUDIO_RUN_RUNNING) {
         os_mutex_lock(&record_buff.mutex);
         if (!audio_file.save_audio_file) {
@@ -782,7 +782,7 @@ void im_audio_record_process(void *arg)
             continue;
         }
 
-        /* Callback publishes the header and payload together under this lock. */
+        /** The capture callback writes the header and payload together under this mutex. */
         ring_buffer_read(&record_buff.reader, &info, sizeof(info));
         if (info.bytes == 0u || info.bytes > record_buff.frame_capacity ||
             ring_buffer_used_size(&record_buff.reader) < info.bytes) {
@@ -812,14 +812,13 @@ int im_audio_record_start(void)
     uint32_t period_bytes;
     char *audio_data;
     int ret;
-    thread_ptr_t thread;
 
     if (record_status != AUDIO_RUN_INIT) {
         IM_LOGI("record already started\n");
         return -1;
     }
 
-    /* audio_app currently uses the default cap format and period. */
+    /** Size each queued frame for one period of the default capture format. */
     im_af_cap_cfg_default(&cap_cfg);
     frame_bytes = im_af_frame_bytes(&cap_cfg.format);
     period_bytes = cap_cfg.frames_per_period * frame_bytes;
@@ -836,11 +835,19 @@ int im_audio_record_start(void)
     record_buff.frame_capacity = period_bytes;
     im_record_cfg_init();
 
-    im_af_cap_subscribe(record_data_cb, NULL);
+    ret = im_af_cap_subscribe(record_data_cb, NULL);
+    if (ret != IM_AF_OK) {
+        im_record_buffer_release();
+        free(audio_data);
+        return ret;
+    }
     im_audio_run_status_set(&record_status, AUDIO_RUN_RUNNING, RECORD_SERVICE_NAME);
-    thread = os_thread_create(RECORD_SERVICE_NAME, 16 * 1024, im_audio_record_process, audio_data);
-    if (thread != NULL) {
-        os_thread_detach(thread);
+    if (os_thread_create(RECORD_SERVICE_NAME, 16 * 1024, im_audio_record_process, audio_data) == NULL) {
+        im_af_cap_unsubscribe(record_data_cb, NULL);
+        im_record_buffer_release();
+        free(audio_data);
+        im_audio_run_status_set(&record_status, AUDIO_RUN_INIT, RECORD_SERVICE_NAME);
+        return IM_AF_ERR_NO_RESOURCE;
     }
 
     return 0;
@@ -852,10 +859,11 @@ int im_audio_record_stop(void)
         return 0;
     }
 
-    im_audio_run_status_set(&record_status, AUDIO_RUN_STOP, RECORD_SERVICE_NAME);
-    record_set_save_status(0);
-    im_af_cap_unsubscribe(record_data_cb, NULL);
-    im_audio_run_status_wait(&record_status, AUDIO_RUN_INIT, AUDIO_EXIT_TIMEOUT_MS, RECORD_SERVICE_NAME);
-
-    return 0;
+    if (record_status == AUDIO_RUN_RUNNING) {
+        im_audio_run_status_set(&record_status, AUDIO_RUN_STOP, RECORD_SERVICE_NAME);
+        record_set_save_status(0);
+        im_af_cap_unsubscribe(record_data_cb, NULL);
+    }
+    return im_audio_run_status_wait(&record_status, AUDIO_RUN_INIT,
+                                    AUDIO_EXIT_TIMEOUT_MS, RECORD_SERVICE_NAME);
 }

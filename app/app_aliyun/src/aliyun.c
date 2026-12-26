@@ -1,15 +1,22 @@
+/**
+ * @file aliyun.c
+ * @brief Aliyun voice interaction, audio focus, and connection management.
+ */
+
 #include "im_config.h"
 
 #include "im_net_wifi_service.h"
+#include <errno.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>      /* free(): release method declared for the HMI text payloads */
+#include <stdlib.h>
 #include <unistd.h>
 #include "im_log.h"
 #include "os/thread.h"
 #include "aliyun.h"
+#include "aliyun_business.h"
 #include "aliyun_config.h"
 #include "hmi_service.h"
 #include "c_mmi.h"
@@ -17,23 +24,22 @@
 #include "c_mmi_msg.h"
 #include <inttypes.h>
 #include <systick.h>
-#include "audio_kws.h"
 #include "im_af_player.h"
+#include "im_af_cap.h"
 #include "im_error.h"
 #include "json_utils.h"
 #include "hal_util_mutex.h"
 #include "hal_recorder.h"
+#include "os/mutex.h"
 #include "aliyun_url_audio_service.h"
 #include "app_module.h"
-#include "mbedtls/version.h"
-#include "mbedtls/entropy_poll.h"
 
 /** @brief Runtime states of the Aliyun application thread. */
 typedef enum {
-    IM_ALIYUN_INIT = 0,
-    IM_ALIYUN_STOP,
-    IM_ALIYUN_RUNNING,
-    IM_ALIYUN_PAUSE,
+    IM_ALIYUN_INIT = 0, /**< The background task is not running. */
+    IM_ALIYUN_STOP, /**< Shutdown has been requested. */
+    IM_ALIYUN_RUNNING, /**< The application is running. */
+    IM_ALIYUN_PAUSE, /**< The application is paused. */
 } im_aliyun_state_t;
 
 /** @brief Minimum interval, in milliseconds, between partial LLM text updates to the UI. */
@@ -41,42 +47,83 @@ typedef enum {
 /** @brief Maximum wait for cloud TTS to start after deferring URL playback, in milliseconds. */
 #define ALIYUN_URL_WAIT_TTS_TIMEOUT_MS 2000
 /** @brief Polling interval for the Aliyun maintenance thread, in milliseconds. */
-#define ALIYUN_THREAD_POLL_INTERVAL_MS 100
+#define ALIYUN_THREAD_POLL_INTERVAL_MS 1000
 /** @brief Reconnection threshold, measured in polls while disconnected. */
 #define ALIYUN_RECONNECT_CNT 50
 
 static int g_llm_text_cnt = 0;
 static int64_t g_llm_text_last_update = 0;
-static int g_ali_run_status = IM_ALIYUN_INIT;
-static bool g_aliyun_config_valid = false;
-static bool g_aliyun_runtime_started = false;
+static _Atomic im_aliyun_state_t g_ali_run_status = IM_ALIYUN_INIT;
+static bool g_aliyun_config_valid = false; /**< True if the device configuration is valid; false otherwise. */
+static bool g_aliyun_runtime_started = false; /**< True after startup until teardown; false otherwise. */
 static aliyun_private_config_t g_aliyun_cfg = { 0 };
+
+static im_aliyun_connection_status_t aliyun_connection_status(bool wifi_available, bool connected)
+{
+    if (g_ali_run_status != IM_ALIYUN_RUNNING) {
+        return ALIYUN_CONNECTION_NOT_READY;
+    }
+    if (!wifi_available) {
+        return ALIYUN_CONNECTION_OFFLINE;
+    }
+    return connected ? ALIYUN_CONNECTION_CONNECTED : ALIYUN_CONNECTION_CONNECTING;
+}
+
+im_aliyun_connection_status_t im_aliyun_get_connection_status(void)
+{
+    return aliyun_connection_status(im_net_wifi_service_get_status() == IM_NET_WIFI_STATUS_AVAILABLE,
+                                    im_aliyun_cloud_get_status() == ALI_CLOUD_CONNECTED);
+}
+
+static DEFINE_MUTEX(g_aliyun_observer_lock);
+static aliyun_business_event_cb_t g_aliyun_observer;
+static uintptr_t g_aliyun_observer_cookie;
+
+void im_aliyun_set_business_event_cb(aliyun_business_event_cb_t cb, uintptr_t cookie)
+{
+    os_mutex_lock(&g_aliyun_observer_lock);
+    g_aliyun_observer = cb;
+    g_aliyun_observer_cookie = cookie;
+    os_mutex_unlock(&g_aliyun_observer_lock);
+}
+
+/** @brief Deliver the event without holding the observer registration lock. */
+static void aliyun_report_business_event(aliyun_business_event_t event, int result)
+{
+    aliyun_business_event_cb_t cb;
+    uintptr_t cookie;
+
+    os_mutex_lock(&g_aliyun_observer_lock);
+    cb = g_aliyun_observer;
+    cookie = g_aliyun_observer_cookie;
+    os_mutex_unlock(&g_aliyun_observer_lock);
+    if (cb != NULL) {
+        cb(event, result, cookie);
+    }
+}
 
 /** @brief Synchronization state shared by voice dialog and URL playback. */
 typedef struct {
     util_mutex_t *lock;
-    bool dialog_blocked;
-    bool delayed_url_pending;
-    bool cloud_tts_end_seen;
-    bool local_tts_started;
-    bool local_tts_completed;
-    bool wait_tts_timeout_armed;
-    uint64_t wait_tts_deadline_ms;
+    bool dialog_blocked; /**< True while dialog holds audio focus; false otherwise. */
+    bool delayed_url_pending; /**< True when a URL request is deferred; false otherwise. */
+    bool cloud_tts_end_seen; /**< True after the cloud TTS end event; false until then. */
+    bool local_tts_started; /**< True after local TTS playback starts; false until then. */
+    bool local_tts_completed; /**< True after local TTS playback completes; false until then. */
+    bool wait_tts_timeout_armed; /**< True while the TTS start timeout is active; false otherwise. */
+    uint64_t wait_tts_deadline_ms; /**< TTS start deadline in milliseconds; zero when disarmed. */
 } aliyun_dialog_sync_t;
 
 static aliyun_dialog_sync_t g_aliyun_dialog_sync = { 0 };
 
-static void aliyun_kws_on_wakeup_response_play_end(void *user_data);
-static void aliyun_kws_on_audio_frame(uint8_t *frame, int size, void *user_data);
 static void aliyun_on_local_tts_event(hal_player_tts_event_t event, void *user_data);
 
-static im_audio_kws_core_ops_t g_aliyun_kws_ops = {
-    .on_wakeup_response_play_end = aliyun_kws_on_wakeup_response_play_end,
-    .on_audio_frame              = aliyun_kws_on_audio_frame,
-};
-
-static void aliyun_kws_on_wakeup_response_play_end(void *user_data)
+void im_aliyun_on_wakeup_ready(void *user_data)
 {
+    (void)user_data;
+    if (g_ali_run_status != IM_ALIYUN_RUNNING) {
+        return;
+    }
     if (im_aliyun_cloud_get_status() == ALI_CLOUD_CONNECTED) {
         aliyun_url_audio_service_on_kws_interrupt();
         hal_player_interrupt();
@@ -87,13 +134,15 @@ static void aliyun_kws_on_wakeup_response_play_end(void *user_data)
     }
 }
 
-static void aliyun_kws_on_audio_frame(uint8_t *frame, int size, void *user_data)
+void im_aliyun_on_pcm_frame(uint8_t *frame, int bytes, void *user_data)
 {
-    if (im_aliyun_cloud_get_status() != ALI_CLOUD_CONNECTED) {
+    (void)user_data;
+    if (g_ali_run_status != IM_ALIYUN_RUNNING ||
+        im_aliyun_cloud_get_status() != ALI_CLOUD_CONNECTED) {
         return;
     }
 
-    hal_put_recorder_data(frame, size);
+    hal_put_recorder_data(frame, bytes);
 }
 
 static void aliyun_dialog_lock(void)
@@ -214,6 +263,7 @@ static void aliyun_on_local_tts_event(hal_player_tts_event_t event, void *user_d
             g_aliyun_dialog_sync.local_tts_completed = false;
             aliyun_dialog_unlock();
             IM_LOGI("[aliyun_tts] local playback start\n");
+            aliyun_report_business_event(ALIYUN_BUSINESS_TTS_STARTED, 0);
             break;
         case HAL_PLAYER_TTS_EVENT_COMPLETE:
             aliyun_dialog_lock();
@@ -229,6 +279,7 @@ static void aliyun_on_local_tts_event(hal_player_tts_event_t event, void *user_d
             if (should_finish) {
                 aliyun_dialog_finish(false, "local_tts_complete");
             }
+            aliyun_report_business_event(ALIYUN_BUSINESS_TTS_COMPLETED, 0);
             break;
         case HAL_PLAYER_TTS_EVENT_ABORT:
             aliyun_dialog_lock();
@@ -246,25 +297,30 @@ static void aliyun_on_local_tts_event(hal_player_tts_event_t event, void *user_d
             if (should_finish) {
                 aliyun_dialog_finish(cancel_pending, "local_tts_abort");
             }
+            aliyun_report_business_event(ALIYUN_BUSINESS_TTS_ABORTED, 0);
             break;
         default:
             break;
     }
 }
 
-/* Stop any conflicting audio before starting a new voice interaction. */
 void im_ali_start_speech(void)
 {
-    // Reserved call: c_mmi_agent_takeover(0);
+    int ret;
+
     aliyun_dialog_finish(true, "speech_restart");
     app_mmi_stop();
     c_player_stop();
-    c_mmi_speech_start();
+    /* Report the request first because the SDK can deliver events synchronously. */
+    aliyun_report_business_event(ALIYUN_BUSINESS_SPEECH_REQUESTED, 0);
+    ret = c_mmi_speech_start();
+    if (ret != 0) {
+        aliyun_report_business_event(ALIYUN_BUSINESS_SPEECH_FAILED, ret);
+    }
 
     return;
 }
 
-/* Submit URL audio and defer playback if the dialog holds audio focus. */
 int im_aliyun_play_url(const char *url)
 {
     int ret;
@@ -297,7 +353,6 @@ int im_aliyun_play_url(const char *url)
     return ret;
 }
 
-/* Stop the URL audio request managed by the application layer. */
 int im_aliyun_stop_url_audio(void)
 {
     return aliyun_url_audio_service_stop();
@@ -306,25 +361,65 @@ int im_aliyun_stop_url_audio(void)
 #define ALIYUN_VOLUME_JSON_PATH "/fs/system/volume.json"
 #define ALIYUN_VOLUME_MAX_PERCENT 150
 
-/* Cloud requests for relative volume changes use the saved playback volume as their baseline. */
-int im_aliyun_get_play_volume(void)
+static int aliyun_volume_percent(const cJSON *audio, const char *key)
 {
-    cJSON *root = json_load(ALIYUN_VOLUME_JSON_PATH);
-    const cJSON *item;
-    int vol;
+    const cJSON *item = cJSON_GetObjectItem(audio, key);
+    int vol = 100;
 
-    if (root == NULL) {
-        return -1;
+    if (cJSON_IsNumber(item)) {
+        vol = item->valueint;
     }
-    item = cJSON_GetObjectItem(cJSON_GetObjectItem(root, "audio"), "volume_out");
-    vol = cJSON_IsNumber(item) ? item->valueint : 100;
     if (vol < 0) {
         vol = 0;
     } else if (vol > ALIYUN_VOLUME_MAX_PERCENT) {
         vol = ALIYUN_VOLUME_MAX_PERCENT;
     }
+    return vol;
+}
+
+int im_aliyun_get_play_volume(void)
+{
+    cJSON *root = json_load(ALIYUN_VOLUME_JSON_PATH);
+    int vol;
+
+    if (root == NULL) {
+        return -1;
+    }
+    vol = aliyun_volume_percent(cJSON_GetObjectItem(root, "audio"), "volume_out");
     json_release(root);
     return vol;
+}
+
+int im_aliyun_apply_volume(void)
+{
+    /* Convert the configured capture percentage to a hardware gain step. */
+    static const uint32_t capture_gain[] = { 0u, 70u, 71u, 72u, 74u, 75u, 76u, 77u, 79u, 80u, 81u };
+    cJSON *root = json_load(ALIYUN_VOLUME_JSON_PATH);
+    const cJSON *audio = cJSON_GetObjectItem(root, "audio");
+    unsigned int level = (unsigned int)aliyun_volume_percent(audio, "volume_in") / 10U;
+    uint32_t output = (uint32_t)aliyun_volume_percent(audio, "volume_out");
+    int player_ret;
+    int cap_ret;
+
+    json_release(root);
+    if (level >= sizeof(capture_gain) / sizeof(capture_gain[0])) {
+        level = sizeof(capture_gain) / sizeof(capture_gain[0]) - 1U;
+    }
+    player_ret = im_af_player_set_volume(output);
+    cap_ret = im_af_cap_set_volume(capture_gain[level]);
+    if (player_ret != IM_AF_OK && player_ret != IM_AF_ERR_BAD_STATE) {
+        IM_LOGE("set player volume failed: %d", player_ret);
+    }
+    if (cap_ret != IM_AF_OK && cap_ret != IM_AF_ERR_INVALID_PARAM) {
+        IM_LOGE("set cap volume failed: %d", cap_ret);
+    }
+    if (player_ret != IM_AF_OK && player_ret != IM_AF_ERR_BAD_STATE) {
+        return player_ret;
+    }
+    if (cap_ret != IM_AF_OK && cap_ret != IM_AF_ERR_INVALID_PARAM) {
+        return cap_ret;
+    }
+    return 0;
 }
 
 static int aliyun_save_play_volume(int vol)
@@ -368,16 +463,21 @@ int im_aliyun_set_play_volume(int vol)
     return aliyun_save_play_volume(vol);
 }
 
-/** @brief Convert MMI events into UI messages and coordinate URL playback with TTS. */
+/**
+ * @brief Convert SDK voice events to UI notifications and coordinate playback.
+ * @param[in] cmd SDK event code.
+ * @param[in] data Event payload, if any.
+ * @param[in] len Event payload size in bytes.
+ * @return The UI notification result, or zero if no notification was sent.
+ */
 int im_aliyun_event_handle(int cmd, void* data, int len)
 {
     int ret = 0;
     im_hmi_msg_t msg;
     memset(&msg, 0, sizeof(im_hmi_msg_t));
-    msg.msg_type = IM_HMI_CMD_AUDIO;
-    /* The text payloads below are malloc'ed here, so HMI is told to release them with
-     * free() after the UI handler returns (or when the queue send fails). The UI handler
-     * no longer frees them: exactly one side owns a payload. */
+    msg.msg_type = IM_HMI_TYPE_VOICE_ASSISTANT;
+    /* HMI releases the allocated text after delivery or if queueing fails.
+     * The UI handler must not release it separately. */
     msg.free_cb = free;
 
     switch (cmd) {
@@ -388,6 +488,7 @@ int im_aliyun_event_handle(int cmd, void* data, int len)
             ret = im_send_message_to_ui(msg);
             break;
         case C_MMI_EVENT_SPEECH_START:
+            aliyun_report_business_event(ALIYUN_BUSINESS_SPEECH_STARTED, 0);
             break;
         case C_MMI_EVENT_ASR_START: {
                 IM_LOGD("C_MMI_EVENT_ASR_START\n");
@@ -438,6 +539,7 @@ int im_aliyun_event_handle(int cmd, void* data, int len)
                 break;
             }
         case C_MMI_EVENT_ASR_END: {
+                aliyun_report_business_event(ALIYUN_BUSINESS_ASR_ENDED, 0);
                 IM_LOGI("C_MMI_EVENT_ASR_END, msg:%s \n", data);
                 msg.cmd = ALI_CMD_ASR_END;
                 if (len > 0)
@@ -454,7 +556,7 @@ int im_aliyun_event_handle(int cmd, void* data, int len)
                 break;
             }
         case C_MMI_EVENT_LLM_INCOMPLETE: {
-                //IM_LOGI("C_MMI_EVENT_LLM_INCOMPLETE g_llm_text_cnt:%d\n", g_llm_text_cnt);
+                IM_LOGD("C_MMI_EVENT_LLM_INCOMPLETE g_llm_text_cnt:%d\n", g_llm_text_cnt);
                 uint64_t now_time = systick_get_time_ms();
                 if ((now_time - g_llm_text_last_update) >= IM_ALI_LLM_UPDATE_INTERVAL) {
                     msg.cmd = ALI_CMD_LLM_INCOMPLETE;
@@ -538,22 +640,61 @@ int im_aliyun_event_handle(int cmd, void* data, int len)
     return 0;
 }
 
-/** @brief Maintain the Aliyun connection and handle dialog timeouts in the background. */
+/**
+ * @brief Maintain the Aliyun connection and handle dialog timeouts.
+ * @param[in] user_data Unused task argument.
+ */
 void im_aliyun_thread(void *user_data)
 {
     bool need_do = false;
     int disconnect_cnt = 0;
     bool first_connect = true;
+    bool was_connected = false;
+    bool was_wifi_available = false;
+    /* Last state queued for the UI; start at NOT_READY so the first running state is sent. */
+    im_aliyun_connection_status_t notified_status = ALIYUN_CONNECTION_NOT_READY;
+    /* True = retry a notification that was not queued; false = no retry pending. */
+    bool notify_pending = false;
+
+    /* Shutdown waits for the detached task to signal that cleanup is complete. */
+    os_thread_detach(NULL);
 
     while (g_ali_run_status) {
+        int cloud_status;
+        bool connected;
+        bool wifi_available;
+
         if (g_ali_run_status == IM_ALIYUN_STOP) {
             break;
         }
 
         aliyun_dialog_check_wait_tts_timeout();
 
-        if (ALI_CLOUD_DISCONNECTED == im_aliyun_cloud_get_status()) {
-            if (im_net_wifi_service_get_status() == IM_NET_WIFI_STATUS_AVAILABLE) {
+        cloud_status = im_aliyun_cloud_get_status();
+        connected = cloud_status == ALI_CLOUD_CONNECTED;
+        wifi_available = im_net_wifi_service_get_status() == IM_NET_WIFI_STATUS_AVAILABLE;
+        im_aliyun_connection_status_t status = aliyun_connection_status(wifi_available, connected);
+
+        /* Retry on the next poll if HMI is not ready or its queue is full. */
+        if (notify_pending || status != notified_status) {
+            notify_pending = !im_try_send_ui_notification(IM_HMI_TYPE_VOICE_ASSISTANT,
+                                                         ALI_CMD_CONNECTION_CHANGED);
+            if (!notify_pending) {
+                notified_status = status;
+            }
+        }
+
+        if (was_connected && cloud_status == ALI_CLOUD_DISCONNECTED) {
+            aliyun_report_business_event(ALIYUN_BUSINESS_DISCONNECTED, 0);
+        }
+        if (was_wifi_available != wifi_available || was_connected != connected) {
+            aliyun_report_business_event(ALIYUN_BUSINESS_CONNECTION_CHANGED, 0);
+            was_wifi_available = wifi_available;
+            was_connected = connected;
+        }
+
+        if (cloud_status == ALI_CLOUD_DISCONNECTED) {
+            if (wifi_available) {
                 if ((first_connect == true) ||
                    (disconnect_cnt > ALIYUN_RECONNECT_CNT)) {
                     need_do = true;
@@ -567,12 +708,6 @@ void im_aliyun_thread(void *user_data)
 
         if (need_do)
         {
-            unsigned char probe[8];
-            size_t probe_len = 0U;
-
-            (void)mbedtls_platform_entropy_poll(NULL, probe, sizeof(probe), &probe_len);
-            IM_LOGI("mbedtls: %s, entropy_poll=%u bytes\n",
-                    MBEDTLS_VERSION_STRING_FULL, (unsigned)probe_len);
             IM_LOGI("aliyun init !!! \n");
             app_mmi_run();
             need_do = false;
@@ -582,26 +717,27 @@ void im_aliyun_thread(void *user_data)
         os_msleep(ALIYUN_THREAD_POLL_INTERVAL_MS);
     }
 
+    /* Shutdown is already NOT_READY; do not delay teardown for a full UI queue. */
+    if (notify_pending || notified_status != ALIYUN_CONNECTION_NOT_READY) {
+        (void)im_try_send_ui_notification(IM_HMI_TYPE_VOICE_ASSISTANT, ALI_CMD_CONNECTION_CHANGED);
+    }
     ali_mmi_deinit();
     while (ALI_CLOUD_DISCONNECTED != im_aliyun_cloud_get_status()) {
         IM_LOGI("wait for aliyun exit over! \n");
         os_msleep(10);
     }
-    g_aliyun_runtime_started = false;
     g_aliyun_config_valid = false;
     g_ali_run_status = IM_ALIYUN_INIT;
     IM_LOGI("im_aliyun_thread exit \n");
 }
 
-/* Initialize the Aliyun application layer, KWS hooks, and URL audio adapter. */
-int im_aliyun_init(void)
+int im_aliyun_init_with_status(void)
 {
     int ret;
-    thread_ptr_t thread;
 
     if (g_ali_run_status != IM_ALIYUN_INIT) {
         IM_LOGI("aliyun is running!!!!\n");
-        return 1;
+        return ALIYUN_INIT_ALREADY_ACTIVE;
     }
 
     memset(&g_aliyun_cfg, 0, sizeof(g_aliyun_cfg));
@@ -611,7 +747,7 @@ int im_aliyun_init(void)
     ret = aliyun_private_config_load(&g_aliyun_cfg);
     if (ret != UTIL_SUCCESS || !g_aliyun_cfg.valid) {
         IM_LOGD("aliyun disabled: invalid /fs/aliyun/config.json\n");
-        return 0;
+        return ALIYUN_INIT_DISABLED;
     }
 
     g_aliyun_config_valid = true;
@@ -642,20 +778,35 @@ int im_aliyun_init(void)
     }
 
     hal_player_register_tts_event_cb(aliyun_on_local_tts_event, NULL);
-    im_audio_kws_core_register_ops(&g_aliyun_kws_ops, NULL);
     aliyun_url_audio_service_init();
 
     g_ali_run_status = IM_ALIYUN_RUNNING;
     g_aliyun_runtime_started = true;
-    thread = os_thread_create("aliyun", 32 * 1024, im_aliyun_thread, NULL);
-    if (thread != NULL) {
-        os_thread_detach(thread);
+    if (os_thread_create("aliyun", 32 * 1024, im_aliyun_thread, NULL) == NULL) {
+        g_ali_run_status = IM_ALIYUN_INIT;
+        g_aliyun_runtime_started = false;
+        g_aliyun_config_valid = false;
+        hal_player_register_tts_event_cb(NULL, NULL);
+        aliyun_url_audio_service_deinit();
+        util_mutex_delete(g_aliyun_dialog_sync.lock);
+        g_aliyun_dialog_sync.lock = NULL;
+        ali_mmi_deinit();
+        return -ENOMEM;
     }
 
-    return 0;
+    return ALIYUN_INIT_OK;
 }
 
-/* Shut down the Aliyun application layer and wait for the background thread to exit. */
+int im_aliyun_init(void)
+{
+    int ret = im_aliyun_init_with_status();
+
+    if (ret == ALIYUN_INIT_DISABLED) {
+        return 0;
+    }
+    return ret;
+}
+
 int im_aliyun_uninit(void)
 {
     int cnt = 0;
@@ -664,31 +815,22 @@ int im_aliyun_uninit(void)
         return 0;
     }
 
-    g_ali_run_status = IM_ALIYUN_STOP;
-    hal_player_register_tts_event_cb(NULL, NULL);
-    aliyun_dialog_finish(true, "aliyun_uninit");
-    hal_player_deinit();
-    aliyun_url_audio_service_deinit();
-    im_audio_kws_core_unregister_ops(&g_aliyun_kws_ops);
+    if (g_ali_run_status != IM_ALIYUN_INIT) {
+        hal_player_register_tts_event_cb(NULL, NULL);
+        g_ali_run_status = IM_ALIYUN_STOP;
+    }
 
-    while (1)
-    {
-        if (g_ali_run_status == IM_ALIYUN_INIT) {
-            break;
-        }
-
-        cnt++;
-        if (cnt < 2) {
-            IM_LOGI("aliyun uninit timeout, g_ali_run_status:%d !!!!\n", g_ali_run_status);
-        }
-
-        if (cnt > 400) {
-            IM_LOGE("aliyun uninit timeout(3s), exit!!! g_ali_run_status:%d !!!!\n",
-                    g_ali_run_status);
-            break;
+    while (g_ali_run_status != IM_ALIYUN_INIT) {
+        if (++cnt > 400) {
+            IM_LOGE("aliyun: thread stop timed out, state=%d", (int)g_ali_run_status);
+            return -ETIMEDOUT;
         }
         os_msleep(5);
     }
+
+    aliyun_dialog_finish(true, "aliyun_uninit");
+    hal_player_deinit();
+    aliyun_url_audio_service_deinit();
     if (g_aliyun_dialog_sync.lock) {
         util_mutex_delete(g_aliyun_dialog_sync.lock);
         g_aliyun_dialog_sync.lock = NULL;

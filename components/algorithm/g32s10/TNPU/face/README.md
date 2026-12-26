@@ -1,5 +1,6 @@
 # Ingenic-S10-faceRec_20261130.7z
 
+[English](README.en.md) | 中文
 ## 当前版本
 
 | 模块 | 版本 | 公共头文件 |

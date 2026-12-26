@@ -5,10 +5,10 @@
  *       NOR/NAND init/deinit against OTP access. OTP shares the device lock
  *       with normal Flash operations.
  * @note The timeout covers lock wait, transfers, polling and cleanup. On
- *       BL25Q128G the default is 3000 ms and the maximum is INT32_MAX ms.
+ *       BL25Q128G and WX25QH128D the default is 3000 ms and the maximum is INT32_MAX ms.
  * @note Keep caller-owned buffers valid until return. Keep the source unchanged
  *       and give the driver exclusive access to outputs.
- * @note BL25Q128G has three 1024-byte regions numbered 1 through 3.
+ * @note BL25Q128G and WX25QH128D have three 1024-byte regions numbered 1 through 3.
  * @note Common errors are IM_ERR_INVALID_PARAM for bad arguments,
  *       IM_ERR_NOT_READY if the device or timebase is unavailable,
  *       IM_ERR_UNSUPPORTED if the chip or operation lacks an adapter,
@@ -31,17 +31,27 @@ extern "C" {
 
 typedef struct {
     uint32_t chip_id;
-    error_code_t (*read)(uint32_t device_id, uint32_t region,
-                         uint32_t offset, uint32_t length, uint8_t *buffer,
+    error_code_t (*read)(uint32_t device_id,
+                         uint32_t region,
+                         uint32_t offset,
+                         uint32_t length,
+                         uint8_t *buffer,
                          uint32_t timeout_ms);
-    error_code_t (*program)(uint32_t device_id, uint32_t region,
-                            uint32_t offset, uint32_t length, const uint8_t *buffer,
+    error_code_t (*program)(uint32_t device_id,
+                            uint32_t region,
+                            uint32_t offset,
+                            uint32_t length,
+                            const uint8_t *buffer,
                             uint32_t timeout_ms);
-    error_code_t (*erase)(uint32_t device_id, uint32_t region,
+    error_code_t (*erase)(uint32_t device_id,
+                          uint32_t region,
                           uint32_t timeout_ms);
-    error_code_t (*is_locked)(uint32_t device_id, uint32_t region,
-                              bool *locked_out, uint32_t timeout_ms);
-    error_code_t (*lock)(uint32_t device_id, uint32_t region,
+    error_code_t (*is_locked)(uint32_t device_id,
+                              uint32_t region,
+                              bool *locked_out,
+                              uint32_t timeout_ms);
+    error_code_t (*lock)(uint32_t device_id,
+                         uint32_t region,
                          uint32_t timeout_ms);
 } im_sfc_otp_driver_t;
 
@@ -68,8 +78,12 @@ typedef const im_sfc_otp_driver_t *(*im_sfc_otp_registration_t)(void);
  * @return IM_OK on success, or a common OTP error.
  * @note Use the read data only after IM_OK.
  */
-error_code_t im_sfc_otp_read(uint32_t device_id, uint32_t region, uint32_t offset,
-                             uint32_t length, uint8_t *buffer, uint32_t timeout_ms);
+error_code_t im_sfc_otp_read(uint32_t device_id,
+                             uint32_t region,
+                             uint32_t offset,
+                             uint32_t length,
+                             uint8_t *buffer,
+                             uint32_t timeout_ms);
 
 /**
  * @brief Program bytes in an OTP region.
@@ -81,11 +95,14 @@ error_code_t im_sfc_otp_read(uint32_t device_id, uint32_t region, uint32_t offse
  * @param[in] timeout_ms Total timeout in ms. 0 selects the chip default.
  * @return IM_OK when the program commands complete, IM_ERR_READ_ONLY if locked,
  *         IM_ERR_PERMISSION_DENIED if write enable fails, or a common OTP error.
- * @note BL25Q128G programs page by page. Erase and readback are separate calls.
- *       A failure can leave part of the range programmed.
+ * @note BL25Q128G and WX25QH128D program page by page. Program erased bytes;
+ *       erase and readback are separate calls. A failure can leave partial data.
  */
-error_code_t im_sfc_otp_program(uint32_t device_id, uint32_t region, uint32_t offset,
-                                uint32_t length, const uint8_t *buffer,
+error_code_t im_sfc_otp_program(uint32_t device_id,
+                                uint32_t region,
+                                uint32_t offset,
+                                uint32_t length,
+                                const uint8_t *buffer,
                                 uint32_t timeout_ms);
 
 /**
@@ -109,8 +126,10 @@ error_code_t im_sfc_otp_erase(uint32_t device_id, uint32_t region, uint32_t time
  * @return IM_OK on success, or a common OTP error.
  * @note Use locked_out only after IM_OK.
  */
-error_code_t im_sfc_otp_is_locked(uint32_t device_id, uint32_t region,
-                                  bool *locked_out, uint32_t timeout_ms);
+error_code_t im_sfc_otp_is_locked(uint32_t device_id,
+                                  uint32_t region,
+                                  bool *locked_out,
+                                  uint32_t timeout_ms);
 
 /**
  * @brief Permanently lock an OTP region against programming and erasure.
@@ -119,8 +138,8 @@ error_code_t im_sfc_otp_is_locked(uint32_t device_id, uint32_t region,
  * @param[in] timeout_ms Total timeout in ms. 0 selects the chip default.
  * @return IM_OK if locked or already locked, IM_ERR_PERMISSION_DENIED if write
  *         enable fails, IM_ERR_IO on verification failure, or a common OTP error.
- * @note BL25Q128G locks the selected region independently. After a failure,
- *       use im_sfc_otp_is_locked() to check whether the lock took effect.
+ * @note BL25Q128G and WX25QH128D lock the selected region independently.
+ *       After a failure, use im_sfc_otp_is_locked() to check whether the lock took effect.
  */
 error_code_t im_sfc_otp_lock(uint32_t device_id, uint32_t region, uint32_t timeout_ms);
 

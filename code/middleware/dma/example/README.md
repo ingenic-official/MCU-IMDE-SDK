@@ -1,5 +1,6 @@
 # DMA 中间层示例
 
+[English](README.en.md) | 中文
 该 V1 核应用用于验证 IM DMA 的普通、链式和循环内存到内存传输。它不包含
 `hal_dma.h`，也不自行注册 IRQ；首次调用 `im_dma_request()` 时会取得 PDMA IRQ。
 示例自行维护数据缓冲区的缓存一致性，因为这部分责任属于调用方。
@@ -12,7 +13,7 @@
 使用已有的 DMA 示例配置，并选择该应用：
 
 ```sh
-tools/imde/bin/imde use-defconfig config/g32s10/g32s10_v1_v0_dma_memcpy_example_defconfig
+tools/imde/bin/imde use-defconfig code/middleware/dma/example_config/g32s10_v1_v0_dma_memcpy_example_defconfig
 tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/dma/example configure
 tools/imde/bin/imde build
 ```

@@ -1,0 +1,6 @@
+config DEVICE_SENSOR_GC032A_DVP
+    bool "GC032A DVP camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_I2C
+    default n
+    help
+      Build the GC032A DVP sensor core for 640x480 YUV422 capture.

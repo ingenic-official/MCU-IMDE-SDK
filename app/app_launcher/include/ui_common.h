@@ -23,6 +23,9 @@ typedef enum {
     PAGE_SCANCODE,
     PAGE_TTS,          /* TTS text reader; keep before PAGE_COUNT. */
     PAGE_BT,           /* Classic Bluetooth audio application. */
+    PAGE_CLOCK,        /* Clock and daily alarm. */
+    PAGE_WEATHER_TIME, /* Local time and weather display. */
+    PAGE_ALL_APPS,     /* Launcher application directory. */
     PAGE_COUNT
 } page_id_t;
 

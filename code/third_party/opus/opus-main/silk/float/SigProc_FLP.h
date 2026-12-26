@@ -32,6 +32,7 @@ POSSIBILITY OF SUCH DAMAGE.
 #include "float_cast.h"
 #include "main.h"
 #include <math.h>
+#include "silk_FLP_precision.h"
 
 
 /********************************************************************/
@@ -122,8 +123,8 @@ void silk_scale_copy_vector_FLP(
     opus_int            dataSize
 );
 
-/* inner product of two silk_float arrays, with result as double */
-double silk_inner_product_FLP_c(
+/* inner product of two silk_float arrays, with result as silk_accum */
+silk_accum silk_inner_product_FLP_c(
     const silk_float    *data1,
     const silk_float    *data2,
     opus_int            dataSize
@@ -134,8 +135,8 @@ double silk_inner_product_FLP_c(
 #endif
 
 
-/* sum of squares of a silk_float array, with result as double */
-double silk_energy_FLP(
+/* sum of squares of a silk_float array, with result as silk_accum */
+silk_accum silk_energy_FLP(
     const silk_float    *data,
     opus_int            dataSize
 );
@@ -148,12 +149,12 @@ double silk_energy_FLP(
 
 #define silk_min_float( a, b )                  (((a) < (b)) ? (a) :  (b))
 #define silk_max_float( a, b )                  (((a) > (b)) ? (a) :  (b))
-#define silk_abs_float( a )                     ((silk_float)fabs(a))
+#define silk_abs_float( a )                     ((silk_float)silk_accum_fabs(a))
 
 /* sigmoid function */
 static OPUS_INLINE silk_float silk_sigmoid( silk_float x )
 {
-    return (silk_float)(1.0 / (1.0 + exp(-x)));
+    return (silk_float)(SILK_ACCUM_CONST(1.0) / (SILK_ACCUM_CONST(1.0) + silk_accum_exp(-x)));
 }
 
 /* floating-point to integer conversion (rounding) */
@@ -189,9 +190,9 @@ static OPUS_INLINE void silk_short2float_array(
 }
 
 /* using log2() helps the fixed-point conversion */
-static OPUS_INLINE silk_float silk_log2( double x )
+static OPUS_INLINE silk_float silk_log2( silk_accum x )
 {
-    return ( silk_float )( 3.32192809488736 * log10( x ) );
+    return ( silk_float )( SILK_ACCUM_CONST(3.32192809488736) * silk_accum_log10( x ) );
 }
 
 #endif /* SILK_SIGPROC_FLP_H */

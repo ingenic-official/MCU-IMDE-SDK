@@ -1,11 +1,6 @@
 /*
- * SPI1 master and SPI_SLV1 middleware example.
+ * SPI master and SPI slave middleware example.
  *
- * Expected external wiring:
- *   SPI1 CLK  PC00 to SPI_SLV1 CLK PC04
- *   SPI1 CS   PC01 to SPI_SLV1 CS  PC05
- *   SPI1 MOSI PC02 to SPI_SLV1 DR  PC07
- *   SPI1 MISO PC03 from SPI_SLV1 DT PC06
  */
 
 #include "im_spi_slv.h"
@@ -26,14 +21,14 @@
 #define EXAMPLE_IM_SPI_SLV_TIMEOUT_MS           1000U
 #define EXAMPLE_IM_SPI_SLV_SPI_INSTANCE         SPI1
 #define EXAMPLE_IM_SPI_SLV_SPI_IRQ_ID           IRQ_SSI1
+#define EXAMPLE_IM_SPI_SLV_SPI_CS_GPIO          GPIOC
+#define EXAMPLE_IM_SPI_SLV_SPI_CS_PIN_MASK      GPIO_PIN_1
+#define EXAMPLE_IM_SPI_SLV_INSTANCE             IM_SPI_SLV_INSTANCE_1
+#define EXAMPLE_IM_SPI_SLV_IRQ_ID               IRQ_SSLV1
 #define EXAMPLE_IM_SPI_SLV_SPI_CLOCK_HZ         (100U * 1000U)
 #define EXAMPLE_IM_SPI_SLV_SPI_CPOL             HAL_SPI_CLOCK_POLARITY_LOW
 #define EXAMPLE_IM_SPI_SLV_SPI_CPHA             HAL_SPI_CLOCK_PHASE_FIRST_EDGE
-#define EXAMPLE_IM_SPI_SLV_SPI_CS_GPIO          GPIOC
-#define EXAMPLE_IM_SPI_SLV_SPI_CS_PIN_MASK      GPIO_PIN_1
 #define EXAMPLE_IM_SPI_SLV_SPI_CS_ACTIVE_LEVEL  IM_SPI_CS_ACTIVE_LOW
-#define EXAMPLE_IM_SPI_SLV_INSTANCE             IM_SPI_SLV_INSTANCE_1
-#define EXAMPLE_IM_SPI_SLV_IRQ_ID               IRQ_SSLV1
 
 typedef struct {
     im_spi_t dev;
@@ -110,9 +105,9 @@ static void example_im_spi_slv_callback(im_spi_slv_t *dev,
 }
 
 /* ========================================================================== */
-/* SPI1 MASTER SUPPORT BEGIN
+/* MASTER SUPPORT BEGIN
  *
- * SPI_SLV1 is armed before this helper starts the SPI1 transfer clock.
+ * The slave is armed before this helper starts the master transfer clock.
  */
 /* ========================================================================== */
 
@@ -197,7 +192,7 @@ static error_code_t example_im_spi_slv_master_close(example_im_spi_slv_master_t 
 }
 
 /* ========================================================================== */
-/* SPI1 MASTER SUPPORT END */
+/* MASTER SUPPORT END */
 /* ========================================================================== */
 
 static error_code_t example_im_spi_slv_verify(const char *name,
@@ -332,7 +327,7 @@ static error_code_t example_im_spi_slv_run(void)
     }
     spi_slv_started = true;
 
-    IM_LOGI("SPI_SLV MID example: SPI_SLV1 armed, waiting for SPI1 clock");
+    IM_LOGI("SPI_SLV MID example: slave armed, waiting for master clock");
     ret = example_im_spi_slv_master_transfer(
         &master,
         master_tx,
@@ -344,13 +339,13 @@ static error_code_t example_im_spi_slv_run(void)
     }
 
     if (ret == IM_OK) {
-        ret = example_im_spi_slv_verify("SPI1 RX from SPI_SLV1 TX",
+        ret = example_im_spi_slv_verify("master RX from slave TX",
                                         spi_slv_tx,
                                         master_rx,
                                         EXAMPLE_IM_SPI_SLV_BUFFER_SIZE);
     }
     if (ret == IM_OK) {
-        ret = example_im_spi_slv_verify("SPI_SLV1 RX from SPI1 TX",
+        ret = example_im_spi_slv_verify("slave RX from master TX",
                                         master_tx,
                                         spi_slv_rx,
                                         EXAMPLE_IM_SPI_SLV_BUFFER_SIZE);

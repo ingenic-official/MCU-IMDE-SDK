@@ -1,5 +1,6 @@
 # Voxa S10 音频算法包
 
+[English](README.en.md) | 中文
 VOXA 音频前处理算法（HPF/HDR/AEC/ANR/AGC/VAD/PNR/EQ/DRC/HS）的 S10 静态库与
 IMDE 离线 sample。
 

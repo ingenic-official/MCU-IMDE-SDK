@@ -1,3 +1,4 @@
+[English](README.en.md) | 中文
 解压压缩包后执行以下命令
 ```bash
 chmod +x ./build.sh

@@ -65,6 +65,23 @@ static im_msc_speed_mode_t im_msc_config_speed_mode(
         config->variant.emmc.speed_mode;
 }
 
+static hal_msc_dma_mode_t im_msc_config_dma_mode(
+    const im_msc_device_config_t *config)
+{
+    switch (config->type) {
+    case IM_MSC_DEVICE_SD: return config->variant.sd.dma_mode;
+    case IM_MSC_DEVICE_EMMC: return config->variant.emmc.dma_mode;
+    case IM_MSC_DEVICE_SDIO: return config->variant.sdio.dma_mode;
+    default: return HAL_MSC_DMA_MODE_COUNT;
+    }
+}
+
+static bool im_msc_dma_mode_valid(hal_msc_dma_mode_t mode)
+{
+    return (int32_t)mode >= 0 &&
+        (int32_t)mode < (int32_t)HAL_MSC_DMA_MODE_COUNT;
+}
+
 static bool im_msc_sd_speed_requires_1v8(im_msc_speed_mode_t speed_mode)
 {
     return speed_mode == IM_MSC_SPEED_SD_SDR12 ||
@@ -122,6 +139,7 @@ out:
             im_msc_config_bus_width(config);
         device->runtime_config.variant.sd.speed_mode =
             im_msc_config_speed_mode(config);
+        device->runtime_config.variant.sd.dma_mode = dma_mode;
         if (im_msc_host_capabilities_build(
                 &device->runtime_config, &capacity, &capacity2)) {
             device->attachment.capacity = capacity;
@@ -570,9 +588,7 @@ static error_code_t im_msc_device_config_validate(
     if (config->type == IM_MSC_DEVICE_SDIO &&
         (config->ocr_avail & ~IM_MSC_OCR_165_195) == 0U)
         return IM_ERR_UNSUPPORTED;
-    if (config->type == IM_MSC_DEVICE_SDIO &&
-        (int32_t)config->variant.sdio.dma_mode >= HAL_MSC_DMA_MODE_COUNT &&
-        (int32_t)config->variant.sdio.dma_mode < HAL_MSC_DMA_PIO_POLL)
+    if (!im_msc_dma_mode_valid(im_msc_config_dma_mode(config)))
         return IM_ERR_INVALID_PARAM;
     if (config->type == IM_MSC_DEVICE_SDIO &&
         im_msc_signal_valid(&config->variant.sdio.irq_gpio) &&
@@ -861,8 +877,7 @@ error_code_t im_msc_device_test_reconfigure(
     status = im_msc_device_config_validate(&config);
     if (status != IM_OK)
         return status;
-    if ((int32_t)dma_mode < (int32_t)HAL_MSC_DMA_PIO_POLL ||
-        dma_mode >= HAL_MSC_DMA_MODE_COUNT)
+    if ((int32_t)dma_mode < 0 || dma_mode >= HAL_MSC_DMA_MODE_COUNT)
         return IM_ERR_INVALID_PARAM;
     if (device->state == IM_MSC_DEVICE_READY) {
         status = im_msc_device_try_live_sd_uhs_reconfigure(
@@ -890,9 +905,11 @@ error_code_t im_msc_device_test_reconfigure(
     if (device->runtime_config.type == IM_MSC_DEVICE_SD) {
         device->runtime_config.variant.sd.bus_width = bus_width;
         device->runtime_config.variant.sd.speed_mode = speed_mode;
+        device->runtime_config.variant.sd.dma_mode = dma_mode;
     } else {
         device->runtime_config.variant.emmc.bus_width = bus_width;
         device->runtime_config.variant.emmc.speed_mode = speed_mode;
+        device->runtime_config.variant.emmc.dma_mode = dma_mode;
     }
     os_mutex_unlock(&device->lock);
     status = im_msc_device_start_common(ctrl_id, true, dma_mode);
@@ -962,11 +979,10 @@ static error_code_t im_msc_device_start_common(
     status = msc_ctrl_start(ctrl_id, device->runtime_config.bus_pins);
     if (status != IM_OK)
         goto failed;
-    if (dma_mode_override ||
-        device->runtime_config.type == IM_MSC_DEVICE_SDIO) {
-        hal_msc_drv_t  *drv = msc_ctrl_get_drv(ctrl_id);
-        hal_msc_dma_mode_t applied = dma_mode_override ?
-            dma_mode : device->runtime_config.variant.sdio.dma_mode;
+    {
+        hal_msc_drv_t *drv = msc_ctrl_get_drv(ctrl_id);
+        hal_msc_dma_mode_t applied = dma_mode_override ? dma_mode :
+            im_msc_config_dma_mode(&device->runtime_config);
 
         status = drv == NULL ? IM_ERR_NOT_READY :
             hal_msc_dma_mode_set(drv, applied);
@@ -1021,7 +1037,7 @@ failed:
 
 error_code_t im_msc_device_start(uint32_t ctrl_id)
 {
-    return im_msc_device_start_common(ctrl_id, false, HAL_MSC_DMA_PIO_POLL);
+    return im_msc_device_start_common(ctrl_id, false, HAL_MSC_DMA_SDMA_IRQ);
 }
 
 error_code_t im_msc_device_stop(uint32_t ctrl_id)

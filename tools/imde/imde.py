@@ -28,6 +28,7 @@ from commands.configure import cmd_configure
 from commands.defconfig import cmd_complete, cmd_list_defconfigs, cmd_use_defconfig
 from commands.disasm import cmd_disasm
 from commands.doctor import cmd_doctor
+from commands.edit_spl import register_edit_spl
 from commands.fs import (
     cmd_fs_build,
     cmd_fs_inspect,
@@ -113,6 +114,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Enable an optional configuration extension manifest (repeatable).",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+    register_edit_spl(sub)
 
     p_doctor = sub.add_parser(
         "doctor",
@@ -520,7 +522,8 @@ def main() -> int:
     )
     try:
         ctx = create_context(args)
-        ensure_first_run_bootstrap(ctx, args.command)
+        if args.command != "__complete":
+            ensure_first_run_bootstrap(ctx, args.command)
         return int(args.handler(ctx, args))
     except CLIError as exc:
         if ("ctx" in locals() and ctx.json_output) or json_requested:

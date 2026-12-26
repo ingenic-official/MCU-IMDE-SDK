@@ -2,9 +2,8 @@
  * @file hmi_example.c
  * @brief Demo of the HMI message service.
  *
- * Mirrors the old project's simplest two-way business (ui_setble.c +
- * ble_service.c): the user toggles a BLE switch on the UI, the service does
- * the work and reports the new state back.
+ * A two-way BLE business: the user toggles a switch on the UI, the service
+ * does the work and reports the new state back.
  *   - UI -> service is a pure control message: cmd only, no payload;
  *   - service -> UI carries a small state struct; free_cb stays NULL, HMI
  *     copies it, so the struct may be a local;
@@ -22,7 +21,7 @@
 #define HMI_EXAMPLE_ROUNDS     4U
 #define HMI_EXAMPLE_SETTLE_MS  200U
 
-/* cmd values, named like the old project's BLE_SER_CMD_* / BLE_UI_CMD_*:
+/* cmd values, following the BLE_SER_CMD_* / BLE_UI_CMD_* naming:
  * SER = messages sent to the service, UI = messages sent to the UI */
 enum {
     EXAMPLE_SER_CMD_BLE_ENABLE = 0,   /* UI -> service: turn BLE on */
@@ -30,7 +29,7 @@ enum {
     EXAMPLE_UI_CMD_BLE_STATE,         /* service -> UI: state changed */
 };
 
-/* BLE state reported to the UI, like jz_ble_ui_state_t in the old project */
+/* BLE state reported to the UI */
 typedef struct {
     uint8_t enabled;   /* new BLE state */
     int8_t result;     /* 0 = success, negative = failure */

@@ -1,4 +1,5 @@
 {
-    "play_volume": 100,
-    "cap_volume": 80
+    "play_volume": 80,
+    "cap_volume": 76,
+    "kws_threshold": 0.5
 }

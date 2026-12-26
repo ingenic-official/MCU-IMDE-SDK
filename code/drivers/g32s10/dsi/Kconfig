@@ -7,6 +7,25 @@ config DRIVER_DSI
 
 if DRIVER_DSI
 
+config DSI_DPHY_PN_SWAP_CLK
+    bool "Enable D-PHY clock lane P/N swap"
+    default n
+    help
+      Enable this when the clock lane P and N signals are crossed on the board.
+
+config DSI_DPHY_PN_SWAP_DATA0
+    bool "Enable D-PHY data lane 0 P/N swap"
+    default n
+    help
+      Enable this when data lane 0 P and N signals are crossed on the board.
+
+config DSI_DPHY_PN_SWAP_DATA1
+    bool "Enable D-PHY data lane 1 P/N swap"
+    default n
+    help
+      Enable this when data lane 1 P and N signals are crossed on the board.
+      This option only has an effect when the panel uses two data lanes.
+
 config DSI_ENABLE_DEBUG_HELPERS
     bool "Enable DSI debug helper code"
     default n

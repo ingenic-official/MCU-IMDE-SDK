@@ -1,3 +1,8 @@
+/**
+ * @file audio_background.c
+ * @brief Worker for looping the bundled background PCM track.
+ */
+
 #include <os.h>
 #include "audio_background.h"
 #include "audio_run_status_ctrl.h"
@@ -35,9 +40,8 @@ static void im_audio_background_process(void *arg)
 {
     int pre_state = BG_PLAY_STOPPED;
 
-    if (!im_audio_run_status_set(&audio_background_status, AUDIO_RUN_RUNNING, "audio_background")) {
-        goto out;
-    }
+    /** Shutdown waits for the worker to report its idle state rather than joining the detached thread. */
+    os_thread_detach(NULL);
 
     while (audio_background_status == AUDIO_RUN_RUNNING) {
         if (pre_state != bg_state) {
@@ -86,22 +90,22 @@ static void im_audio_background_process(void *arg)
         }
     }
 
-out:
     im_audio_run_status_set(&audio_background_status, AUDIO_RUN_INIT, "audio_background");
 }
 
 int im_audio_background_start(void)
 {
-    thread_ptr_t thread;
-
     if (audio_background_status != AUDIO_RUN_INIT) {
         IM_LOGI("background already started\n");
         return -1;
     }
 
-    thread = os_thread_create("audio_background", 8 * 1024, im_audio_background_process, NULL);
-    if (thread != NULL) {
-        os_thread_detach(thread);
+    if (!im_audio_run_status_set(&audio_background_status, AUDIO_RUN_RUNNING, "audio_background")) {
+        return -1;
+    }
+    if (os_thread_create("audio_background", 8 * 1024, im_audio_background_process, NULL) == NULL) {
+        im_audio_run_status_set(&audio_background_status, AUDIO_RUN_INIT, "audio_background");
+        return -1;
     }
 
     return 0;
@@ -109,15 +113,27 @@ int im_audio_background_start(void)
 
 int im_audio_background_stop(void)
 {
-    im_af_player_handle_t handle = audio_bg_task_id;
+    im_af_player_handle_t handle;
+    int ret;
 
     bg_state = BG_PLAY_STOPPED;
-    audio_bg_task_id = IM_AF_PLAYER_INVALID_HANDLE;
-    if (handle != IM_AF_PLAYER_INVALID_HANDLE) {
-        im_af_player_close(handle);
+    if (audio_background_status == AUDIO_RUN_RUNNING) {
+        im_audio_run_status_set(&audio_background_status, AUDIO_RUN_STOP, "audio_background");
     }
-    im_audio_run_status_set(&audio_background_status, AUDIO_RUN_STOP, "audio_background");
-    im_audio_run_status_wait(&audio_background_status, AUDIO_RUN_INIT, AUDIO_EXIT_TIMEOUT_MS, "audio_background");
+    ret = im_audio_run_status_wait(&audio_background_status, AUDIO_RUN_INIT,
+                                   AUDIO_EXIT_TIMEOUT_MS, "audio_background");
+    if (ret != 0) {
+        return ret;
+    }
 
+    /** The worker is idle and can no longer open another playback task. */
+    handle = audio_bg_task_id;
+    if (handle != IM_AF_PLAYER_INVALID_HANDLE) {
+        ret = im_af_player_close(handle);
+        if (ret != IM_AF_OK) {
+            return ret;
+        }
+        audio_bg_task_id = IM_AF_PLAYER_INVALID_HANDLE;
+    }
     return 0;
 }

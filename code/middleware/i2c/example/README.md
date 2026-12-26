@@ -1,58 +1,46 @@
-# I2C Middleware Example
+# I2C 中间件示例
 
-This in-tree application demonstrates three I2C middleware paths on `I2C2`
-with an AT24Cxx-like EEPROM at 7-bit address `0x50`:
+[English](README.en.md) | 中文
 
-1. **Target probe**: registers an I2C device and verifies that the target
-   acknowledges through `im_i2c_device_probe()`.
-2. **Single-message write**: writes a 16-bit EEPROM memory address and payload
-   through `im_i2c_device_transfer()`.
-3. **Write-read transfer**: writes the EEPROM memory address and reads the
-   payload back in one transaction, preserving the repeated START.
+本树内应用在 `I2C2` 上演示三条 I2C 中间件路径，目标为 7 位地址 `0x50` 的类 AT24Cxx EEPROM：
 
-The example uses the HAL I2C backend and keeps bus registration, device
-registration, transfer locking, timeout handling, and resource cleanup in the
-middleware path.
+1. **目标探测**：注册 I2C 设备，并通过 `im_i2c_device_probe()` 验证目标应答。
+2. **单消息写**：通过 `im_i2c_device_transfer()` 写入 16 位 EEPROM 内存地址和载荷。
+3. **写-读传输**：在一个事务中写入 EEPROM 内存地址并读回载荷，保留 repeated START。
 
-## Board Configuration
+示例使用 HAL I2C 后端，并将总线注册、设备注册、传输加锁、超时处理和资源清理保留在中间件路径中。
 
-The example application is configured for:
+## 板级配置
 
-- Controller: `I2C2`
-- SDA: `PC13`, `I2C2_SDA`, `FUNC2`
-- SCL: `PC14`, `I2C2_SCK`, `FUNC2`
-- EEPROM address: `0x50`
-- Input clock: 24 MHz
-- Bitrate: 100 kHz standard mode
-- EEPROM memory address: 16-bit
-- Console: UART0 at 115200 baud
+示例应用配置为：
 
-The BSP keeps its default `MSC1_D3`/`MSC1_D2` assignments for `PC13` and
-`PC14`. Board pinmux is board-owned, so users must adapt their own board BSP
-to route the selected I2C pins before running this example. For the pins above,
-configure `PC13` as `I2C2_SDA` and `PC14` as `I2C2_SCK` using the function
-number specified by the target package. If a board uses different pins, update
-the example's GPIO configuration together with its board BSP.
+- 控制器：`I2C2`
+- SDA：`PC13`、`I2C2_SDA`、`FUNC2`
+- SCL：`PC14`、`I2C2_SCK`、`FUNC2`
+- EEPROM 地址：`0x50`
+- 输入时钟：24 MHz
+- 比特率：100 kHz 标准模式
+- EEPROM 内存地址：16 位
+- 控制台：UART0，115200 波特
 
-## Wiring
+BSP 对 `PC13` 和 `PC14` 保持默认的 `MSC1_D3`/`MSC1_D2` 分配。板级 pinmux 由板卡管理，因此用户运行示例前必须调整自己的板级 BSP 来路由所选 I2C 引脚。对于上述引脚，将 `PC13` 配置为 `I2C2_SDA`，将 `PC14` 配置为 `I2C2_SCK`，使用目标芯片包指定的功能号。如果板卡使用不同引脚，请同时更新示例 GPIO 配置和板级 BSP。
 
-Connect the EEPROM as follows:
+## 接线
 
-- EEPROM SDA to `PC13`
-- EEPROM SCL to `PC14`
-- EEPROM GND to board GND
-- EEPROM `VCC` to its supported supply voltage
-- Pull-up resistors from SDA and SCL to the board I/O voltage
-- Tie the EEPROM address pins so that its 7-bit address is `0x50`
-  (A2/A1/A0 low on a typical AT24Cxx)
+按以下方式连接 EEPROM：
 
-The example writes 16 bytes starting at EEPROM memory address `0x0000` before
-reading them back. Do not run it against EEPROM contents that must be
-preserved.
+- EEPROM SDA 接 `PC13`
+- EEPROM SCL 接 `PC14`
+- EEPROM GND 接板卡 GND
+- EEPROM `VCC` 接其支持的电源电压
+- SDA 和 SCL 通过上拉电阻接板卡 I/O 电压
+- 设置 EEPROM 地址引脚使其 7 位地址为 `0x50`（典型 AT24Cxx 将 A2/A1/A0 拉低）
 
-## Build
+示例从 EEPROM 内存地址 `0x0000` 开始写入 16 字节，然后读回。请勿对需要保留的 EEPROM 内容运行。
 
-Run these commands from the SDK project root:
+## 构建
+
+在 SDK 工程根目录执行：
 
 ```sh
 tools/imde/bin/imde use-defconfig code/middleware/i2c/example/i2c_example_defconfig
@@ -60,21 +48,17 @@ tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/i2c/example configure
 tools/imde/bin/imde build
 ```
 
-The defconfig selects `CONFIG_BOARD_G32S107_SK_FULL_8910=y`, enables the shell
-and I2C shell command, and prepends:
+defconfig 选择 `CONFIG_BOARD_G32S107_SK_FULL_8910=y`，启用 shell 和 I2C shell 命令，并前置：
 
 ```text
 code/soc/g32s10/spl/g32s107ezqc-spl-sfcnand-800-250-uart0.bin
 ```
 
-`SDK_APP_DIR` selects this example's `main.c` instead of
-`main/core_v1/main.c`. Platform startup continues to use
-`main/core_v1/init.c`.
+`SDK_APP_DIR` 选择本示例的 `main.c` 而非 `main/core_v1/main.c`。平台启动继续使用 `main/core_v1/init.c`。
 
-The complete image for flashing is `build/artifacts/spl_with_zero.bin`.
-`build/artifacts/g32s10_v1.bin` contains the application payload only.
+完整烧录镜像为 `build/artifacts/spl_with_zero.bin`。`build/artifacts/g32s10_v1.bin` 仅包含应用载荷。
 
-A successful run prints messages equivalent to:
+成功运行会打印类似：
 
 ```text
 I2C MID example: begin bus=2 target=0x50 bitrate=100000
@@ -85,10 +69,9 @@ I2C MID example: EEPROM write-read verify ok
 I2C MID example: done
 ```
 
-## Return To The Default Application
+## 返回默认应用
 
-The build directory caches `SDK_APP_DIR`. Clear the selection before returning
-to the default application:
+构建目录会缓存 `SDK_APP_DIR`。返回默认应用前请清除选择：
 
 ```sh
 tools/imde/bin/imde -D SDK_APP_DIR= configure

@@ -135,7 +135,7 @@ static error_code_t im_bt_app_release_audio(void)
     }
 
     if (ret != IM_AF_OK) {
-        IM_LOGW("bt app: player deinit failed: %d, left initialised", ret);
+        IM_LOGW("bt app: player release failed: %d, reference retained", ret);
         s_audio_held = true;
         return IM_ERR_IO;
     } else {

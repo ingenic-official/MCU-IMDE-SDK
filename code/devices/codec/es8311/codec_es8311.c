@@ -91,7 +91,8 @@ static const audio_codec_capabilities_t s_codec_es8311_capabilities = {
                             AUDIO_CODEC_RATE_MASK_32000 |
                             AUDIO_CODEC_RATE_MASK_44100 |
                             AUDIO_CODEC_RATE_MASK_48000 |
-                            AUDIO_CODEC_RATE_MASK_96000,
+                            AUDIO_CODEC_RATE_MASK_96000 |
+                            AUDIO_CODEC_RATE_MASK_192000,
         .sample_width_mask = AUDIO_CODEC_WIDTH_MASK_16 |
                              AUDIO_CODEC_WIDTH_MASK_20 |
                              AUDIO_CODEC_WIDTH_MASK_24 |
@@ -125,7 +126,8 @@ static const audio_codec_capabilities_t s_codec_es8311_capabilities = {
                             AUDIO_CODEC_RATE_MASK_32000 |
                             AUDIO_CODEC_RATE_MASK_44100 |
                             AUDIO_CODEC_RATE_MASK_48000 |
-                            AUDIO_CODEC_RATE_MASK_96000,
+                            AUDIO_CODEC_RATE_MASK_96000 |
+                            AUDIO_CODEC_RATE_MASK_192000,
         .sample_width_mask = AUDIO_CODEC_WIDTH_MASK_16 |
                              AUDIO_CODEC_WIDTH_MASK_20 |
                              AUDIO_CODEC_WIDTH_MASK_24 |

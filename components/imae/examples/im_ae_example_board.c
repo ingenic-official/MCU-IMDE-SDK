@@ -20,7 +20,6 @@
 #include "board_lcd.h"
 #include "im_camera_vic.h"
 #include "im_log.h"
-#include "sensor_gc0308.h"
 
 #if defined(CONFIG_MIDDLEWARE_MSC)
 #include "board_msc.h"
@@ -66,13 +65,13 @@ static error_code_t im_ae_example_board_camera_register(uint32_t camera_index)
         return IM_OK;
     }
 
-    ret = gc0308_dvp_get_sensor_ops(camera_index, &sensor_ops);
+    ret = board_camera_get_sensor_ops(camera_index, &sensor_ops);
     if (ret != IM_OK) {
         IM_LOGE("imae board: sensor ops failed camera=%u ret=%d",
                 (unsigned int)camera_index, (int)ret);
         return ret;
     }
-    ret = board_camera_gc0308_configure(camera_index, &port_config);
+    ret = board_camera_configure(camera_index, &port_config);
     if (ret != IM_OK) {
         IM_LOGE("imae board: board camera configure failed ret=%d", (int)ret);
         return ret;

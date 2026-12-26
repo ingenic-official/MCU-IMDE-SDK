@@ -87,14 +87,6 @@ def normalize_with_kconfig(sdk_root: Path, dot_config_path: Path, kconfig_path: 
 
     with _kconfig_env(sdk_root):
         kconf = kconfiglib.Kconfig(str(kconfig_path), warn=False)
-        unknown_boards = [
-            key for key, value in parse_config_file(dot_config_path).items()
-            if key.startswith("CONFIG_BOARD_") and value.value is True
-            and (key[7:] not in kconf.syms or not kconf.syms[key[7:]].nodes)
-        ]
-        if unknown_boards:
-            names = ", ".join(sorted(unknown_boards))
-            raise ValueError(f"Board options are not available in this SDK: {names}. Select a supported defconfig.")
         kconf.load_config(str(dot_config_path), replace=True)
         kconf.write_config(str(dot_config_path), save_old=False)
 
@@ -266,11 +258,7 @@ def main() -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    try:
-        normalized = normalize_with_kconfig(sdk_root, dot_config_path, kconfig_path)
-    except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+    normalized = normalize_with_kconfig(sdk_root, dot_config_path, kconfig_path)
     if not normalized:
         _warn_config_n_lines(dot_config_path)
 

@@ -201,15 +201,9 @@ if(CONFIG_MIDDLEWARE_SHELL)
         list(APPEND _im_shell_requires im_net_lwip)
     endif()
 
-    if(CONFIG_MIDDLEWARE_SHELL_CMD_NET_INFO)
+    if(CONFIG_MIDDLEWARE_SHELL_CMD_IFCONFIG)
         list(APPEND _im_shell_sources
-            "${CMAKE_CURRENT_LIST_DIR}/cmds/net/im_shell_cmd_net_info.c")
-        list(APPEND _im_shell_requires im_net_lwip)
-    endif()
-
-    if(CONFIG_MIDDLEWARE_SHELL_CMD_NET_CONFIG)
-        list(APPEND _im_shell_sources
-            "${CMAKE_CURRENT_LIST_DIR}/cmds/net/im_shell_cmd_net_config.c")
+            "${CMAKE_CURRENT_LIST_DIR}/cmds/net/im_shell_cmd_ifconfig.c")
         list(APPEND _im_shell_requires im_net_lwip)
     endif()
 

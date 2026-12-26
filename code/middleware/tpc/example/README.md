@@ -1,5 +1,6 @@
 # TPC Middleware 示例
 
+[English](README.en.md) | 中文
 这个目录通过 `im_tpc` 中间件打印 384×384 的 `zimo_image.h` 点阵，用于验证：
 
 - TPC 自动对齐和自动非对齐流程；

@@ -7,6 +7,7 @@
 #include "audio/audio_ext.h"
 #include "board_audio.h"
 #include "im_cache.h"
+#include "im_config.h"
 #include "im_log.h"
 #include "im_time.h"
 #include "im_af_device.h"
@@ -18,10 +19,6 @@
 #define IM_AF_DEVICE_KEEPALIVE_STACK_BYTES 8192U
 #define IM_AF_DEVICE_KEEPALIVE_POLL_MS 5U
 #define IM_AF_DEVICE_KEEPALIVE_RETRY_MS 100U
-/* Temporary A/B switch: 0 skips only the initial LOOP-driven TX start. */
-#ifndef IM_AF_DEVICE_COLD_START_KEEPALIVE
-#define IM_AF_DEVICE_COLD_START_KEEPALIVE 0
-#endif
 #define IM_AF_DEVICE_DIAGNOSTIC_INTERVAL_MS 1000ULL
 /* Require repeated timed waits with no completed-period progress. */
 #define IM_AF_DEVICE_RECOVER_STALL_MS 300ULL
@@ -99,6 +96,8 @@ struct imaf_stream {
     uint32_t ring_bytes;
     uint32_t period_frames;
     uint32_t prefill_frames;
+    uint32_t buffer_time_ms;
+    uint32_t period_time_ms;
 
     /* Client I/O state, progress and recovery. */
     im_af_stream_state_t state;
@@ -112,8 +111,7 @@ struct imaf_stream {
     /* I/O lock: one recovery state machine for faults, timeout checks and retry. */
     im_af_device_recover_t recover;
 
-    /* AIC playback keepalive: silent TX ownership is independent of client
-     * state. Keep supplying silence after start() until the first PCM write. */
+    /* AIC worker owns continuous output while LOOP is running. */
     bool keepalive_enabled;
     int keepalive_error;
     thread_ptr_t keepalive_thread;
@@ -128,7 +126,7 @@ struct imaf_stream {
     im_af_stream_close_state_t close_state;
 };
 
-/* Lock order: manager -> playback I/O -> LOOP I/O -> CAP I/O.
+/* Lock order: manager -> AIC playback I/O -> LOOP I/O -> CAP I/O -> keepalive PWMA I/O.
  * Regular I/O releases its stream lock before entering manager operations.
  * *_locked helpers require the manager unless documented otherwise.
  * Open/close reserve their role while unlocking for allocation/create/join;
@@ -152,9 +150,25 @@ typedef struct {
 
 static im_af_playback_manager_t g_playback_manager;
 
+/* LOOP retains PWMA for the AIC worker. An active PCM client can retain it
+ * beyond LOOP shutdown. All state here is protected by the manager lock. */
+static struct {
+    imaf_stream_t *pwma;
+    bool running;
+    bool pcm_active;
+    bool pcm_pending;
+    bool pcm_failed;
+    uint64_t submitted_frames;
+    uint64_t pcm_end_frame;
+} g_playback_keepalive;
+/* Pin LOOP while PWMA allocation temporarily drops the manager lock. */
+static bool g_keepalive_opening;
+
 /* Forward declarations for mutually dependent recovery and lifecycle helpers. */
-static int im_af_device_open_locked(const im_af_device_cfg_t *cfg, imaf_stream_t **stream_out);
-static int im_af_device_playback_loop_detach_locked(void);
+static int im_af_device_stream_open(const im_af_device_cfg_t *cfg, imaf_stream_t **stream_out);
+static int im_af_device_playback_loop_detach(void);
+static int im_af_device_stream_stop(imaf_stream_t *stream, im_af_stream_stop_mode_t mode);
+static int im_af_device_stream_close(imaf_stream_t *stream);
 
 /* Format and board helpers. */
 
@@ -317,7 +331,7 @@ static uint32_t im_af_device_period_line_frames(uint32_t frame_bytes)
 /* Stream registry (manager lock held). */
 
 /* Reserve registered resources, including unpublished failed-open cleanup. */
-static void im_af_device_stream_register_locked(imaf_stream_t *stream)
+static void im_af_device_stream_register(imaf_stream_t *stream)
 {
     uint32_t index = (uint32_t)stream->role;
 
@@ -327,7 +341,7 @@ static void im_af_device_stream_register_locked(imaf_stream_t *stream)
 }
 
 /* Keep closing streams registered until join succeeds. */
-static void im_af_device_stream_unregister_locked(imaf_stream_t *stream)
+static void im_af_device_stream_unregister(imaf_stream_t *stream)
 {
     uint32_t index;
 
@@ -339,7 +353,7 @@ static void im_af_device_stream_unregister_locked(imaf_stream_t *stream)
 }
 
 /* LOOP pins playback from dependency attach through final close. */
-static imaf_stream_t *im_af_device_loop_playback_find_locked(const imaf_stream_t *loop)
+static imaf_stream_t *im_af_device_loop_playback_find(const imaf_stream_t *loop)
 {
     imaf_stream_t *playback;
 
@@ -352,7 +366,7 @@ static imaf_stream_t *im_af_device_loop_playback_find_locked(const imaf_stream_t
 }
 
 /* Return the dependent LOOP; its I/O lock is not acquired here. */
-static imaf_stream_t *im_af_device_loop_find_locked(imaf_stream_t *playback)
+static imaf_stream_t *im_af_device_loop_find(imaf_stream_t *playback)
 {
     imaf_stream_t *loop = NULL;
     uint32_t index;
@@ -371,6 +385,13 @@ static imaf_stream_t *im_af_device_loop_find_locked(imaf_stream_t *playback)
         }
     }
     return loop;
+}
+
+static bool im_af_device_loop_running(imaf_stream_t *playback)
+{
+    imaf_stream_t *loop = im_af_device_loop_find(playback);
+
+    return loop != NULL && loop->state == IM_AF_STREAM_RUNNING;
 }
 
 /* Short, rate-limited fault logs. */
@@ -435,7 +456,7 @@ static const char *im_af_device_recover_reason_name(im_af_recover_reason_t reaso
 
 /* Caller holds I/O lock. Successful recovery is silent; failed attempts are
  * counted even when suppressed, with at most one short failure line per second. */
-static void im_af_device_recovery_log_locked(imaf_stream_t *stream,
+static void im_af_device_recovery_log(imaf_stream_t *stream,
                                              const char *stage, int ret)
 {
     im_af_device_diagnostic_t *diagnostic = &stream->diagnostic;
@@ -461,7 +482,7 @@ static void im_af_device_recovery_log_locked(imaf_stream_t *stream,
 /* Playback ring operations. */
 
 /* I/O lock only. PREPARED stop retains an outstanding view; retry its commit. */
-static error_code_t im_af_device_playback_drop_locked(imaf_stream_t *stream)
+static error_code_t im_af_device_playback_drop(imaf_stream_t *stream)
 {
     audio_stream_state_t state;
     error_code_t ret = audio_stream_state_get(stream->audio_stream, &state);
@@ -524,7 +545,7 @@ static int im_af_device_pad_silence(imaf_stream_t *stream, uint32_t frames)
 
 /* I/O lock only. Prime prepared TX without changing client state;
  * leave start deferred on failure. Used for cold start and fault recovery. */
-static int im_af_device_playback_prime_start_locked(imaf_stream_t *stream)
+static int im_af_device_playback_prime_start(imaf_stream_t *stream)
 {
     audio_delay_info_t delay;
     uint32_t queued_frames = 0U;
@@ -567,12 +588,223 @@ static int im_af_device_playback_prime_start_locked(imaf_stream_t *stream)
     return (ret == IM_OK) ? IM_AF_OK : im_af_device_error(ret);
 }
 
+/* Both playback I/O locks held. The SDK may return a short write at ring wrap. */
+static int im_af_device_keepalive_write_one(imaf_stream_t *stream,
+                                                   const void *data, uint32_t frames)
+{
+    uint32_t written = 0U;
+    uint32_t frame_bytes = im_af_frame_bytes(&stream->format);
+
+    if (data == NULL) {
+        return im_af_device_pad_silence(stream, frames);
+    }
+    while (written < frames) {
+        uint32_t count = 0U;
+        const uint8_t *src = (const uint8_t *)data + (size_t)written * frame_bytes;
+        error_code_t ret = audio_stream_write(stream->audio_stream, src,
+                                              frames - written, &count);
+
+        if (ret != IM_OK || count == 0U) {
+            return IM_AF_ERR_IO;
+        }
+        written += count;
+    }
+    return IM_AF_OK;
+}
+
+static int im_af_device_playback_keepalive_submit(imaf_stream_t *aic,
+                                                 const void *data, uint32_t frames)
+{
+    int ret = im_af_device_keepalive_write_one(aic, data, frames);
+
+    if (ret == IM_AF_OK) {
+        ret = im_af_device_keepalive_write_one(g_playback_keepalive.pwma, data, frames);
+    }
+    if (ret != IM_AF_OK) {
+        /* Never retry PCM on a timeline with an incomplete submission. */
+        g_playback_keepalive.running = false;
+        g_playback_keepalive.pcm_failed = g_playback_keepalive.pcm_active;
+        os_semaphore_post(&aic->keepalive_wake);
+        return ret;
+    }
+    g_playback_keepalive.submitted_frames += frames;
+    if (data != NULL) {
+        g_playback_keepalive.pcm_end_frame = g_playback_keepalive.submitted_frames;
+    }
+    return IM_AF_OK;
+}
+
+/* Prime both prepared rings before starting either output. A failed commit
+ * during an earlier prime may have left silence in just one PREPARED ring. */
+static int im_af_device_playback_keepalive_start(imaf_stream_t *aic)
+{
+    imaf_stream_t *pwma = g_playback_keepalive.pwma;
+    audio_delay_info_t aic_delay;
+    audio_delay_info_t pwma_delay;
+    audio_stream_state_t aic_state;
+    audio_stream_state_t pwma_state;
+    uint32_t target = aic->prefill_frames;
+    error_code_t ret;
+    int af_ret;
+
+    aic->start_deferred = true;
+    pwma->keepalive_enabled = true; /* Idle padding is not client PCM. */
+    af_ret = im_af_device_silence_commit(aic);
+    if (af_ret == IM_AF_OK) {
+        af_ret = im_af_device_silence_commit(pwma);
+    }
+    if (af_ret != IM_AF_OK) {
+        return af_ret;
+    }
+    ret = audio_stream_state_get(aic->audio_stream, &aic_state);
+    if (ret == IM_OK) {
+        ret = audio_stream_state_get(pwma->audio_stream, &pwma_state);
+    }
+    if (ret == IM_OK) {
+        ret = audio_stream_delay_get(aic->audio_stream, &aic_delay);
+    }
+    if (ret == IM_OK) {
+        ret = audio_stream_delay_get(pwma->audio_stream, &pwma_delay);
+    }
+    if (ret != IM_OK) {
+        return im_af_device_error(ret);
+    }
+    if (aic_state != AUDIO_STREAM_STATE_PREPARED ||
+        pwma_state != AUDIO_STREAM_STATE_PREPARED) {
+        return IM_AF_ERR_IO;
+    }
+    if (aic_delay.queued_frames > target) {
+        target = aic_delay.queued_frames;
+    }
+    if (pwma_delay.queued_frames > target) {
+        target = pwma_delay.queued_frames;
+    }
+    af_ret = im_af_device_pad_silence(aic, target - aic_delay.queued_frames);
+    if (af_ret == IM_AF_OK) {
+        af_ret = im_af_device_pad_silence(pwma, target - pwma_delay.queued_frames);
+    }
+    if (af_ret != IM_AF_OK) {
+        return af_ret;
+    }
+    ret = audio_stream_start(aic->audio_stream);
+    if (ret != IM_OK) {
+        return im_af_device_error(ret);
+    }
+    ++aic->stream_generation;
+    aic->start_deferred = false;
+    ret = audio_stream_start(pwma->audio_stream);
+    if (ret != IM_OK) {
+        return im_af_device_error(ret);
+    }
+    pwma->state = IM_AF_STREAM_RUNNING;
+    pwma->start_deferred = false;
+    ++pwma->stream_generation;
+    memset(&pwma->recover, 0, sizeof(pwma->recover));
+    g_playback_keepalive.submitted_frames = target;
+    g_playback_keepalive.pcm_end_frame = target;
+    g_playback_keepalive.running = true;
+    return IM_AF_OK;
+}
+
+/* Snapshot under both playback locks. Space can only increase until submission:
+ * the worker and the PCM producer share the same writer lock. */
+static int im_af_device_playback_keepalive_queues(imaf_stream_t *aic,
+                                                         uint32_t *least, uint32_t *most)
+{
+    imaf_stream_t *pwma = g_playback_keepalive.pwma;
+    audio_delay_info_t aic_delay;
+    audio_delay_info_t pwma_delay;
+    audio_stream_state_t aic_state;
+    audio_stream_state_t pwma_state;
+    error_code_t ret = audio_stream_state_get(aic->audio_stream, &aic_state);
+
+    if (ret == IM_OK) {
+        ret = audio_stream_state_get(pwma->audio_stream, &pwma_state);
+    }
+    if (ret != IM_OK || aic_state != AUDIO_STREAM_STATE_RUNNING ||
+        pwma_state != AUDIO_STREAM_STATE_RUNNING) {
+        return IM_AF_ERR_IO;
+    }
+    ret = audio_stream_delay_get(aic->audio_stream, &aic_delay);
+    if (ret == IM_OK) {
+        ret = audio_stream_delay_get(pwma->audio_stream, &pwma_delay);
+    }
+    if (ret != IM_OK) {
+        return im_af_device_error(ret);
+    }
+    if (least != NULL) {
+        *least = aic_delay.queued_frames < pwma_delay.queued_frames ?
+                 aic_delay.queued_frames : pwma_delay.queued_frames;
+    }
+    *most = aic_delay.queued_frames > pwma_delay.queued_frames ?
+            aic_delay.queued_frames : pwma_delay.queued_frames;
+    return IM_AF_OK;
+}
+
+/* The shared PWMA handle is pinned by a client even if LOOP stops first.
+ * Manager held on entry/return, including across close retry. */
+static int im_af_device_playback_keepalive_close(void)
+{
+    int ret;
+
+    if (g_playback_keepalive.pwma == NULL || g_playback_keepalive.pcm_active) {
+        return IM_AF_OK;
+    }
+    ret = im_af_device_stream_close(g_playback_keepalive.pwma);
+    if (ret == IM_AF_OK) {
+        memset(&g_playback_keepalive, 0, sizeof(g_playback_keepalive));
+    }
+    return ret;
+}
+
+/* PWMA I/O lock. EOF is measured on the speaker transport, not by
+ * waiting for the ring to become empty while the worker keeps filling it. */
+static int im_af_device_playback_keepalive_pcm_done(bool *done)
+{
+    audio_stream_state_t state;
+    audio_timestamp_t position;
+    audio_stream_t *stream = g_playback_keepalive.pwma->audio_stream;
+    error_code_t ret = audio_stream_state_get(stream, &state);
+
+    if (ret != IM_OK || state != AUDIO_STREAM_STATE_RUNNING) {
+        return IM_AF_ERR_IO;
+    }
+    ret = audio_stream_position_get(stream, &position);
+    if (ret != IM_OK) {
+        return im_af_device_error(ret);
+    }
+    *done = position.frame_index >= g_playback_keepalive.pcm_end_frame;
+    return IM_AF_OK;
+}
+
+/* If LOOP disappeared during this client, there is no idle worker to push
+ * a short PCM tail across a DMA completion. Pad once, on both streams. */
+static int im_af_device_playback_keepalive_pad_tail(imaf_stream_t *aic)
+{
+    uint32_t tail = (uint32_t)(g_playback_keepalive.submitted_frames % aic->period_frames);
+    uint32_t most;
+    uint32_t capacity;
+    int ret;
+
+    if (aic->keepalive_enabled || tail == 0U) {
+        return IM_AF_OK;
+    }
+    ret = im_af_device_playback_keepalive_queues(aic, NULL, &most);
+    if (ret != IM_AF_OK) {
+        return ret;
+    }
+    tail = aic->period_frames - tail;
+    capacity = aic->ring_bytes / im_af_frame_bytes(&aic->format);
+    return most <= capacity - tail ? im_af_device_playback_keepalive_submit(aic, NULL, tail) :
+                                    IM_AF_ERR_NOT_READY;
+}
+
 /* Recovery (I/O lock held): IDLE -> OBSERVING on timeout; actual recovery is
  * synchronous under the manager lock, then VERIFYING until fresh data or RETRY.
  * Verification is sampled, never waited for while holding locks. The timestamp
- * retry_after_ms alone enforces stall cooldown, including after success.
+ * retry_after_ms gates restarts, including after a successful shared restart.
  * RETRY retains the original reason/source through partial chain failures. */
-static void im_af_device_recover_clear_observation_locked(imaf_stream_t *stream)
+static void im_af_device_recover_clear_observation(imaf_stream_t *stream)
 {
     stream->recover.generation = 0U;
     if (stream->recover.state != IM_AF_RECOVER_RETRY &&
@@ -581,18 +813,18 @@ static void im_af_device_recover_clear_observation_locked(imaf_stream_t *stream)
     }
 }
 
-static void im_af_device_recover_begin_locked(imaf_stream_t *stream,
+static void im_af_device_recover_begin(imaf_stream_t *stream,
                                                im_af_recover_reason_t reason,
                                                im_af_audio_device_role_t source_role)
 {
-    im_af_device_recover_clear_observation_locked(stream);
+    im_af_device_recover_clear_observation(stream);
     stream->recover.state = IM_AF_RECOVER_RETRY;
     stream->recover.reason = reason;
     stream->recover.source_role = source_role;
 }
 
 /* Classify the fault without overwriting an unfinished recovery's origin. */
-static im_af_recover_reason_t im_af_device_recover_reason_locked(
+static im_af_recover_reason_t im_af_device_recover_reason(
     imaf_stream_t *stream, im_af_recover_reason_t fallback,
     im_af_audio_device_role_t *source_role)
 {
@@ -611,12 +843,12 @@ static im_af_recover_reason_t im_af_device_recover_reason_locked(
     return state == AUDIO_STREAM_STATE_XRUN ? IM_AF_RECOVER_REASON_XRUN : fallback;
 }
 
-static void im_af_device_recover_finish_locked(imaf_stream_t *stream,
+static void im_af_device_recover_finish(imaf_stream_t *stream,
                                                const char *stage, int ret)
 {
     stream->recover.last_error = ret;
     stream->recover.state = ret == IM_AF_OK ? IM_AF_RECOVER_IDLE : IM_AF_RECOVER_RETRY;
-    im_af_device_recovery_log_locked(stream, stage, ret);
+    im_af_device_recovery_log(stream, stage, ret);
 }
 
 static uint64_t im_af_device_recover_progress_limit_ms(const imaf_stream_t *stream)
@@ -629,7 +861,7 @@ static uint64_t im_af_device_recover_progress_limit_ms(const imaf_stream_t *stre
 
 /* Arm only after the whole start sequence, so codec settling does not consume
  * the verification window. Generation/position describe this exact restart. */
-static void im_af_device_recover_verify_arm_locked(imaf_stream_t *stream, uint64_t now_ms)
+static void im_af_device_recover_verify_arm(imaf_stream_t *stream, uint64_t now_ms)
 {
     audio_timestamp_t position = {0};
 
@@ -647,7 +879,7 @@ static void im_af_device_recover_verify_arm_locked(imaf_stream_t *stream, uint64
 
 /* I/O lock only. A completed DMA period plus valid read data confirms capture;
  * playback needs completion progress. NOT_READY means still awaiting evidence. */
-static int im_af_device_recover_verify_locked(imaf_stream_t *stream, bool valid_data)
+static int im_af_device_recover_verify(imaf_stream_t *stream, bool valid_data)
 {
     audio_timestamp_t position = {0};
     audio_stream_state_t state;
@@ -676,7 +908,7 @@ static int im_af_device_recover_verify_locked(imaf_stream_t *stream, bool valid_
                              position.sequence != stream->recover.sequence) &&
             (stream->type == IM_AF_STREAM_PLAYBACK || valid_data)) {
             stream->recover.generation = 0U;
-            im_af_device_recover_finish_locked(stream, "verified", IM_AF_OK);
+            im_af_device_recover_finish(stream, "verified", IM_AF_OK);
             return IM_AF_OK;
         }
         if (ret != IM_OK) {
@@ -689,16 +921,16 @@ static int im_af_device_recover_verify_locked(imaf_stream_t *stream, bool valid_
         im_af_device_recover_progress_limit_ms(stream)) {
         return IM_AF_ERR_NOT_READY;
     }
-    im_af_device_recover_finish_locked(stream, stage, IM_AF_ERR_TIMEOUT);
+    im_af_device_recover_finish(stream, stage, IM_AF_ERR_TIMEOUT);
     return IM_AF_ERR_TIMEOUT;
 }
 
 /* Manager + playback lock. No wait and no stored peer pointers across calls.
  * Reads confirm each capture stream independently; do not declare the reference
  * chain healthy until both required streams and TX have demonstrated progress. */
-static int im_af_device_recover_verify_chain_locked(imaf_stream_t *playback)
+static int im_af_device_recover_verify_chain(imaf_stream_t *playback)
 {
-    imaf_stream_t *loop = im_af_device_loop_find_locked(playback);
+    imaf_stream_t *loop = im_af_device_loop_find(playback);
     imaf_stream_t *cap = g_device_streams[IM_AF_AUDIO_DEVICE_AIC_CAP];
     int loop_ret = IM_AF_OK;
     int cap_ret = IM_AF_OK;
@@ -711,14 +943,14 @@ static int im_af_device_recover_verify_chain_locked(imaf_stream_t *playback)
         if (loop->state != IM_AF_STREAM_RUNNING) {
             memset(&playback->recover, 0, sizeof(playback->recover));
         } else {
-            loop_ret = im_af_device_recover_verify_locked(loop, false);
+            loop_ret = im_af_device_recover_verify(loop, false);
             if (cap != NULL && cap->device->controller == playback->device->controller) {
                 os_mutex_lock(&cap->lock);
                 if (cap->state != IM_AF_STREAM_RUNNING ||
                     cap->close_state != IM_AF_STREAM_CLOSE_NONE) {
                     memset(&playback->recover, 0, sizeof(playback->recover));
                 } else {
-                    cap_ret = im_af_device_recover_verify_locked(cap, false);
+                    cap_ret = im_af_device_recover_verify(cap, false);
                 }
                 os_mutex_unlock(&cap->lock);
             }
@@ -729,58 +961,58 @@ static int im_af_device_recover_verify_chain_locked(imaf_stream_t *playback)
         return IM_AF_OK;
     }
     if (loop_ret == IM_AF_ERR_TIMEOUT || cap_ret == IM_AF_ERR_TIMEOUT) {
-        im_af_device_recover_finish_locked(playback, "verify-capture", IM_AF_ERR_TIMEOUT);
+        im_af_device_recover_finish(playback, "verify-capture", IM_AF_ERR_TIMEOUT);
         return IM_AF_ERR_TIMEOUT;
     }
     if (loop_ret != IM_AF_OK || cap_ret != IM_AF_OK) {
         return IM_AF_ERR_NOT_READY;
     }
-    return im_af_device_recover_verify_locked(playback, false);
+    return im_af_device_recover_verify(playback, false);
 }
 
 /* Manager + stream I/O lock. All stops precede all starts in a chain. */
-static int im_af_device_recover_stop_locked(imaf_stream_t *stream,
+static int im_af_device_recover_stop(imaf_stream_t *stream,
                                             im_af_recover_reason_t reason,
                                             im_af_audio_device_role_t source_role)
 {
     int ret;
 
-    im_af_device_recover_begin_locked(stream, reason, source_role);
+    im_af_device_recover_begin(stream, reason, source_role);
     ++stream->restart_generation; /* Invalidate an I/O wait even after a partial stop. */
     ret = im_af_device_error(stream->type == IM_AF_STREAM_PLAYBACK ?
-                            im_af_device_playback_drop_locked(stream) :
+                            im_af_device_playback_drop(stream) :
                             audio_stream_stop(stream->audio_stream, AUDIO_STOP_MODE_DROP));
     if (ret != IM_AF_OK) {
-        im_af_device_recover_finish_locked(stream, "stream-stop", ret);
+        im_af_device_recover_finish(stream, "stream-stop", ret);
     }
     return ret;
 }
 
-static int im_af_device_recover_start_locked(imaf_stream_t *stream)
+static int im_af_device_recover_start(imaf_stream_t *stream)
 {
     int ret = im_af_device_error(audio_stream_start(stream->audio_stream));
 
     if (ret == IM_AF_OK) {
         ++stream->stream_generation;
     } else {
-        im_af_device_recover_finish_locked(stream, "stream-start", ret);
+        im_af_device_recover_finish(stream, "stream-start", ret);
     }
     return ret;
 }
 
 /* Single CAP recovery is used only without a running LOOP dependency. */
-static int im_af_device_cap_restart_locked(imaf_stream_t *cap, im_af_recover_reason_t reason,
+static int im_af_device_cap_restart(imaf_stream_t *cap, im_af_recover_reason_t reason,
                                            im_af_audio_device_role_t source_role)
 {
     int ret;
 
     os_mutex_lock(&cap->lock);
-    ret = im_af_device_recover_stop_locked(cap, reason, source_role);
+    ret = im_af_device_recover_stop(cap, reason, source_role);
     if (ret == IM_AF_OK) {
-        ret = im_af_device_recover_start_locked(cap);
+        ret = im_af_device_recover_start(cap);
     }
     if (ret == IM_AF_OK) {
-        im_af_device_recover_verify_arm_locked(cap, im_af_device_time_ms());
+        im_af_device_recover_verify_arm(cap, im_af_device_time_ms());
     }
     os_mutex_unlock(&cap->lock);
     return ret;
@@ -789,12 +1021,14 @@ static int im_af_device_cap_restart_locked(imaf_stream_t *cap, im_af_recover_rea
 /* Manager + playback lock. SDK TX stop also stops LOOP. Hold both capture locks
  * throughout: stop LOOP/TX, stop CAP, then start CAP -> LOOP -> prime/start TX.
  * Never start any stream after a failed stop or later stages after failed start. */
-static int im_af_device_playback_recover_locked(imaf_stream_t *stream,
+static int im_af_device_playback_recover(imaf_stream_t *stream,
                                                 im_af_recover_reason_t reason,
                                                 im_af_audio_device_role_t source_role)
 {
-    imaf_stream_t *loop = im_af_device_loop_find_locked(stream);
+    imaf_stream_t *loop = im_af_device_loop_find(stream);
     imaf_stream_t *cap = NULL;
+    imaf_stream_t *pwma = stream->keepalive_enabled && loop != NULL &&
+                         loop->state == IM_AF_STREAM_RUNNING ? g_playback_keepalive.pwma : NULL;
     int ret;
     int cap_ret = IM_AF_OK;
 
@@ -809,55 +1043,76 @@ static int im_af_device_playback_recover_locked(imaf_stream_t *stream,
                 return IM_AF_ERR_NOT_READY;
             }
         }
-        im_af_device_recover_begin_locked(loop, reason, source_role);
+        im_af_device_recover_begin(loop, reason, source_role);
         ++loop->restart_generation;
     }
     if (cap != NULL) {
         os_mutex_lock(&cap->lock);
     }
-    /* With cold keepalive disabled, a fault can be the first TX start. Give
-     * silence back to the worker unless PCM already owns the running TX. */
-    if (!IM_AF_DEVICE_COLD_START_KEEPALIVE && loop != NULL &&
-        loop->state == IM_AF_STREAM_RUNNING &&
-        (stream->state != IM_AF_STREAM_RUNNING || stream->start_deferred)) {
-        stream->keepalive_enabled = true;
+    ret = im_af_device_recover_stop(stream, reason, source_role);
+    if (pwma != NULL) {
+        int pwma_ret;
+
+        os_mutex_lock(&pwma->lock);
+        g_playback_keepalive.running = false;
+        g_playback_keepalive.pcm_failed = g_playback_keepalive.pcm_active;
+        pwma_ret = im_af_device_recover_stop(pwma, reason, source_role);
+        if (ret == IM_AF_OK) {
+            ret = pwma_ret;
+        }
     }
-    ret = im_af_device_recover_stop_locked(stream, reason, source_role);
     if (cap != NULL) {
-        cap_ret = im_af_device_recover_stop_locked(cap, reason, source_role);
+        cap_ret = im_af_device_recover_stop(cap, reason, source_role);
     }
     if (ret == IM_AF_OK) {
         ret = cap_ret;
     }
     if (ret == IM_AF_OK && cap != NULL) {
-        ret = im_af_device_recover_start_locked(cap);
+        ret = im_af_device_recover_start(cap);
     }
     if (ret == IM_AF_OK && loop != NULL && loop->state == IM_AF_STREAM_RUNNING) {
-        ret = im_af_device_recover_start_locked(loop);
+        ret = im_af_device_recover_start(loop);
     }
-    if (ret == IM_AF_OK) {
-        ret = im_af_device_playback_prime_start_locked(stream);
+    if (ret == IM_AF_OK && pwma != NULL) {
+        ret = im_af_device_playback_keepalive_start(stream);
+    } else if (ret == IM_AF_OK) {
+        ret = im_af_device_playback_prime_start(stream);
+    }
+    if (pwma != NULL) {
+        os_mutex_unlock(&pwma->lock);
     }
     if (ret == IM_AF_OK) {
         uint64_t now_ms = im_af_device_time_ms();
 
-        im_af_device_recover_verify_arm_locked(stream, now_ms);
+        im_af_device_recover_verify_arm(stream, now_ms);
         if (cap != NULL) {
-            im_af_device_recover_verify_arm_locked(cap, now_ms);
+            im_af_device_recover_verify_arm(cap, now_ms);
         }
         if (loop != NULL && loop->state == IM_AF_STREAM_RUNNING) {
-            im_af_device_recover_verify_arm_locked(loop, now_ms);
+            im_af_device_recover_verify_arm(loop, now_ms);
         }
         if (stream->keepalive_thread != NULL) {
             os_semaphore_post(&stream->keepalive_wake);
         }
     } else {
-        im_af_device_recover_finish_locked(stream, "chain-restart", ret);
+        if (pwma != NULL) {
+            uint64_t delay_ms = reason == IM_AF_RECOVER_REASON_NO_PROGRESS ?
+                                IM_AF_DEVICE_RECOVER_COOLDOWN_MS :
+                                IM_AF_DEVICE_KEEPALIVE_RETRY_MS;
+            uint64_t retry_after_ms = im_af_device_time_ms() + delay_ms;
+
+            stream->recover.retry_after_ms = retry_after_ms;
+            loop->recover.retry_after_ms = retry_after_ms;
+            if (cap != NULL) {
+                cap->recover.retry_after_ms = retry_after_ms;
+            }
+        }
+        im_af_device_recover_finish(stream, "chain-restart", ret);
         if (cap != NULL) {
-            im_af_device_recover_finish_locked(cap, "chain-restart", ret);
+            im_af_device_recover_finish(cap, "chain-restart", ret);
         }
         if (loop != NULL) {
-            im_af_device_recover_finish_locked(loop, "chain-restart", ret);
+            im_af_device_recover_finish(loop, "chain-restart", ret);
         }
     }
     if (cap != NULL) {
@@ -869,9 +1124,47 @@ static int im_af_device_playback_recover_locked(imaf_stream_t *stream,
     return ret;
 }
 
+/* Manager + playback lock. All shared-chain faults use the same restart gate.
+ * A broken output can fail verification early, but cannot bypass its deadline. */
+static im_af_recover_result_t im_af_device_request_playback_recovery(
+    imaf_stream_t *playback, im_af_recover_reason_t reason,
+    im_af_audio_device_role_t source_role, int output_error)
+{
+    im_af_device_recover_t *recover = &playback->recover;
+    int ret;
+
+    if (playback->keepalive_enabled) {
+        if (recover->state == IM_AF_RECOVER_VERIFYING) {
+            if (output_error != IM_AF_OK) {
+                im_af_device_recover_finish(playback, "verify-output", output_error);
+            } else {
+                im_af_device_recover_verify_chain(playback);
+            }
+            if (recover->state == IM_AF_RECOVER_VERIFYING) {
+                return IM_AF_STREAM_RECOVER_NONE;
+            }
+        }
+        if (im_af_device_time_ms() < recover->retry_after_ms) {
+            if (recover->state != IM_AF_RECOVER_RETRY) {
+                im_af_device_recover_begin(playback, reason, source_role);
+                recover->last_error = output_error != IM_AF_OK ? output_error :
+                    (reason == IM_AF_RECOVER_REASON_NO_PROGRESS ? IM_AF_ERR_TIMEOUT : IM_AF_ERR_IO);
+            }
+            return IM_AF_STREAM_RECOVER_NONE;
+        }
+    }
+    if (recover->state == IM_AF_RECOVER_RETRY || recover->state == IM_AF_RECOVER_VERIFYING) {
+        reason = recover->reason;
+        source_role = recover->source_role;
+    }
+    ret = im_af_device_playback_recover(playback, reason, source_role);
+    playback->keepalive_error = ret;
+    return ret == IM_AF_OK ? IM_AF_STREAM_RECOVER_RESTARTED : IM_AF_STREAM_RECOVER_FAILED;
+}
+
 /* I/O lock held. A timeout alone does not prove a stall: compare two successful
  * completion snapshots in the same generation, over at least three periods. */
-static bool im_af_device_recover_timeout_ready_locked(imaf_stream_t *stream, uint64_t now_ms)
+static bool im_af_device_recover_timeout_ready(imaf_stream_t *stream, uint64_t now_ms)
 {
     im_af_device_recover_t *recover = &stream->recover;
     audio_timestamp_t position;
@@ -888,7 +1181,7 @@ static bool im_af_device_recover_timeout_ready_locked(imaf_stream_t *stream, uin
         return false;
     }
     if (audio_stream_position_get(stream->audio_stream, &position) != IM_OK) {
-        im_af_device_recover_clear_observation_locked(stream);
+        im_af_device_recover_clear_observation(stream);
         return false;
     }
     if (recover->generation != stream->stream_generation ||
@@ -903,85 +1196,70 @@ static bool im_af_device_recover_timeout_ready_locked(imaf_stream_t *stream, uin
         }
         return false;
     }
-    return now_ms >= recover->retry_after_ms &&
-           now_ms - recover->since_ms >= im_af_device_recover_progress_limit_ms(stream);
+    if (now_ms < recover->retry_after_ms) {
+        return false;
+    }
+    return now_ms - recover->since_ms >= im_af_device_recover_progress_limit_ms(stream);
 }
 
-/* Manager held; take individual stream locks before the coordinated recovery.
- * Sharing the cooldown prevents the other reader from immediately restarting
- * the same chain. A successful restart does not bypass the cooldown. */
-static void im_af_device_recover_cooldown_locked(imaf_stream_t *stream, uint64_t retry_after_ms)
+/* Manager held. Keep the existing timeout cooldown for standalone CAP. */
+static void im_af_device_recover_cooldown(imaf_stream_t *stream, uint64_t retry_after_ms)
 {
     os_mutex_lock(&stream->lock);
     stream->recover.retry_after_ms = retry_after_ms;
-    im_af_device_recover_clear_observation_locked(stream);
+    im_af_device_recover_clear_observation(stream);
     os_mutex_unlock(&stream->lock);
 }
 
-/* Manager held. Stalled AIC capture/LOOP needs the whole reference chain reset:
- * stopping TX also stops LOOP; the existing recovery restarts LOOP/CAP, primes
- * TX, then resumes its previous PCM/keepalive ownership. PWMA is not touched. */
-static int im_af_device_recover_chain_locked(imaf_stream_t *stream, uint64_t now_ms,
-                                             im_af_recover_reason_t *reason,
-                                             im_af_audio_device_role_t *source_role)
+/* Manager held, source I/O lock not held. With LOOP active, the shared playback
+ * stream decides when to restart. Without LOOP only CAP needs recovery. */
+static im_af_recover_result_t im_af_device_capture_recover(
+    imaf_stream_t *stream, im_af_recover_reason_t reason, im_af_audio_device_role_t source_role)
 {
     imaf_stream_t *loop = g_device_streams[IM_AF_AUDIO_DEVICE_AIC_LOOP];
     imaf_stream_t *playback;
     imaf_stream_t *cap;
-    uint64_t retry_after_ms = now_ms + IM_AF_DEVICE_RECOVER_COOLDOWN_MS;
-    int ret;
+    im_af_recover_result_t result;
+    int ret = IM_AF_ERR_NOT_READY;
 
-    im_af_device_recover_cooldown_locked(stream, retry_after_ms);
     if (loop != NULL && loop->device->controller == stream->device->controller) {
         if (loop->close_state != IM_AF_STREAM_CLOSE_NONE) {
-            return IM_AF_ERR_BUSY;
+            ret = IM_AF_ERR_BUSY;
+            goto failed;
         }
         if (loop->state == IM_AF_STREAM_RUNNING) {
-            playback = im_af_device_loop_playback_find_locked(loop);
+            playback = im_af_device_loop_playback_find(loop);
             if (playback == NULL) {
-                return IM_AF_ERR_NOT_READY;
+                goto failed;
             }
             cap = g_device_streams[IM_AF_AUDIO_DEVICE_AIC_CAP];
-            if (cap != NULL) {
-                if (cap->close_state != IM_AF_STREAM_CLOSE_NONE ||
-                    cap->state != IM_AF_STREAM_RUNNING) {
-                    return IM_AF_ERR_NOT_READY;
-                }
-                im_af_device_recover_cooldown_locked(cap, retry_after_ms);
+            if (cap != NULL && (cap->close_state != IM_AF_STREAM_CLOSE_NONE ||
+                                cap->state != IM_AF_STREAM_RUNNING)) {
+                goto failed;
             }
-            im_af_device_recover_cooldown_locked(loop, retry_after_ms);
             os_mutex_lock(&playback->lock);
-            if (playback->recover.state == IM_AF_RECOVER_RETRY ||
-                playback->recover.state == IM_AF_RECOVER_VERIFYING) {
-                *reason = playback->recover.reason;
-                *source_role = playback->recover.source_role;
-            }
-            ret = im_af_device_playback_recover_locked(playback, *reason, *source_role);
-            playback->keepalive_error = ret;
+            result = im_af_device_request_playback_recovery(playback, reason, source_role,
+                                                           IM_AF_OK);
             os_mutex_unlock(&playback->lock);
-            return ret;
+            return result;
         }
     }
     if (stream->type == IM_AF_STREAM_CAPTURE) {
-        return im_af_device_cap_restart_locked(stream, *reason, *source_role);
-    }
-    return IM_AF_ERR_NOT_READY;
-}
+        uint64_t retry_after_ms = im_af_device_time_ms() + IM_AF_DEVICE_RECOVER_COOLDOWN_MS;
 
-/* Manager held, source I/O lock not held. AIC capture faults use the same full
- * chain sequence as timeout recovery. A stopped stream cannot be resurrected. */
-static im_af_recover_result_t im_af_device_capture_recover_locked(
-    imaf_stream_t *stream, im_af_recover_reason_t *reason, im_af_audio_device_role_t *source_role)
-{
-    int ret = im_af_device_recover_chain_locked(stream, im_af_device_time_ms(), reason, source_role);
-
-    if (ret != IM_AF_OK) {
-        os_mutex_lock(&stream->lock);
-        im_af_device_recover_begin_locked(stream, *reason, *source_role);
-        im_af_device_recover_finish_locked(stream, "chain", ret);
-        os_mutex_unlock(&stream->lock);
+        im_af_device_recover_cooldown(stream, retry_after_ms);
+        ret = im_af_device_cap_restart(stream, reason, source_role);
+        if (ret == IM_AF_OK) {
+            return IM_AF_STREAM_RECOVER_RESTARTED;
+        }
     }
-    return ret == IM_AF_OK ? IM_AF_STREAM_RECOVER_RESTARTED : IM_AF_STREAM_RECOVER_FAILED;
+
+failed:
+    os_mutex_lock(&stream->lock);
+    im_af_device_recover_begin(stream, reason, source_role);
+    im_af_device_recover_finish(stream, "chain", ret);
+    os_mutex_unlock(&stream->lock);
+    return IM_AF_STREAM_RECOVER_FAILED;
 }
 
 /* One foreground entry using the existing I/O result: NOT_READY checks SDK state,
@@ -994,7 +1272,6 @@ static im_af_recover_result_t im_af_device_recover_sync(imaf_stream_t *stream, i
     im_af_recover_reason_t reason;
     im_af_audio_device_role_t source_role;
     audio_stream_state_t state;
-    int ret;
 
     os_mutex_lock(&g_device_manager_lock);
     os_mutex_lock(&stream->lock);
@@ -1003,24 +1280,20 @@ static im_af_recover_result_t im_af_device_recover_sync(imaf_stream_t *stream, i
         result = IM_AF_STREAM_RECOVER_FAILED;
     } else {
         if (stream->type != IM_AF_STREAM_PLAYBACK) {
-            im_af_device_recover_verify_locked(stream, false);
+            im_af_device_recover_verify(stream, false);
         }
-        reason = im_af_device_recover_reason_locked(stream,
+        reason = im_af_device_recover_reason(stream,
             io_result == IM_AF_ERR_TIMEOUT ? IM_AF_RECOVER_REASON_NO_PROGRESS :
             io_result == IM_AF_ERR_IO ? IM_AF_RECOVER_REASON_IO_ERROR :
                                        IM_AF_RECOVER_REASON_PREPARED, &source_role);
         if (io_result == IM_AF_ERR_TIMEOUT) {
-            if (im_af_device_recover_timeout_ready_locked(stream, im_af_device_time_ms())) {
+            if (im_af_device_recover_timeout_ready(stream, im_af_device_time_ms())) {
                 os_mutex_unlock(&stream->lock);
-                result = im_af_device_capture_recover_locked(stream, &reason, &source_role);
+                result = im_af_device_capture_recover(stream, reason, source_role);
                 os_mutex_lock(&stream->lock);
             }
         } else if (stream->type == IM_AF_STREAM_PLAYBACK) {
-            ret = im_af_device_playback_recover_locked(stream, reason, source_role);
-            if (stream->keepalive_thread != NULL) {
-                stream->keepalive_error = ret;
-            }
-            result = ret == IM_AF_OK ? IM_AF_STREAM_RECOVER_RESTARTED : IM_AF_STREAM_RECOVER_FAILED;
+            result = im_af_device_request_playback_recovery(stream, reason, source_role, io_result);
         } else if (stream->recover.state == IM_AF_RECOVER_RETRY &&
                    stream->recover.reason == IM_AF_RECOVER_REASON_NO_PROGRESS &&
                    im_af_device_time_ms() < stream->recover.retry_after_ms) {
@@ -1028,7 +1301,7 @@ static im_af_recover_result_t im_af_device_recover_sync(imaf_stream_t *stream, i
         } else if (audio_stream_state_get(stream->audio_stream, &state) != IM_OK ||
                    state != AUDIO_STREAM_STATE_RUNNING) {
             os_mutex_unlock(&stream->lock);
-            result = im_af_device_capture_recover_locked(stream, &reason, &source_role);
+            result = im_af_device_capture_recover(stream, reason, source_role);
             os_mutex_lock(&stream->lock);
         }
     }
@@ -1038,12 +1311,11 @@ static im_af_recover_result_t im_af_device_recover_sync(imaf_stream_t *stream, i
     return result;
 }
 
-/* LOOP-driven silence supply.
- * One worker per AIC TX: sleep during PCM, append silence for running LOOP.
+/* LOOP-driven silence supply. A single worker fills both playback rings.
  * Normal handovers preserve queued data and never restart LOOP/CAP. */
 
 /* Manager + playback I/O lock. Stop idle TX only; preserve PCM ownership. */
-static int im_af_device_playback_idle_stop_locked(imaf_stream_t *stream)
+static int im_af_device_playback_idle_stop(imaf_stream_t *stream)
 {
     imaf_stream_t *loop;
     error_code_t ret;
@@ -1051,17 +1323,24 @@ static int im_af_device_playback_idle_stop_locked(imaf_stream_t *stream)
     if (!stream->keepalive_enabled) {
         return IM_AF_OK;
     }
-    loop = im_af_device_loop_find_locked(stream);
+    if (g_playback_keepalive.pcm_active) {
+        /* LOOP stopped first. The PCM client still owns both transports. */
+        stream->keepalive_enabled = false;
+        memset(&stream->recover, 0, sizeof(stream->recover));
+        return IM_AF_OK;
+    }
+    loop = im_af_device_loop_find(stream);
     if (loop != NULL) {
         os_mutex_lock(&loop->lock);
     }
-    ret = im_af_device_playback_drop_locked(stream);
+    ret = im_af_device_playback_drop(stream);
     if (loop != NULL) {
         os_mutex_unlock(&loop->lock);
     }
     if (ret == IM_OK) {
         stream->keepalive_enabled = false;
         stream->keepalive_error = IM_AF_OK;
+        memset(&stream->recover, 0, sizeof(stream->recover));
         stream->start_deferred = stream->state == IM_AF_STREAM_RUNNING;
     } else {
         if (stream->keepalive_error == IM_AF_OK) {
@@ -1072,135 +1351,96 @@ static int im_af_device_playback_idle_stop_locked(imaf_stream_t *stream)
     return im_af_device_error(ret);
 }
 
-/* I/O lock only. Append silence without replacing queued PCM; bound each
- * refill by prefill_frames even if DMA advances during the call. */
-static int im_af_device_keepalive_fill(imaf_stream_t *stream)
+/* Manager + AIC I/O lock. The PWMA handle was opened before LOOP started. */
+static void im_af_device_keepalive_enable(imaf_stream_t *stream)
 {
-    audio_stream_state_t state;
-    audio_delay_info_t delay;
-    uint32_t filled_frames = 0U;
-    error_code_t ret;
-
-    ret = audio_stream_state_get(stream->audio_stream, &state);
-    if (ret != IM_OK || state != AUDIO_STREAM_STATE_RUNNING) {
-        return ret == IM_OK ? IM_AF_ERR_NOT_READY : im_af_device_error(ret);
-    }
-    ret = audio_stream_delay_get(stream->audio_stream, &delay);
-    if (ret != IM_OK) {
-        return im_af_device_error(ret);
-    }
-    while (delay.queued_frames < stream->prefill_frames &&
-           filled_frames < stream->prefill_frames) {
-        audio_stream_write_view_t view;
-
-        ret = audio_stream_write_acquire(stream->audio_stream,
-                                         stream->period_frames, &view);
-        if (ret != IM_OK) {
-            return im_af_device_error(ret);
-        }
-        memset(view.data, 0, view.byte_count);
-        ret = audio_stream_write_commit(stream->audio_stream);
-        if (ret != IM_OK || view.frame_count == 0U) {
-            return ret == IM_OK ? IM_AF_ERR_IO : im_af_device_error(ret);
-        }
-        delay.queued_frames += view.frame_count;
-        filled_frames += view.frame_count;
-    }
-    return IM_AF_OK;
-}
-
-/* Manager + playback I/O lock. PREPARED uses normal prime/start; only genuine
- * supply failures are queued for worker recovery. */
-static int im_af_device_keepalive_enable_locked(imaf_stream_t *stream)
-{
-    audio_stream_state_t state;
-    error_code_t state_ret;
     int ret;
 
-    if (stream->keepalive_thread == NULL) {
-        return IM_AF_ERR_NO_RESOURCE;
-    }
-    if (stream->keepalive_enabled) {
-        return IM_AF_OK;
-    }
     stream->keepalive_enabled = true;
-    /* A foreground recovery may have restarted TX but failed to restart CAP
-     * or LOOP. Do not erase that pending fault merely because TX accepts data. */
-    ret = stream->keepalive_error;
-    if (ret == IM_AF_OK) {
-        state_ret = audio_stream_state_get(stream->audio_stream, &state);
-        if (state_ret != IM_OK) {
-            ret = im_af_device_error(state_ret);
-        } else if (state == AUDIO_STREAM_STATE_PREPARED) {
-            ret = im_af_device_playback_prime_start_locked(stream);
-        } else {
-            ret = im_af_device_keepalive_fill(stream);
-        }
-    }
+    os_mutex_lock(&g_playback_keepalive.pwma->lock);
+    ret = im_af_device_playback_keepalive_start(stream);
+    os_mutex_unlock(&g_playback_keepalive.pwma->lock);
     stream->keepalive_error = ret;
     if (ret != IM_AF_OK) {
         im_af_audio_device_role_t source_role;
-        im_af_recover_reason_t reason = im_af_device_recover_reason_locked(
+        im_af_recover_reason_t reason = im_af_device_recover_reason(
             stream, IM_AF_RECOVER_REASON_KEEPALIVE, &source_role);
 
-        im_af_device_recover_begin_locked(stream, reason, source_role);
+        im_af_device_recover_begin(stream, reason, source_role);
         stream->recover.last_error = ret;
         stream->recover.state = IM_AF_RECOVER_RETRY;
         IM_LOGW("im_af device: keepalive supply failed, ret=%d; recovery queued", ret);
     }
     os_semaphore_post(&stream->keepalive_wake);
-    return IM_AF_OK;
+}
+
+/* Manager + AIC I/O lock. Refill both rings from the same frame count.
+ * Leave headroom when a PCM writer is waiting. */
+static int im_af_device_keepalive_fill(imaf_stream_t *aic)
+{
+    imaf_stream_t *pwma = g_playback_keepalive.pwma;
+    uint32_t least;
+    uint32_t most;
+    uint32_t space;
+    uint32_t frames;
+    uint32_t capacity = aic->ring_bytes / im_af_frame_bytes(&aic->format);
+    uint32_t low_water = aic->prefill_frames - aic->period_frames;
+    int ret;
+
+    if (!g_playback_keepalive.running) {
+        return IM_AF_ERR_IO;
+    }
+    if (g_playback_keepalive.pcm_pending) {
+        low_water = aic->period_frames - 1U;
+    }
+    os_mutex_lock(&pwma->lock);
+    ret = im_af_device_playback_keepalive_queues(aic, &least, &most);
+    if (ret == IM_AF_OK && least <= low_water) {
+        space = most < capacity ? capacity - most : 0U;
+        frames = aic->prefill_frames - least;
+        if (frames > space) {
+            frames = space;
+        }
+        ret = frames != 0U ? im_af_device_playback_keepalive_submit(aic, NULL, frames) :
+                            (least == 0U ? IM_AF_ERR_IO : IM_AF_OK);
+    }
+    os_mutex_unlock(&pwma->lock);
+    return ret;
 }
 
 /* Manager + playback I/O lock. Retry failed/partial recovery with backoff. */
-static uint32_t im_af_device_keepalive_service_locked(imaf_stream_t *stream, uint32_t poll_ms)
+static uint32_t im_af_device_keepalive_service(imaf_stream_t *stream, uint32_t poll_ms)
 {
-    imaf_stream_t *loop = im_af_device_loop_find_locked(stream);
     int previous_error = stream->keepalive_error;
-    int ret = previous_error;
+    im_af_audio_device_role_t source_role;
+    im_af_recover_reason_t reason;
+    im_af_recover_result_t result;
+    int ret;
 
-    if (loop == NULL || loop->state != IM_AF_STREAM_RUNNING) {
-        ret = im_af_device_playback_idle_stop_locked(stream);
+    if (!im_af_device_loop_running(stream)) {
+        ret = im_af_device_playback_idle_stop(stream);
         return ret == IM_AF_OK ? UINT32_MAX : IM_AF_DEVICE_KEEPALIVE_RETRY_MS;
     }
     if (stream->recover.state == IM_AF_RECOVER_VERIFYING) {
-        int verify_ret = im_af_device_recover_verify_chain_locked(stream);
-
-        if (verify_ret == IM_AF_ERR_TIMEOUT) {
-            ret = verify_ret;
-        }
+        im_af_device_recover_verify_chain(stream);
     }
-    if (stream->recover.state == IM_AF_RECOVER_RETRY &&
-        (stream->recover.last_error == IM_AF_ERR_TIMEOUT ||
-         stream->recover.reason == IM_AF_RECOVER_REASON_NO_PROGRESS) &&
-        im_af_device_time_ms() < stream->recover.retry_after_ms) {
-        /* Keep supplying an otherwise healthy TX while capture verification
-         * awaits retry. Do not turn a read failure into a needless TX underrun. */
-        ret = im_af_device_keepalive_fill(stream);
-        return ret == IM_AF_OK ? poll_ms : IM_AF_DEVICE_KEEPALIVE_RETRY_MS;
+    /* Keep supplying healthy outputs while a capture recovery is pending. */
+    ret = im_af_device_keepalive_fill(stream);
+    if (ret == IM_AF_OK && stream->recover.state != IM_AF_RECOVER_RETRY) {
+        stream->keepalive_error = IM_AF_OK;
+        return poll_ms;
     }
-    if (stream->recover.state == IM_AF_RECOVER_RETRY &&
-        stream->recover.last_error == IM_AF_ERR_TIMEOUT) {
-        ret = IM_AF_ERR_TIMEOUT;
-    }
-    if (ret == IM_AF_OK) {
-        ret = im_af_device_keepalive_fill(stream);
-    }
-    if (ret != IM_AF_OK) {
-        im_af_audio_device_role_t source_role;
-        im_af_recover_reason_t reason = im_af_device_recover_reason_locked(
-            stream, IM_AF_RECOVER_REASON_KEEPALIVE, &source_role);
-
-        ret = im_af_device_playback_recover_locked(stream, reason, source_role);
-    }
-    stream->keepalive_error = ret;
-    if (ret != IM_AF_OK) {
+    reason = im_af_device_recover_reason(stream, IM_AF_RECOVER_REASON_KEEPALIVE, &source_role);
+    result = im_af_device_request_playback_recovery(stream, reason, source_role, ret);
+    if (result == IM_AF_STREAM_RECOVER_FAILED) {
         if (previous_error == IM_AF_OK) {
-            IM_LOGE("im_af device: keepalive recovery failed, ret=%d; retrying", ret);
+            IM_LOGE("im_af device: keepalive recovery failed, ret=%d; retrying",
+                    stream->keepalive_error);
         }
         return IM_AF_DEVICE_KEEPALIVE_RETRY_MS;
     }
-    return poll_ms;
+    return result == IM_AF_STREAM_RECOVER_RESTARTED || ret == IM_AF_OK ?
+           poll_ms : IM_AF_DEVICE_KEEPALIVE_RETRY_MS;
 }
 
 static uint32_t im_af_device_keepalive_poll_ms(const imaf_stream_t *stream)
@@ -1227,10 +1467,10 @@ static void im_af_device_playback_keepalive_task(void *data)
         os_mutex_lock(&stream->lock);
         should_exit = stream->close_state != IM_AF_STREAM_CLOSE_NONE;
         if (!should_exit && stream->keepalive_enabled) {
-            wait_ms = im_af_device_keepalive_service_locked(stream, poll_ms);
+            wait_ms = im_af_device_keepalive_service(stream, poll_ms);
         } else if (!should_exit && stream->recover.state == IM_AF_RECOVER_VERIFYING) {
             /* PCM owns TX: monitor the pending recovery, but never append zeros. */
-            im_af_device_recover_verify_chain_locked(stream);
+            im_af_device_recover_verify_chain(stream);
             wait_ms = stream->recover.state == IM_AF_RECOVER_VERIFYING ? poll_ms : UINT32_MAX;
         }
         os_mutex_unlock(&stream->lock);
@@ -1285,44 +1525,93 @@ static int im_af_device_keepalive_deinit(imaf_stream_t *stream)
 
 /* Stream start/stop (manager lock held). */
 
-/* Start LOOP before idle TX. Normal startup preserves CAP and any PCM owner. */
-static int im_af_device_loop_start_locked(imaf_stream_t *loop)
+/* Open in the current TX geometry, which can come from Player or CAP init.
+ * The LOOP dependency pins AIC while open_locked drops the manager lock. */
+static int im_af_device_keepalive_open(imaf_stream_t *playback)
 {
-    imaf_stream_t *playback;
-    int ret = IM_AF_OK;
+    im_af_device_cfg_t cfg = {
+        .role = IM_AF_AUDIO_DEVICE_PWMA,
+        .type = IM_AF_STREAM_PLAYBACK,
+        .format = playback->format,
+        .buffer_time_ms = playback->buffer_time_ms,
+        .period_time_ms = playback->period_time_ms,
+    };
+    int ret;
 
-    playback = im_af_device_loop_playback_find_locked(loop);
+    g_keepalive_opening = true;
+    if (g_playback_keepalive.pwma != NULL) {
+        ret = im_af_device_playback_keepalive_close();
+        if (ret != IM_AF_OK) {
+            g_keepalive_opening = false;
+            return ret;
+        }
+    }
+    ret = im_af_device_stream_open(&cfg, &g_playback_keepalive.pwma);
+    g_keepalive_opening = false;
+    return ret;
+}
+
+/* Start LOOP before idle TX. Normal startup preserves CAP and any PCM owner. */
+static int im_af_device_loop_start(imaf_stream_t *loop)
+{
+    imaf_stream_t *playback = im_af_device_loop_playback_find(loop);
+    int ret;
+
     if (playback == NULL || playback->keepalive_thread == NULL) {
         return IM_AF_ERR_NOT_READY;
     }
-    os_mutex_lock(&playback->lock);
-    os_mutex_lock(&loop->lock);
-    if (loop->state != IM_AF_STREAM_RUNNING) {
-        ret = im_af_device_error(audio_stream_start(loop->audio_stream));
-        if (ret == IM_AF_OK) {
-            loop->state = IM_AF_STREAM_RUNNING;
-            memset(&loop->recover, 0, sizeof(loop->recover));
-            ++loop->stream_generation;
+    if (g_keepalive_opening) {
+        return IM_AF_ERR_BUSY;
+    }
+    if (loop->state == IM_AF_STREAM_RUNNING) {
+        return IM_AF_OK;
+    }
+    /* The continuous path starts before the PCM client, not during playback. */
+    if (g_playback_manager.has_playback_owner && !g_playback_keepalive.pcm_active) {
+        return IM_AF_ERR_BUSY;
+    }
+    if (g_playback_keepalive.pcm_active &&
+        g_playback_keepalive.pwma->close_state != IM_AF_STREAM_CLOSE_NONE) {
+        return IM_AF_ERR_BUSY;
+    }
+    if (!g_playback_keepalive.pcm_active) {
+        os_mutex_lock(&playback->lock);
+        ret = im_af_device_playback_idle_stop(playback);
+        os_mutex_unlock(&playback->lock);
+        if (ret != IM_AF_OK) {
+            return ret;
+        }
+        ret = im_af_device_keepalive_open(playback);
+        if (ret != IM_AF_OK) {
+            return ret;
         }
     }
-    /* Generation one means TX has never started. Preserve warm LOOP restarts
-     * and post-PCM keepalive while isolating the initial silent TX start. */
-    if (ret == IM_AF_OK &&
-        (IM_AF_DEVICE_COLD_START_KEEPALIVE || playback->stream_generation != 1U) &&
-        (playback->state != IM_AF_STREAM_RUNNING ||
-         playback->start_deferred || playback->keepalive_enabled)) {
-        ret = im_af_device_keepalive_enable_locked(playback);
+
+    os_mutex_lock(&playback->lock);
+    os_mutex_lock(&loop->lock);
+    ret = im_af_device_error(audio_stream_start(loop->audio_stream));
+    if (ret == IM_AF_OK) {
+        loop->state = IM_AF_STREAM_RUNNING;
+        memset(&loop->recover, 0, sizeof(loop->recover));
+        ++loop->stream_generation;
+        if (g_playback_keepalive.pcm_active) {
+            playback->keepalive_enabled = true;
+            os_semaphore_post(&playback->keepalive_wake);
+        } else {
+            im_af_device_keepalive_enable(playback);
+        }
     }
     os_mutex_unlock(&loop->lock);
     os_mutex_unlock(&playback->lock);
 
     if (ret != IM_AF_OK) {
         IM_LOGE("im_af device: LOOP start failed, ret=%d", ret);
+        im_af_device_playback_keepalive_close();
     }
     return ret;
 }
 
-static int im_af_device_start_locked(imaf_stream_t *stream)
+static int im_af_device_stream_start(imaf_stream_t *stream)
 {
     error_code_t ret;
 
@@ -1333,7 +1622,7 @@ static int im_af_device_start_locked(imaf_stream_t *stream)
         return IM_AF_ERR_BUSY;
     }
     if (stream->type == IM_AF_STREAM_LOOP) {
-        return im_af_device_loop_start_locked(stream);
+        return im_af_device_loop_start(stream);
     }
     os_mutex_lock(&stream->lock);
     if (stream->state == IM_AF_STREAM_RUNNING) {
@@ -1344,7 +1633,6 @@ static int im_af_device_start_locked(imaf_stream_t *stream)
         if (!stream->keepalive_enabled) {
             stream->start_deferred = true;
         }
-        /* First PCM, not start(), takes TX over from silence. */
         stream->state = IM_AF_STREAM_RUNNING;
         os_mutex_unlock(&stream->lock);
         return IM_AF_OK;
@@ -1363,20 +1651,27 @@ static int im_af_device_start_locked(imaf_stream_t *stream)
 }
 
 /* Release LOOP's I/O lock first to preserve playback -> LOOP lock order. */
-static int im_af_device_loop_idle_stop_locked(imaf_stream_t *loop)
+static int im_af_device_loop_idle_stop(imaf_stream_t *loop)
 {
-    imaf_stream_t *playback = im_af_device_loop_playback_find_locked(loop);
+    imaf_stream_t *playback = im_af_device_loop_playback_find(loop);
     int ret = IM_AF_OK;
 
     if (playback != NULL) {
         os_mutex_lock(&playback->lock);
-        ret = im_af_device_playback_idle_stop_locked(playback);
+        ret = im_af_device_playback_idle_stop(playback);
         os_mutex_unlock(&playback->lock);
+    }
+    if (playback != NULL && playback == g_playback_manager.stream) {
+        int close_ret = im_af_device_playback_keepalive_close();
+
+        if (ret == IM_AF_OK) {
+            ret = close_ret;
+        }
     }
     return ret;
 }
 
-static int im_af_device_stop_locked(imaf_stream_t *stream, im_af_stream_stop_mode_t mode)
+static int im_af_device_stream_stop(imaf_stream_t *stream, im_af_stream_stop_mode_t mode)
 {
     error_code_t ret = IM_OK;
     imaf_stream_t *loop = NULL;
@@ -1385,14 +1680,15 @@ static int im_af_device_stop_locked(imaf_stream_t *stream, im_af_stream_stop_mod
     if (stream == NULL || stream->audio_stream == NULL) {
         return IM_AF_ERR_INVALID_PARAM;
     }
-    if (stream->close_state != IM_AF_STREAM_CLOSE_NONE) {
+    if (stream->close_state != IM_AF_STREAM_CLOSE_NONE ||
+        (stream->type == IM_AF_STREAM_LOOP && g_keepalive_opening)) {
         return IM_AF_ERR_BUSY;
     }
     (void)mode;
     os_mutex_lock(&stream->lock);
-    im_af_device_recover_clear_observation_locked(stream);
+    im_af_device_recover_clear_observation(stream);
     if (stream->type == IM_AF_STREAM_PLAYBACK) {
-        loop = im_af_device_loop_find_locked(stream);
+        loop = im_af_device_loop_find(stream);
     }
     if (stream->type == IM_AF_STREAM_LOOP) {
         /* Withdraw LOOP demand before stopping, even on failure. The worker
@@ -1404,22 +1700,25 @@ static int im_af_device_stop_locked(imaf_stream_t *stream, im_af_stream_stop_mod
         if (ret != IM_OK) {
             stream->state = IM_AF_STREAM_ERROR;
         }
-    } else if (stream->keepalive_enabled ||
-        (stream->state == IM_AF_STREAM_RUNNING && !stream->start_deferred)) {
-        if (loop != NULL && loop->state == IM_AF_STREAM_RUNNING) {
-            af_ret = im_af_device_keepalive_enable_locked(stream);
-        } else {
+    } else if (!(stream->keepalive_enabled && loop != NULL &&
+                 loop->state == IM_AF_STREAM_RUNNING)) {
+        if (stream->keepalive_enabled ||
+            (stream->state == IM_AF_STREAM_RUNNING && !stream->start_deferred)) {
+            if (loop != NULL) {
+                os_mutex_lock(&loop->lock);
+            }
             stream->keepalive_enabled = false;
             ret = stream->type == IM_AF_STREAM_PLAYBACK ?
-                  im_af_device_playback_drop_locked(stream) :
+                  im_af_device_playback_drop(stream) :
                   audio_stream_stop(stream->audio_stream, AUDIO_STOP_MODE_DROP);
             if (ret == IM_OK) {
                 stream->keepalive_error = IM_AF_OK;
             }
-        }
-    } else if (stream->type == IM_AF_STREAM_PLAYBACK &&
-               stream->start_deferred && !stream->keepalive_enabled && loop == NULL) {
-        if (stream->ring_buffer != NULL) {
+            if (loop != NULL) {
+                os_mutex_unlock(&loop->lock);
+            }
+        } else if (stream->type == IM_AF_STREAM_PLAYBACK && stream->start_deferred &&
+                   stream->ring_buffer != NULL) {
             memset(stream->ring_buffer, 0, stream->ring_bytes);
             sys_cache_data_clean_by_addr(stream->ring_buffer,
                                          stream->ring_bytes);
@@ -1440,8 +1739,8 @@ static int im_af_device_stop_locked(imaf_stream_t *stream, im_af_stream_stop_mod
                 (int)stream->type, (int)ret);
     }
     os_mutex_unlock(&stream->lock);
-    if (ret == IM_OK && stream->type == IM_AF_STREAM_LOOP) {
-        af_ret = im_af_device_loop_idle_stop_locked(stream);
+    if (stream->type == IM_AF_STREAM_LOOP) {
+        af_ret = im_af_device_loop_idle_stop(stream);
     }
     return af_ret != IM_AF_OK ? af_ret : im_af_device_error(ret);
 }
@@ -1508,6 +1807,8 @@ static int im_af_device_stream_create(const im_af_device_cfg_t *cfg,
     stream->role = cfg->role;
     stream->device = device;
     stream->format = cfg->format;
+    stream->buffer_time_ms = cfg->buffer_time_ms;
+    stream->period_time_ms = cfg->period_time_ms;
     stream->period_frames = (uint32_t)(((uint64_t)cfg->format.sample_rate_hz *
                                         cfg->period_time_ms) / 1000U);
     if (stream->period_frames == 0U) {
@@ -1571,7 +1872,7 @@ cleanup:
 }
 
 /* Manager + stream I/O lock. Retain resources if the SDK refuses close. */
-static int im_af_device_close_backend_locked(imaf_stream_t *stream)
+static int im_af_device_close_backend(imaf_stream_t *stream)
 {
     error_code_t ret = IM_OK;
     error_code_t close_ret = IM_OK;
@@ -1579,7 +1880,7 @@ static int im_af_device_close_backend_locked(imaf_stream_t *stream)
     if (stream->audio_stream != NULL && !stream->start_deferred &&
         (stream->state == IM_AF_STREAM_RUNNING || stream->keepalive_enabled)) {
         ret = stream->type == IM_AF_STREAM_PLAYBACK ?
-              im_af_device_playback_drop_locked(stream) :
+              im_af_device_playback_drop(stream) :
               audio_stream_stop(stream->audio_stream, AUDIO_STOP_MODE_DROP);
     }
     if (stream->audio_stream != NULL) {
@@ -1607,7 +1908,7 @@ static int im_af_device_close_backend_locked(imaf_stream_t *stream)
 
 /* Manager held on entry/return. Reserve IN_PROGRESS across unlocked join;
  * on failure keep RETRY registered, forbidding reuse but permitting cleanup. */
-static int im_af_device_close_locked(imaf_stream_t *stream)
+static int im_af_device_stream_close(imaf_stream_t *stream)
 {
     im_af_stream_close_state_t retry_state;
     int ret;
@@ -1616,6 +1917,7 @@ static int im_af_device_close_locked(imaf_stream_t *stream)
         return IM_AF_OK;
     }
     if (stream->close_state == IM_AF_STREAM_CLOSE_IN_PROGRESS ||
+        (stream->type == IM_AF_STREAM_LOOP && g_keepalive_opening) ||
         (stream == g_playback_manager.stream &&
          (g_playback_manager.has_playback_owner || g_playback_manager.has_service_owner ||
           g_playback_manager.has_loop_dependency))) {
@@ -1623,32 +1925,37 @@ static int im_af_device_close_locked(imaf_stream_t *stream)
     }
     /* Reject before stopping a live LOOP dependency. */
     if (stream->type == IM_AF_STREAM_PLAYBACK &&
-        im_af_device_loop_find_locked(stream) != NULL) {
+        im_af_device_loop_find(stream) != NULL) {
         return IM_AF_ERR_BUSY;
     }
     retry_state = stream->close_state == IM_AF_STREAM_CLOSE_OPEN_FAILED ?
                   IM_AF_STREAM_CLOSE_OPEN_FAILED : IM_AF_STREAM_CLOSE_RETRY;
     os_mutex_lock(&stream->lock);
-    ret = im_af_device_close_backend_locked(stream);
+    ret = im_af_device_close_backend(stream);
     stream->close_state = ret == IM_AF_OK ? IM_AF_STREAM_CLOSE_IN_PROGRESS : retry_state;
     os_mutex_unlock(&stream->lock);
     if (ret != IM_AF_OK) {
         return ret;
     }
 
-    os_mutex_unlock(&g_device_manager_lock);
-    ret = im_af_device_keepalive_deinit(stream);
-    os_mutex_lock(&g_device_manager_lock);
+    if (stream->keepalive_thread != NULL) {
+        os_mutex_unlock(&g_device_manager_lock);
+        ret = im_af_device_keepalive_deinit(stream);
+        os_mutex_lock(&g_device_manager_lock);
+    }
 
     if (ret == IM_AF_OK && stream->type == IM_AF_STREAM_LOOP) {
         /* Keep the LOOP shell until its dependency is also released. */
-        ret = im_af_device_playback_loop_detach_locked();
+        ret = im_af_device_loop_idle_stop(stream);
+        if (ret == IM_AF_OK) {
+            ret = im_af_device_playback_loop_detach();
+        }
     }
     if (ret != IM_AF_OK) {
         stream->close_state = retry_state;
         return ret;
     }
-    im_af_device_stream_unregister_locked(stream);
+    im_af_device_stream_unregister(stream);
     --g_device_stream_count;
     if (stream == g_playback_manager.stream) {
         g_playback_manager.stream = NULL;
@@ -1659,7 +1966,7 @@ static int im_af_device_close_locked(imaf_stream_t *stream)
     return IM_AF_OK;
 }
 
-static int im_af_device_playback_close_locked(void)
+static int im_af_device_playback_close(void)
 {
     imaf_stream_t *stream = g_playback_manager.stream;
     int ret;
@@ -1669,7 +1976,7 @@ static int im_af_device_playback_close_locked(void)
         return IM_AF_OK;
     }
     /* Failed cleanup retains the shared handle for retry. */
-    ret = im_af_device_close_locked(stream);
+    ret = im_af_device_stream_close(stream);
     if (ret != IM_AF_OK) {
         IM_LOGW("im_af device: shared AIC playback close deferred, stream kept");
         return ret;
@@ -1677,29 +1984,12 @@ static int im_af_device_playback_close_locked(void)
     return IM_AF_OK;
 }
 
-/* Service retains configuration, not idle DMA traffic after LOOP is gone. */
-static void im_af_device_playback_idle_release_locked(void)
-{
-    imaf_stream_t *stream = g_playback_manager.stream;
-
-    if (stream == NULL || stream->close_state != IM_AF_STREAM_CLOSE_NONE ||
-        g_playback_manager.has_loop_dependency) {
-        return;
-    }
-
-    os_mutex_lock(&stream->lock);
-    /* The worker retries a failing stop; close also reports persistent errors. */
-    im_af_device_playback_idle_stop_locked(stream);
-    os_mutex_unlock(&stream->lock);
-}
-
-static int im_af_device_playback_loop_detach_locked(void)
+static int im_af_device_playback_loop_detach(void)
 {
     int ret;
 
     g_playback_manager.has_loop_dependency = false;
-    im_af_device_playback_idle_release_locked();
-    ret = im_af_device_playback_close_locked();
+    ret = im_af_device_playback_close();
     if (ret != IM_AF_OK) {
         g_playback_manager.has_loop_dependency = true;
     }
@@ -1708,7 +1998,7 @@ static int im_af_device_playback_loop_detach_locked(void)
 
 /* Only unpublished failed opens are device-owned. Never reclaim a handle
  * retained by a caller after close/release failure. LOOP must close before TX. */
-static int im_af_device_failed_open_cleanup_locked(void)
+static int im_af_device_failed_open_cleanup(void)
 {
     for (uint32_t pass = 0U; pass < 2U; ++pass) {
         for (uint32_t role = 0U; role < IM_AF_AUDIO_DEVICE_COUNT; ++role) {
@@ -1719,7 +2009,7 @@ static int im_af_device_failed_open_cleanup_locked(void)
                 (stream->type == IM_AF_STREAM_LOOP) != (pass == 0U)) {
                 continue;
             }
-            ret = im_af_device_close_locked(stream);
+            ret = im_af_device_stream_close(stream);
             if (ret != IM_AF_OK) {
                 return ret;
             }
@@ -1728,18 +2018,18 @@ static int im_af_device_failed_open_cleanup_locked(void)
     return IM_AF_OK;
 }
 
-static void im_af_device_open_rollback_locked(imaf_stream_t *stream, bool loop_dep_attached)
+static void im_af_device_open_rollback(imaf_stream_t *stream, bool loop_dep_attached)
 {
     int ret = IM_AF_OK;
 
     if (stream != NULL) {
-        im_af_device_stream_register_locked(stream);
+        im_af_device_stream_register(stream);
         stream->close_state = IM_AF_STREAM_CLOSE_OPEN_FAILED;
-        ret = im_af_device_close_locked(stream);
+        ret = im_af_device_stream_close(stream);
     } else {
         --g_device_stream_count;
         if (loop_dep_attached) {
-            ret = im_af_device_playback_loop_detach_locked();
+            ret = im_af_device_playback_loop_detach();
             if (ret != IM_AF_OK) {
                 /* Allocation failed before a LOOP shell existed. The unclaimed
                  * playback resource now carries device-owned cleanup instead. */
@@ -1753,13 +2043,13 @@ static void im_af_device_open_rollback_locked(imaf_stream_t *stream, bool loop_d
     }
 }
 
-static int im_af_device_playback_ensure_locked(const im_af_device_cfg_t *cfg,
+static int im_af_device_playback_ensure(const im_af_device_cfg_t *cfg,
                                                imaf_stream_t **stream_out)
 {
     im_af_device_cfg_t playback_cfg;
     int ret;
 
-    ret = im_af_device_failed_open_cleanup_locked();
+    ret = im_af_device_failed_open_cleanup();
     if (ret != IM_AF_OK) {
         return ret;
     }
@@ -1784,7 +2074,7 @@ static int im_af_device_playback_ensure_locked(const im_af_device_cfg_t *cfg,
     playback_cfg = *cfg;
     playback_cfg.role = IM_AF_AUDIO_DEVICE_AIC_PLAYBACK;
     playback_cfg.type = IM_AF_STREAM_PLAYBACK;
-    ret = im_af_device_open_locked(&playback_cfg, &g_playback_manager.stream);
+    ret = im_af_device_stream_open(&playback_cfg, &g_playback_manager.stream);
     if (ret != IM_AF_OK) {
         g_playback_manager.stream = NULL;
         IM_LOGE("im_af device: shared playback open failed, ret=%d", ret);
@@ -1795,7 +2085,7 @@ static int im_af_device_playback_ensure_locked(const im_af_device_cfg_t *cfg,
 }
 
 /* Pin playback before LOOP publication. Only one dependency may be held. */
-static int im_af_device_playback_loop_attach_locked(const im_af_device_cfg_t *cfg)
+static int im_af_device_playback_loop_attach(const im_af_device_cfg_t *cfg)
 {
     imaf_stream_t *stream = NULL;
     int ret;
@@ -1803,7 +2093,7 @@ static int im_af_device_playback_loop_attach_locked(const im_af_device_cfg_t *cf
     if (g_playback_manager.has_loop_dependency) {
         return IM_AF_ERR_BUSY;
     }
-    ret = im_af_device_playback_ensure_locked(cfg, &stream);
+    ret = im_af_device_playback_ensure(cfg, &stream);
     if (ret == IM_AF_OK && g_playback_manager.has_loop_dependency) {
         return IM_AF_ERR_BUSY;
     }
@@ -1815,7 +2105,7 @@ static int im_af_device_playback_loop_attach_locked(const im_af_device_cfg_t *cf
 
 /* Manager held on entry/return. Reserve role/count across unlocked allocation
  * and worker creation; serialize hardware open with start/stop/recovery. */
-static int im_af_device_open_locked(const im_af_device_cfg_t *cfg, imaf_stream_t **stream_out)
+static int im_af_device_stream_open(const im_af_device_cfg_t *cfg, imaf_stream_t **stream_out)
 {
     audio_stream_open_config_t open_config;
     imaf_stream_t *stream = NULL;
@@ -1831,7 +2121,7 @@ static int im_af_device_open_locked(const im_af_device_cfg_t *cfg, imaf_stream_t
     if (g_device_init_count == 0U) {
         return IM_AF_ERR_NOT_READY;
     }
-    ret = im_af_device_failed_open_cleanup_locked();
+    ret = im_af_device_failed_open_cleanup();
     if (ret != IM_AF_OK) {
         return ret;
     }
@@ -1844,7 +2134,7 @@ static int im_af_device_open_locked(const im_af_device_cfg_t *cfg, imaf_stream_t
     g_device_opening[cfg->role] = true;
     ++g_device_stream_count;
     if (cfg->type == IM_AF_STREAM_LOOP) {
-        ret = im_af_device_playback_loop_attach_locked(cfg);
+        ret = im_af_device_playback_loop_attach(cfg);
         if (ret != IM_AF_OK) {
             goto finish;
         }
@@ -1865,12 +2155,12 @@ static int im_af_device_open_locked(const im_af_device_cfg_t *cfg, imaf_stream_t
         os_mutex_lock(&g_device_manager_lock);
     }
     if (ret == IM_AF_OK) {
-        im_af_device_stream_register_locked(stream);
+        im_af_device_stream_register(stream);
         *stream_out = stream;
     }
 finish:
     if (ret != IM_AF_OK) {
-        im_af_device_open_rollback_locked(stream, loop_dep_attached);
+        im_af_device_open_rollback(stream, loop_dep_attached);
         IM_LOGE("im_af device: open failed, role=%d ret=%d", (int)cfg->role, ret);
     }
     g_device_opening[cfg->role] = false;
@@ -1912,7 +2202,7 @@ int im_af_device_deinit(void)
         os_mutex_unlock(&g_device_manager_lock);
         return IM_AF_OK;
     }
-    cleanup_ret = im_af_device_failed_open_cleanup_locked();
+    cleanup_ret = im_af_device_failed_open_cleanup();
     /* Cleanup may unlock for join; an initializer can add a reference then. */
     if (cleanup_ret == IM_AF_OK && g_device_init_count > 1U) {
         --g_device_init_count;
@@ -1948,7 +2238,7 @@ int im_af_device_open(const im_af_device_cfg_t *cfg, imaf_stream_t **stream_out)
     int ret;
 
     os_mutex_lock(&g_device_manager_lock);
-    ret = im_af_device_open_locked(cfg, stream_out);
+    ret = im_af_device_stream_open(cfg, stream_out);
     os_mutex_unlock(&g_device_manager_lock);
     return ret;
 }
@@ -1958,7 +2248,7 @@ int im_af_device_close(imaf_stream_t *stream)
     int ret;
 
     os_mutex_lock(&g_device_manager_lock);
-    ret = im_af_device_close_locked(stream);
+    ret = im_af_device_stream_close(stream);
     os_mutex_unlock(&g_device_manager_lock);
     return ret;
 }
@@ -1968,7 +2258,7 @@ int im_af_device_start(imaf_stream_t *stream)
     int ret;
 
     os_mutex_lock(&g_device_manager_lock);
-    ret = im_af_device_start_locked(stream);
+    ret = im_af_device_stream_start(stream);
     os_mutex_unlock(&g_device_manager_lock);
     return ret;
 }
@@ -1978,7 +2268,7 @@ int im_af_device_stop(imaf_stream_t *stream, im_af_stream_stop_mode_t mode)
     int ret;
 
     os_mutex_lock(&g_device_manager_lock);
-    ret = im_af_device_stop_locked(stream, mode);
+    ret = im_af_device_stream_stop(stream, mode);
     os_mutex_unlock(&g_device_manager_lock);
     return ret;
 }
@@ -1998,7 +2288,7 @@ int im_af_device_playback_service_acquire(const im_af_device_cfg_t *cfg)
         os_mutex_unlock(&g_device_manager_lock);
         return IM_AF_ERR_BUSY;
     }
-    ret = im_af_device_playback_ensure_locked(cfg, &stream);
+    ret = im_af_device_playback_ensure(cfg, &stream);
     if (ret == IM_AF_OK && g_playback_manager.has_service_owner) {
         ret = IM_AF_ERR_BUSY;
     }
@@ -2017,7 +2307,7 @@ int im_af_device_playback_service_release(void)
     os_mutex_lock(&g_device_manager_lock);
     had_owner = g_playback_manager.has_service_owner;
     g_playback_manager.has_service_owner = false;
-    ret = im_af_device_playback_close_locked();
+    ret = im_af_device_playback_close();
     if (ret != IM_AF_OK && had_owner) {
         g_playback_manager.has_service_owner = true;
     }
@@ -2038,18 +2328,19 @@ int im_af_device_playback_acquire(const im_af_device_cfg_t *cfg,
     }
     *stream_out = NULL;
     os_mutex_lock(&g_device_manager_lock);
-    if (g_playback_manager.has_playback_owner) {
+    if (g_playback_manager.has_playback_owner || g_keepalive_opening) {
         os_mutex_unlock(&g_device_manager_lock);
         return IM_AF_ERR_BUSY;
     }
-    ret = im_af_device_playback_ensure_locked(cfg, &stream);
-    if (ret == IM_AF_OK && g_playback_manager.has_playback_owner) {
+    ret = im_af_device_playback_ensure(cfg, &stream);
+    if (ret == IM_AF_OK && (g_playback_manager.has_playback_owner ||
+                           g_keepalive_opening)) {
         ret = IM_AF_ERR_BUSY;
     }
     if (ret == IM_AF_OK) {
         if (stream->state == IM_AF_STREAM_RUNNING) {
             /* Reconcile a previous owner's unfinished client state before handover. */
-            ret = im_af_device_stop_locked(stream, IM_AF_STOP_MODE_DROP);
+            ret = im_af_device_stream_stop(stream, IM_AF_STOP_MODE_DROP);
         }
         if (ret == IM_AF_OK) {
             g_playback_manager.has_playback_owner = true;
@@ -2073,19 +2364,225 @@ int im_af_device_playback_release(imaf_stream_t *stream)
         IM_LOGE("im_af device: playback release of an unknown stream");
         return IM_AF_ERR_BAD_STATE;
     }
-    /* Running LOOP keeps TX alive; release only the PCM owner's claim. */
+    /* Release the backend's PWMA claim before releasing AIC. */
+    if (g_playback_keepalive.pcm_active) {
+        os_mutex_unlock(&g_device_manager_lock);
+        return IM_AF_ERR_BUSY;
+    }
     ret = stream->close_state == IM_AF_STREAM_CLOSE_NONE ?
-          im_af_device_stop_locked(stream, IM_AF_STOP_MODE_DROP) : IM_AF_OK;
+          im_af_device_stream_stop(stream, IM_AF_STOP_MODE_DROP) : IM_AF_OK;
     if (ret != IM_AF_OK) {
         os_mutex_unlock(&g_device_manager_lock);
         return ret;
     }
     g_playback_manager.has_playback_owner = false;
-    ret = im_af_device_playback_close_locked();
+    ret = im_af_device_playback_close();
     if (ret != IM_AF_OK) {
         g_playback_manager.has_playback_owner = true;
     }
     os_mutex_unlock(&g_device_manager_lock);
+    return ret;
+}
+
+int im_af_device_playback_keepalive_acquire(imaf_stream_t *aic, imaf_stream_t **pwma_out)
+{
+    imaf_stream_t *pwma;
+    int ret = IM_AF_OK;
+
+    if (aic == NULL || pwma_out == NULL) {
+        return IM_AF_ERR_INVALID_PARAM;
+    }
+    *pwma_out = NULL;
+    os_mutex_lock(&g_device_manager_lock);
+    if (aic != g_playback_manager.stream || !g_playback_manager.has_playback_owner ||
+        g_playback_keepalive.pcm_active) {
+        ret = IM_AF_ERR_BUSY;
+        goto out;
+    }
+    if (!im_af_device_loop_running(aic)) {
+        ret = IM_AF_ERR_UNSUPPORTED;
+        goto out;
+    }
+    pwma = g_playback_keepalive.pwma;
+    if (pwma == NULL || pwma->close_state != IM_AF_STREAM_CLOSE_NONE ||
+        !g_playback_keepalive.running) {
+        ret = IM_AF_ERR_IO;
+        goto out;
+    }
+    os_mutex_lock(&aic->lock);
+    aic->state = IM_AF_STREAM_RUNNING;
+    os_mutex_unlock(&aic->lock);
+    g_playback_keepalive.pcm_active = true;
+    g_playback_keepalive.pcm_failed = false;
+    g_playback_keepalive.pcm_end_frame = 0U;
+    *pwma_out = pwma;
+out:
+    os_mutex_unlock(&g_device_manager_lock);
+    return ret;
+}
+
+int im_af_device_playback_keepalive_release(imaf_stream_t *pwma)
+{
+    int ret = IM_AF_OK;
+
+    os_mutex_lock(&g_device_manager_lock);
+    if (pwma == NULL || pwma != g_playback_keepalive.pwma || !g_playback_keepalive.pcm_active) {
+        os_mutex_unlock(&g_device_manager_lock);
+        return IM_AF_ERR_BAD_STATE;
+    }
+    if (im_af_device_loop_running(g_playback_manager.stream)) {
+        g_playback_keepalive.pcm_active = false;
+        g_playback_keepalive.pcm_pending = false;
+        g_playback_keepalive.pcm_failed = false;
+        os_semaphore_post(&g_playback_manager.stream->keepalive_wake);
+    } else {
+        ret = im_af_device_stream_close(pwma);
+        if (ret == IM_AF_OK) {
+            memset(&g_playback_keepalive, 0, sizeof(g_playback_keepalive));
+        }
+    }
+    os_mutex_unlock(&g_device_manager_lock);
+    return ret;
+}
+
+static int im_af_device_playback_keepalive_write_step(imaf_stream_t *pwma, const void *data,
+                                                     uint32_t frames)
+{
+    imaf_stream_t *aic;
+    uint32_t most;
+    uint32_t space;
+    uint32_t limit;
+    int ret;
+
+    os_mutex_lock(&g_device_manager_lock);
+    aic = g_playback_manager.stream;
+    if (pwma != g_playback_keepalive.pwma || !g_playback_keepalive.pcm_active ||
+        !g_playback_keepalive.running || g_playback_keepalive.pcm_failed || aic == NULL) {
+        os_mutex_unlock(&g_device_manager_lock);
+        return IM_AF_ERR_IO;
+    }
+    os_mutex_lock(&aic->lock);
+    os_mutex_lock(&pwma->lock);
+    ret = im_af_device_playback_keepalive_queues(aic, NULL, &most);
+    if (ret == IM_AF_OK) {
+        /* Keep task stop/pause latency bounded even with a large DMA ring. */
+        limit = aic->ring_bytes / im_af_frame_bytes(&aic->format);
+        if (limit - aic->prefill_frames > aic->period_frames) {
+            limit = aic->prefill_frames + aic->period_frames;
+        }
+        space = most < limit ? limit - most : 0U;
+        if (space > frames) {
+            space = frames;
+        }
+        if (space != 0U) {
+            ret = im_af_device_playback_keepalive_submit(aic, data, space);
+            if (ret == IM_AF_OK) {
+                ret = (int)space;
+            }
+        } else {
+            ret = IM_AF_ERR_NOT_READY;
+        }
+    } else {
+        g_playback_keepalive.running = false;
+        g_playback_keepalive.pcm_failed = true;
+        if (aic->keepalive_enabled) {
+            os_semaphore_post(&aic->keepalive_wake);
+        }
+        ret = IM_AF_ERR_IO;
+    }
+    os_mutex_unlock(&pwma->lock);
+    os_mutex_unlock(&aic->lock);
+    os_mutex_unlock(&g_device_manager_lock);
+    return ret;
+}
+
+int im_af_device_playback_keepalive_write(imaf_stream_t *pwma, const void *data,
+                                          uint32_t frames, uint32_t timeout_ms)
+{
+    uint32_t written = 0U;
+    uint32_t frame_bytes;
+    uint64_t wait_since_ms;
+    int ret = IM_AF_OK;
+
+    if (pwma == NULL || data == NULL || frames == 0U || frames > INT_MAX) {
+        return IM_AF_ERR_INVALID_PARAM;
+    }
+    frame_bytes = im_af_frame_bytes(&pwma->format);
+    os_mutex_lock(&g_device_manager_lock);
+    if (pwma != g_playback_keepalive.pwma || !g_playback_keepalive.pcm_active ||
+        g_playback_keepalive.pcm_pending) {
+        os_mutex_unlock(&g_device_manager_lock);
+        return IM_AF_ERR_BAD_STATE;
+    }
+    g_playback_keepalive.pcm_pending = true;
+    os_mutex_unlock(&g_device_manager_lock);
+
+    wait_since_ms = im_af_device_time_ms();
+    while (written < frames) {
+        ret = im_af_device_playback_keepalive_write_step(
+            pwma, (const uint8_t *)data + (size_t)written * frame_bytes, frames - written);
+
+        if (ret > 0) {
+            written += (uint32_t)ret;
+            wait_since_ms = im_af_device_time_ms();
+            continue;
+        }
+        if (ret != IM_AF_ERR_NOT_READY) {
+            break;
+        }
+        if (timeout_ms != UINT32_MAX &&
+            im_af_device_time_ms() - wait_since_ms >= timeout_ms) {
+            ret = written == 0U ? IM_AF_ERR_TIMEOUT : IM_AF_ERR_IO;
+            break;
+        }
+        os_msleep(1U);
+    }
+    os_mutex_lock(&g_device_manager_lock);
+    g_playback_keepalive.pcm_pending = false;
+    if (g_playback_manager.stream->keepalive_enabled) {
+        os_semaphore_post(&g_playback_manager.stream->keepalive_wake);
+    }
+    os_mutex_unlock(&g_device_manager_lock);
+    return written == frames ? (int)written : ret;
+}
+
+int im_af_device_playback_keepalive_drain(imaf_stream_t *pwma, uint32_t timeout_ms)
+{
+    const uint64_t start_ms = im_af_device_time_ms();
+    int ret;
+
+    while (1) {
+        imaf_stream_t *aic;
+        bool done = false;
+
+        os_mutex_lock(&g_device_manager_lock);
+        aic = g_playback_manager.stream;
+        if (pwma == NULL || pwma != g_playback_keepalive.pwma ||
+            !g_playback_keepalive.pcm_active || aic == NULL) {
+            os_mutex_unlock(&g_device_manager_lock);
+            return IM_AF_ERR_BAD_STATE;
+        }
+        os_mutex_lock(&aic->lock);
+        os_mutex_lock(&pwma->lock);
+        if (!g_playback_keepalive.running || g_playback_keepalive.pcm_failed) {
+            ret = IM_AF_ERR_IO;
+        } else {
+            ret = im_af_device_playback_keepalive_pcm_done(&done);
+            if (ret == IM_AF_OK && !done) {
+                ret = im_af_device_playback_keepalive_pad_tail(aic);
+            }
+        }
+        os_mutex_unlock(&pwma->lock);
+        os_mutex_unlock(&aic->lock);
+        os_mutex_unlock(&g_device_manager_lock);
+        if ((ret != IM_AF_OK && ret != IM_AF_ERR_NOT_READY) || done) {
+            break;
+        }
+        if (timeout_ms != UINT32_MAX && im_af_device_time_ms() - start_ms >= timeout_ms) {
+            return IM_AF_ERR_TIMEOUT;
+        }
+        os_msleep(1U);
+    }
     return ret;
 }
 
@@ -2116,51 +2613,6 @@ static int im_af_device_wait_event(imaf_stream_t *stream, uint32_t timeout_ms,
     return IM_AF_OK;
 }
 
-/* Ordinary PCM needs only I/O lock. For silence handover, release it before
- * acquiring manager -> I/O; this also excludes the worker's write view. */
-static int im_af_device_playback_handover(imaf_stream_t *stream)
-{
-    audio_stream_state_t state;
-    int ret = IM_AF_OK;
-
-    os_mutex_lock(&stream->lock);
-    if (!stream->keepalive_enabled) {
-        /* An explicitly stopped cold start may retain a failed PREPARED view. */
-        ret = im_af_device_silence_commit(stream);
-        if (stream->role != IM_AF_AUDIO_DEVICE_AIC_PLAYBACK) {
-            im_af_device_recover_verify_locked(stream, false);
-        }
-        os_mutex_unlock(&stream->lock);
-        return ret;
-    }
-    os_mutex_unlock(&stream->lock);
-
-    os_mutex_lock(&g_device_manager_lock);
-    os_mutex_lock(&stream->lock);
-    if (stream->recover.state == IM_AF_RECOVER_VERIFYING) {
-        im_af_device_recover_verify_chain_locked(stream);
-    }
-    if (stream->keepalive_enabled) {
-        if (stream->keepalive_error != IM_AF_OK ||
-            audio_stream_state_get(stream->audio_stream, &state) != IM_OK ||
-            state != AUDIO_STREAM_STATE_RUNNING) {
-            im_af_audio_device_role_t source_role;
-            im_af_recover_reason_t reason = im_af_device_recover_reason_locked(
-                stream, IM_AF_RECOVER_REASON_KEEPALIVE, &source_role);
-
-            ret = im_af_device_playback_recover_locked(stream, reason, source_role);
-            stream->keepalive_error = ret;
-        }
-        if (ret == IM_AF_OK) {
-            stream->keepalive_enabled = false;
-            stream->start_deferred = false;
-        }
-    }
-    os_mutex_unlock(&stream->lock);
-    os_mutex_unlock(&g_device_manager_lock);
-    return ret;
-}
-
 int im_af_device_wait(imaf_stream_t *stream, uint32_t timeout_ms)
 {
     if (stream == NULL || stream->audio_stream == NULL ||
@@ -2177,15 +2629,22 @@ int im_af_device_write(imaf_stream_t *stream, const void *data,
     uint32_t restart_generation;
     uint32_t xrun_recover_count = 0U;
     error_code_t ret;
-    int handover_ret;
+    int pad_ret;
 
     if (stream == NULL || stream->audio_stream == NULL || data == NULL ||
         frames == 0U || stream->state != IM_AF_STREAM_RUNNING) {
         return IM_AF_ERR_INVALID_PARAM;
     }
-    handover_ret = im_af_device_playback_handover(stream);
-    if (handover_ret != IM_AF_OK) {
-        return handover_ret;
+    os_mutex_lock(&stream->lock);
+    /* Continuous playback must use the common two-output writer. */
+    pad_ret = stream->keepalive_enabled ? IM_AF_ERR_BAD_STATE :
+              im_af_device_silence_commit(stream);
+    if (stream->role != IM_AF_AUDIO_DEVICE_AIC_PLAYBACK) {
+        im_af_device_recover_verify(stream, false);
+    }
+    os_mutex_unlock(&stream->lock);
+    if (pad_ret != IM_AF_OK) {
+        return pad_ret;
     }
     restart_generation = stream->restart_generation;
     while (written < frames) {
@@ -2276,9 +2735,9 @@ int im_af_device_read(imaf_stream_t *stream, void *data, uint32_t frames,
             bool valid_data = (timestamp.flags & (IM_AUDIO_STREAM_EVENT_FLAG_XRUN |
                 IM_AUDIO_STREAM_EVENT_FLAG_DISCONTINUITY)) == 0U;
 
-            im_af_device_recover_verify_locked(stream, valid_data);
+            im_af_device_recover_verify(stream, valid_data);
             if (stream->recover.state != IM_AF_RECOVER_VERIFYING) {
-                im_af_device_recover_clear_observation_locked(stream);
+                im_af_device_recover_clear_observation(stream);
             }
             info->sequence = stream->position_frames;
             info->timestamp_us = timestamp.monotonic_us;
@@ -2385,36 +2844,6 @@ int im_af_device_flush(imaf_stream_t *stream)
     }
     os_mutex_unlock(&stream->lock);
     return im_af_device_error(ret);
-}
-
-int im_af_device_playback_drain_begin(imaf_stream_t *stream)
-{
-    imaf_stream_t *loop;
-    int ret = IM_AF_OK;
-
-    if (stream == NULL || stream->role != IM_AF_AUDIO_DEVICE_AIC_PLAYBACK ||
-        stream->type != IM_AF_STREAM_PLAYBACK) {
-        return IM_AF_ERR_INVALID_PARAM;
-    }
-
-    os_mutex_lock(&g_device_manager_lock);
-    os_mutex_lock(&stream->lock);
-    if (stream->audio_stream == NULL || stream->close_state != IM_AF_STREAM_CLOSE_NONE ||
-        stream->state != IM_AF_STREAM_RUNNING) {
-        ret = IM_AF_ERR_BAD_STATE;
-    } else {
-        loop = im_af_device_loop_find_locked(stream);
-        if (loop != NULL && loop->state == IM_AF_STREAM_RUNNING) {
-            ret = im_af_device_keepalive_enable_locked(stream);
-            if (ret == IM_AF_OK) {
-                ret = stream->keepalive_error;
-            }
-        }
-    }
-    os_mutex_unlock(&stream->lock);
-    os_mutex_unlock(&g_device_manager_lock);
-
-    return ret;
 }
 
 /* Controls and queries. */

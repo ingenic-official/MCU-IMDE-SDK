@@ -1,111 +1,76 @@
-# MicroPython Application
+# MicroPython 应用
 
-MicroPython demos for the G32S107 EVB, running in one FreeRTOS task with a
-96 KiB stack. Enable `CONFIG_APPLICATION_MICROPYTHON`; the supplied configuration
-is `components/imvf/examples/defconfigs/imvf_micropython_defconfig`.
+[English](README.en.md) | 中文
 
-Startup runs a resident script manager by default.
-Business scripts are controlled through C APIs or `mp` commands as described
-below. Startup does not automatically run Camera/GPIO self-tests.
+G32S107 EVB 的 MicroPython 演示，运行在一个 96 KiB 栈的 FreeRTOS 任务中。启用 `CONFIG_APPLICATION_MICROPYTHON`；随附配置为 `components/imvf/examples/defconfigs/imvf_micropython_defconfig`。
 
-Build from the SDK root after preparing the configuration above:
+启动时默认运行驻留脚本管理器。业务脚本通过下述 C API 或 `mp` 命令控制。启动时不会自动运行 Camera/GPIO 自检。
+
+按上述配置准备后，在 SDK 根目录构建：
 
 ```sh
 imde -D SDK_APP_DIR=app configure
 imde build
 ```
 
-The equivalent CMake commands are:
+等效 CMake 命令：
 
 ```sh
 cmake -S . -B build -DSDK_APP_DIR=app
 cmake --build build
 ```
 
-The default CMake preset selects SDK_APP_DIR=app, so the VS Code IMDE Build and
-FullClean & Build commands retain the application after deleting the build
-cache. Enabling CONFIG_APPLICATION_MICROPYTHON requires an application directory;
-a missing selection stops configuration instead of producing firmware with the
-empty SDK main entry. Direct CMake commands without a preset must still pass
--DSDK_APP_DIR=app as shown above. An explicit SDK_APP_DIR overrides the preset.
+默认 CMake 预设选择 `SDK_APP_DIR=app`，因此 VS Code 的 IMDE Build 和 FullClean & Build 在删除构建缓存后仍保留应用。启用 `CONFIG_APPLICATION_MICROPYTHON` 需要应用目录；缺少选择时配置会停止，而不是生成使用空 SDK main 入口的固件。不使用预设的直接 CMake 命令仍须按上面传入 `-DSDK_APP_DIR=app`。显式 `SDK_APP_DIR` 会覆盖预设。
 
-The shared `app/main.c` calls `im_launcher()`, which starts `app_micropython()`
-when `CONFIG_APPLICATION_MICROPYTHON` is enabled and graphical startup
-(`CONFIG_APPLICATION_LAUNCHER`) is disabled. Shared board initialization runs
-first; MicroPython-specific platform setup runs in the MicroPython task.
-At startup, expect `micropython: script=` followed by
-the selected script path.
+共享 `app/main.c` 调用 `im_launcher()`；当启用 `CONFIG_APPLICATION_MICROPYTHON` 且关闭图形启动（`CONFIG_APPLICATION_LAUNCHER`）时，启动 `app_micropython()`。共享板级初始化先执行；MicroPython 专用平台设置在其任务中运行。启动后应看到 `micropython: script=` 及所选脚本路径。
 
-## MicroPython Source Package
+## MicroPython 源码包
 
-The official MicroPython 1.28.0 sources are delivered separately from the SDK
-Git repository. The delivery package is:
+官方 MicroPython 1.28.0 源码与 SDK Git 仓库分开交付。交付包为：
 
 ```text
 micropython-1.28.0.zip
 ```
 
-Verify the package with the accompanying SHA256 file before using it:
+使用前通过随附 SHA256 文件校验：
 
 ```sh
 sha256sum -c micropython-1.28.0.zip.sha256
 ```
 
-The package must contain one top-level `micropython/` directory. To restore the
-sources manually into the component directory:
+包中必须包含一个顶层 `micropython/` 目录。手动恢复源码到组件目录：
 
 ```sh
 python3 components/micropython/get_micropython_lib.py \
   --package /path/to/micropython-1.28.0.zip
 ```
 
-The script checks the package checksum, extracts to a temporary directory, and
-validates the MicroPython version and required build files before installing
-the source tree. Existing valid sources are reused without network access;
-existing invalid sources are reported and never overwritten. The extracted
-official source directory is ignored by `components/micropython/.gitignore`,
-while the G32S10 port and preparation script remain under Git management.
+脚本会检查包校验和、解压到临时目录，并在安装源码树前验证 MicroPython 版本和所需构建文件。已有有效源码会复用且不访问网络；已有无效源码会报告且绝不覆盖。解压后的官方源码目录被 `components/micropython/.gitignore` 忽略，而 G32S10 移植和准备脚本仍由 Git 管理。
 
-## Script Selection
+## 脚本选择
 
-The application always starts `supervisor.py`. Use `mp start/stop/replace/status`
-to manage business scripts without rebuilding the firmware. Business scripts
-must define `async run(ctx)`, as shown in `res/dynamic/example.py`.
+应用始终启动 `supervisor.py`。使用 `mp start/stop/replace/status` 管理业务脚本，无需重新编译固件。业务脚本必须定义 `async run(ctx)`，如 `res/dynamic/example.py` 所示。
 
-The bundled GPIO/I2C/Camera demos under `res/micropython` remain standalone
-hardware references; they are not automatically started or managed jobs.
-The GPIO script releases the BSP's BOOT_SEL1 reservation before requesting PB07.
+`res/micropython` 下的 GPIO/I2C/Camera 演示保持为独立硬件参考，不会自动启动或作为托管任务。GPIO 脚本在请求 PB07 前会释放 BSP 的 BOOT_SEL1 占用。
 
-## Deployment
+## 部署
 
-CMake registers the scripts with the shared `data_image` target, which copies
-them to `build/data_image/micropython`. Scripts are separate from the firmware
-BIN. Dynamic startup checks `/fs/micropython/dynamic/supervisor.py`, then the
-matching path under `/data`; the startup log prints the selected entry.
-Follow the board's existing partition and mount configuration rather than
-inferring the mount point from the image filename.
+CMake 使用共享 `data_image` 目标注册脚本，将其复制到 `build/data_image/micropython`。脚本与固件 BIN 分离。动态启动会检查 `/fs/micropython/dynamic/supervisor.py`，然后检查 `/data` 下对应路径；启动日志会打印所选入口。请遵循板卡现有分区和挂载配置，不要从镜像文件名推断挂载点。
 
-Follow the shared [application build guide](../README.md) to configure and
-build. Application builds automatically package `build/artifacts/data.yaffs2`.
-To package collected scripts manually, run from the SDK root:
+按照共享[应用构建指南](../README.md)进行配置和构建。应用构建会自动打包 `build/artifacts/data.yaffs2`。手动打包收集的脚本时，在 SDK 根目录运行：
 
 ```sh
 imde fs build --type yaffs2 --source build/data_image \
     --output build/artifacts/data.yaffs2 --page-size 2048 --force
 ```
 
-Flash the firmware and `build/artifacts/data.yaffs2` using the existing flashing
-configuration. After changing bundled scripts, rebuild the image; application builds
-do this during the normal build. Additional business files can be deployed through
-the board's existing file transfer mechanism and loaded with `mp replace`.
+使用现有烧录配置烧录固件和 `build/artifacts/data.yaffs2`。修改捆绑脚本后请重新构建镜像；应用构建在正常构建过程中会执行此操作。额外业务文件可通过板卡现有文件传输机制部署，并使用 `mp replace` 加载。
 
-## Dynamic Scripts
+## 动态脚本
 
-`CONFIG_APPLICATION_MICROPYTHON` selects asyncio automatically. One
-resident VM manages up to four cooperative jobs, with a request queue depth of
-eight. The manager runs once, with no automatic VM restart.
+`CONFIG_APPLICATION_MICROPYTHON` 会自动选择 asyncio。一个驻留 VM 最多管理四个协作任务，请求队列深度为 8。管理器只运行一次，不自动重启 VM。
 
-Use the root printed in the startup log. For example:
+使用启动日志中打印的根路径。例如：
 
 ```text
 mp status
@@ -114,67 +79,35 @@ mp replace demo /fs/micropython/dynamic/example_v2.py
 mp stop demo
 ```
 
-Only direct `.py` files in the selected dynamic directory can be loaded. Files
-must be nonempty and no larger than `CONFIG_MICROPYTHON_SCRIPT_MAX_SIZE` (64 KiB
-by default). App IDs contain 1-31 letters, digits, underscores or hyphens.
-Finish writing and close each file before loading it; use a new filename for
-each version so a running script's source remains stable.
+只能加载所选动态目录中的直接 `.py` 文件。文件必须非空，且不大于 `CONFIG_MICROPYTHON_SCRIPT_MAX_SIZE`（默认 64 KiB）。应用 ID 包含 1-31 个字母、数字、下划线或连字符。加载前请写完并关闭每个文件；每个版本使用新文件名，以保持运行脚本源码稳定。
 
-The bundled `res/dynamic/example.py` demonstrates `async run(ctx)`. Keep top-level
-code to imports, constants and definitions; acquire resources inside `run`.
-Call `ctx.ready()` after initialization and register synchronous, bounded cleanup
-with `ctx.on_exit(callback)`. Cleanup runs in reverse order and must raise on
-failure. Use `try/finally` for asynchronous cleanup. Jobs must regularly `await`,
-respond to cancellation, and avoid unmanaged background tasks. Each job has its
-own globals but shares the VM, GC heap and public modules; private-module hot
-updates and sandboxing are unsupported.
+随附的 `res/dynamic/example.py` 演示 `async run(ctx)`。顶层代码只保留导入、常量和定义；在 `run` 中获取资源。初始化后调用 `ctx.ready()`，并用 `ctx.on_exit(callback)` 注册同步、有界的清理函数。清理按逆序运行，失败时必须抛出异常。异步清理使用 `try/finally`。任务必须定期 `await`、响应取消，并避免不受管理的后台任务。每个任务有自己的全局变量，但共享 VM、GC 堆和公共模块；不支持私有模块热更新和沙箱。
 
-Other RTOS tasks use `micropython_app_submit("START", app_id, path, &request_id)`
-from `mpctl.h`; operations are `START`, `STOP` and `REPLACE`, with a NULL path
-for STOP. A zero return means queued. Query
-`micropython_app_status(rows, capacity, &ready)` with a valid `ready` pointer;
-`state` is the job state, and `request_id/result` describe its latest request.
-`SCHEDULED` means the task was created; `RUNNING` requires `ctx.ready()`.
+其他 RTOS 任务通过 `mpctl.h` 的 `micropython_app_submit("START", app_id, path, &request_id)` 提交；操作为 `START`、`STOP` 和 `REPLACE`，`STOP` 的路径为 NULL。返回 0 表示已排队。使用有效 `ready` 指针查询 `micropython_app_status(rows, capacity, &ready)`；`state` 为任务状态，`request_id/result` 描述最近一次请求。`SCHEDULED` 表示任务已创建；`RUNNING` 需要 `ctx.ready()`。
 
-REPLACE loads and checks the candidate before stopping the old job. Load errors
-preserve the old job; failures during the new job's initialization do not restore
-it. STOP waits for cancellation and cleanup. Stop timeouts and cleanup failures
-retain the job record and prevent replacement. Startup and stop thresholds are
-1000 ms, checked by the 10 ms manager loop; they cannot interrupt blocking code.
-STOP of an absent job succeeds; REPLACE of an absent job starts it.
+REPLACE 会先加载并检查候选脚本，再停止旧任务。加载错误保留旧任务；新任务初始化失败不会恢复旧任务。STOP 等待取消和清理。停止超时和清理失败会保留任务记录并阻止替换。启动和停止阈值为 1000 ms，由 10 ms 管理器循环检查；它们无法中断阻塞代码。停止不存在的任务会成功；替换不存在的任务会启动它。
 
 ## IMVF
 
-The adapter currently uses G32S107 EVB + GC0308 cameras 0/1 and mounts
-MSC1 (`mscblk1p0`) at `/mmcblk0p0`. The supplied defconfig enables Camera,
-I2D and scaler.
+适配器当前使用 G32S107 EVB + GC0308 相机 0/1，并将 MSC1（`mscblk1p0`）挂载到 `/mmcblk0p0`。随附 defconfig 启用 Camera、I2D 和 scaler。
 
-Use `import imvf` and `imvf.Camera(1)`. Processing APIs are
-`imvf.i2d(frame, angle)` and `imvf.scaler(frame, width, height)`.
-Angles are clockwise 0/90/180/270 degrees. Call `release()` on each Frame after use.
-Processing accepts NV12; widths must be multiples of 8 and heights multiples
-of 16, including after rotation. Scaler output height must be at least 32.
+使用 `import imvf` 和 `imvf.Camera(1)`。处理 API 为 `imvf.i2d(frame, angle)` 和 `imvf.scaler(frame, width, height)`。角度为顺时针 0/90/180/270 度。使用后对每个 Frame 调用 `release()`。处理接受 NV12；宽度必须是 8 的倍数，高度必须是 16 的倍数，旋转后也一样。Scaler 输出高度至少为 32。
 
-`Camera.read_nowait()` supports cooperative polling: `None` means retry after
-an asyncio wait, while a returned Frame must be released. It avoids the
-synchronous frame-wait loop, but locks and hardware lifecycle calls can still
-pause the VM. GPIO pins are assigned by the business and board configuration;
-the resident manager does not automatically release PB07's boot reservation.
+`Camera.read_nowait()` 支持协作轮询：返回 `None` 表示 asyncio 等待后重试，返回 Frame 时必须释放。它避免同步等待帧循环，但锁和硬件生命周期调用仍可能暂停 VM。GPIO 引脚由业务和板级配置分配；驻留管理器不会自动释放 PB07 的启动占用。
 
-`camera_pipeline_demo.py` processes one frame and saves four NV12 files:
+`camera_pipeline_demo.py` 处理一帧并保存四个 NV12 文件：
 
-| File | Size | Bytes |
+| 文件 | 尺寸 | 字节数 |
 | --- | --- | --- |
 | `cam1_raw_640x480.raw` | 640 x 480 | 460800 |
 | `cam1_scaled_320x240.raw` | 320 x 240 | 115200 |
 | `cam1_i2d90_480x640.raw` | 480 x 640 | 460800 |
 | `cam1_i2d90_scaled_240x320.raw` | 240 x 320 | 115200 |
 
-View each file using its dimensions:
+按各自尺寸查看文件：
 
 ```sh
 ffplay -f rawvideo -pixel_format nv12 -video_size WIDTHxHEIGHT -i FILE.raw
 ```
 
-Camera capture, 90-degree rotation, scaling and chained processing have been
-verified on the board.
+相机采集、90 度旋转、缩放和链式处理已在板端验证。

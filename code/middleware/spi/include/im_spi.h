@@ -1,6 +1,6 @@
 /**
  * @file im_spi.h
- * @brief Hardware SPI transfer backend APIs for G32S10 devices.
+ * @brief Hardware SPI transfer backend APIs.
  *
  * The middleware provides polling, interrupt, and DMA transfer modes on top of
  * the SPI HAL. It also manages optional software chip select, interrupt
@@ -42,7 +42,7 @@ typedef enum {
     IM_SPI_TRANSFER_POLLING = 0,
     /** The SPI interrupt path services the FIFO and completes the transfer asynchronously. */
     IM_SPI_TRANSFER_IRQ,
-    /** DMA services both transmit and receive data and completes the transfer asynchronously. */
+    /** DMA services the active transmit and/or receive paths and completes asynchronously. */
     IM_SPI_TRANSFER_DMA,
 } im_spi_transfer_mode_t;
 
@@ -87,9 +87,9 @@ typedef struct {
     im_spi_transfer_mode_t transfer_mode;
     /** Polling timeout used by im_spi_start(); zero selects IM_SPI_DEFAULT_TIMEOUT_MS. */
     uint32_t timeout_ms;
-    /** SoC interrupt ID used only when transfer_mode is IM_SPI_TRANSFER_IRQ. */
+    /** SoC interrupt ID used by IRQ transfers. */
     uint32_t irq_id;
-    /** Optional interrupt registration name; NULL selects the middleware default name. */
+    /** Optional interrupt name; NULL selects the middleware default name. */
     const char *irq_name;
     /** Chip-select policy and optional board adapter callbacks. */
     im_spi_chip_select_config_t chip_select;
@@ -141,12 +141,12 @@ struct im_spi {
     im_dma_t rx_dma;
     thread_waiter_t waiter;
     volatile uint32_t dma_done_mask;
+    volatile uint32_t dma_required_mask;
     void *dma_rx_buf;
     size_t dma_rx_bytes;
     bool dma_opened;
     bool irq_registered;
     bool irq_enabled;
-
     /* Internal state exposed through im_spi_get_state()/im_spi_get_last_status(). */
     volatile im_spi_state_t state;
     volatile error_code_t last_status;
@@ -155,8 +155,9 @@ struct im_spi {
 /**
  * @brief Fill a SPI middleware configuration with default values.
  * @param config Configuration structure to initialize.
- * @note The default transfer mode is IM_SPI_TRANSFER_POLLING, hardware and
- *       software chip select are disabled, and DMA cache management is enabled.
+ * @note The default transfer mode is IM_SPI_TRANSFER_POLLING, the MID CS
+ *       policy is NONE, and DMA cache management is enabled. The board must
+ *       configure CS pin routing when no hardware CS output is wanted.
  * @note Passing NULL has no effect.
  */
 void im_spi_config_struct_init(im_spi_config_t *config);
@@ -184,7 +185,8 @@ error_code_t im_spi_hardware_cs_config(im_spi_config_t *config,
  * @param control Callback used to assert and deassert chip select.
  * @param context Board-specific context passed to prepare and control.
  * @return IM_OK on success, otherwise an error code.
- * @note This function disables hardware chip select in the HAL configuration.
+ * @note The HAL CS policy is set to NONE; this does not disable the controller
+ *       CS output. The board must configure the relevant pin routing.
  */
 error_code_t im_spi_software_cs_config(im_spi_config_t *config,
                                        im_spi_cs_active_level_t active_level,
@@ -193,9 +195,10 @@ error_code_t im_spi_software_cs_config(im_spi_config_t *config,
                                        void *context);
 
 /**
- * @brief Disable hardware and software chip-select control.
+ * @brief Set the middleware chip-select policy to NONE.
  * @param config SPI middleware configuration to update.
- * @note Passing NULL has no effect.
+ * @note Passing NULL has no effect. This does not change CS pin routing or
+ *       guarantee that a controller CS output is disabled.
  */
 void im_spi_cs_disable(im_spi_config_t *config);
 
@@ -216,8 +219,7 @@ error_code_t im_spi_init(im_spi_t *dev, const im_spi_config_t *config);
 /**
  * @brief Change the requested SPI serial clock while the device is idle.
  * @param dev Initialized SPI middleware device.
- * @param clock_hz Requested SPI serial clock in hertz; zero selects
- *        HAL_SPI_DEFAULT_CLOCK_HZ.
+ * @param clock_hz Requested nonzero SPI serial clock in hertz.
  * @return IM_OK on success, IM_ERR_BUSY while a transfer is active, otherwise an error code.
  */
 error_code_t im_spi_set_clock(im_spi_t *dev, uint32_t clock_hz);
@@ -231,8 +233,8 @@ error_code_t im_spi_set_clock(im_spi_t *dev, uint32_t clock_hz);
  * @note Polling mode is synchronous. IRQ and DMA modes return after startup and
  *       complete through im_spi_wait() and/or the configured callback.
  * @note For IRQ and DMA modes, transfer buffers must remain valid until completion.
- * @note DMA mode requires both buffers to be non-NULL and aligned to
- *       IM_SPI_DMA_BUFFER_ALIGN. Polling and IRQ modes allow either buffer to be NULL.
+ * @note DMA requires both buffers to be non-NULL and aligned to
+ *       IM_SPI_DMA_BUFFER_ALIGN.
  */
 error_code_t im_spi_start(im_spi_t *dev, const im_spi_transfer_t *transfer);
 

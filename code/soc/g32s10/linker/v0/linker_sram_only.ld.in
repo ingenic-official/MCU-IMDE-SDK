@@ -15,7 +15,14 @@ irq_stack_size = 4096;
 MEMORY
 {
     SRAM (rwx) : ORIGIN = @CONFIG_G32S10_V0_SRAM_START@,
-                 LENGTH = @CONFIG_G32S10_V0_SRAM_SIZE@ - @SDK_V0_PM_RESERVED_SIZE@
+                 LENGTH = @CONFIG_G32S10_V0_SRAM_SIZE@ -
+                          @SDK_V0_PM_RESERVED_SIZE@ -
+                          @CONFIG_G32S10_V0_UNCACHE_MEM_SIZE@
+    UNCACHE_SRAM (rw) : ORIGIN = @CONFIG_G32S10_V0_SRAM_START@ +
+                                 @CONFIG_G32S10_V0_SRAM_SIZE@ -
+                                 @SDK_V0_PM_RESERVED_SIZE@ -
+                                 @CONFIG_G32S10_V0_UNCACHE_MEM_SIZE@,
+                        LENGTH = @CONFIG_G32S10_V0_UNCACHE_MEM_SIZE@
     /* PM builds reserve the final 1 KiB and expose V0's first 64-byte
      * partition here. Both configured sizes are zero when PM is disabled. */
     PM_SRAM (rwx) : ORIGIN = @CONFIG_G32S10_V0_SRAM_START@ +
@@ -93,21 +100,6 @@ SECTIONS
         __fini_array_end = .;
     } > SRAM :data
 
-    .pm_ctx (NOLOAD) :
-    {
-        . = ALIGN(4);
-        KEEP(*(.pm_ctx))
-    } > PM_SRAM :pm_ctx
-
-    .pm_hal_ctx (NOLOAD) :
-    {
-        . = ALIGN(4);
-        KEEP(*(.pm_hal_ctx))
-    } > PM_SRAM :pm_ctx
-
-    ASSERT((SIZEOF(.pm_ctx) + SIZEOF(.pm_hal_ctx)) <= LENGTH(PM_SRAM),
-           "V0 PM metadata exceeds the V0 retention SRAM partition")
-
     /*
      * File-backed tail of the image: the LP-retention stub's code and data.
      * Empty unless the PM middleware is enabled. The leading alignment is also
@@ -180,11 +172,12 @@ SECTIONS
         _user_stack_end = .;
     } > SRAM :bss
 
-    .uncache_mem (NOLOAD) : ALIGN(4K)
+    .uncache_mem (NOLOAD) :
     {
+        . = ORIGIN(UNCACHE_SRAM);
         uncache_mem = .;
         . += v0_uncache_mem_size;
-    } > SRAM :bss
+    } > UNCACHE_SRAM :bss
 
     .user_heap (NOLOAD) :
     {
@@ -194,6 +187,26 @@ SECTIONS
         _user_heap_end = .;
         _end = .;
     } > SRAM :bss
+
+    /*
+     * PM_SRAM starts exactly at the end of ordinary SRAM. Keep these sections
+     * after every SRAM output section so the location counter never has to
+     * move backwards from the high retained-RAM address into SRAM.
+     */
+    .pm_ctx (NOLOAD) :
+    {
+        . = ALIGN(4);
+        KEEP(*(.pm_ctx))
+    } > PM_SRAM :pm_ctx
+
+    .pm_hal_ctx (NOLOAD) :
+    {
+        . = ALIGN(4);
+        KEEP(*(.pm_hal_ctx))
+    } > PM_SRAM :pm_ctx
+
+    ASSERT((SIZEOF(.pm_ctx) + SIZEOF(.pm_hal_ctx)) <= LENGTH(PM_SRAM),
+           "V0 PM metadata exceeds the V0 retention SRAM partition")
 
     /DISCARD/ :
     {

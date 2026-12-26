@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "irqflags.h"
+#include "im_heap.h"
 #include "lds_symbol.h"
 #include "im_config.h"
 #include "im_error.h"
@@ -359,7 +360,14 @@ void *_sbrk(ptrdiff_t incr)
     uintptr_t next_break;
 
     heap_start = (uintptr_t)&_user_heap_start;
-    heap_end = (uintptr_t)&_user_heap_end;
+    /*
+     * Allocations can happen before core_v1_early_init(), for example when
+     * newlib initializes a recursive stdio lock. Resolve the runtime PSRAM
+     * size here as well so such early allocations still get the full heap.
+     * im_heap_init() is idempotent.
+     */
+    (void)im_heap_init();
+    heap_end = im_heap_get_end();
 
 #if defined(CONFIG_RAMDISK_DEVICE_MAPPED_PRE_LOAD)
     if ((heap_end >= heap_start) &&

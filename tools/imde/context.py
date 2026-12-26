@@ -41,6 +41,7 @@ class Context:
     json_output: bool
     kconfig_file: Path
     extension_defconfig_roots: list[str]
+    toolchain_explicit: bool = False
 
     @property
     def dot_config(self) -> Path:
@@ -82,14 +83,16 @@ class Context:
     def ninja_binary(self) -> Path | None:
         if self.ninja_root is None:
             return None
-        candidate = self.ninja_root / self.manifest.ninja_binary_name(self.platform_key)
+        package_platform_key = self.manifest.ninja_platform_key(self.platform_key)
+        candidate = self.ninja_root / self.manifest.ninja_binary_name(package_platform_key)
         return candidate if candidate.is_file() else None
 
     @property
     def cmake_binary(self) -> Path | None:
         if self.cmake_root is None:
             return None
-        candidate = self.cmake_root / self.manifest.cmake_binary_name(self.platform_key)
+        package_platform_key = self.manifest.cmake_platform_key(self.platform_key)
+        candidate = self.cmake_root / self.manifest.cmake_binary_name(package_platform_key)
         return candidate if candidate.is_file() else None
 
 
@@ -157,20 +160,27 @@ def _which(binary: str, extra_paths: list[Path] | None = None) -> str | None:
     return shutil.which(binary, path=search_path)
 
 
-def _find_toolchain_root(project_dir: Path, manifest: Manifest) -> Path | None:
+def _find_toolchain_root(
+    project_dir: Path, manifest: Manifest
+) -> tuple[Path | None, bool]:
     env_value = os.environ.get(manifest.toolchain_env_var, "").strip()
     if env_value:
-        candidate = Path(env_value).expanduser().resolve()
-        if candidate.is_dir():
-            return candidate
+        # An explicit toolchain selection is authoritative. If it does not
+        # exist, keep it as the active selection so bootstrap can report the
+        # configuration error instead of silently overriding it.
+        return Path(env_value).expanduser().resolve(), True
 
     toolchains_dir = project_dir / manifest.default_toolchain_dest_root
     if not toolchains_dir.is_dir():
-        return None
+        return None, False
 
-    candidates = [p for p in toolchains_dir.iterdir() if p.is_dir()]
+    candidates = [
+        p
+        for p in toolchains_dir.iterdir()
+        if p.is_dir() and not p.name.startswith(".")
+    ]
     if not candidates:
-        return None
+        return None, False
 
     windows = os.name == "nt"
     scored: list[tuple[int, Path]] = []
@@ -188,10 +198,10 @@ def _find_toolchain_root(project_dir: Path, manifest: Manifest) -> Path | None:
             scored.append((score, candidate))
 
     if not scored:
-        return None
+        return None, False
 
     scored.sort(key=lambda x: (-x[0], x[1].name))
-    return scored[0][1].resolve()
+    return scored[0][1].resolve(), False
 
 
 def detect_platform() -> str:
@@ -201,38 +211,59 @@ def detect_platform() -> str:
     if sys.platform.startswith("linux"):
         return "linux"
     if sys.platform == "darwin":
-        import platform
-        return "macos-arm64" if platform.machine() == "arm64" else "macos"
+        return "macos-arm64" if _is_arm64() else "macos"
     return sys.platform
 
 
+def _is_arm64() -> bool:
+    import platform
+    machine = platform.machine().lower()
+    return machine in {"arm64", "aarch64"}
+
+
 def _find_ninja_root(project_dir: Path, manifest: Manifest) -> Path | None:
-    pk = detect_platform()
-    root = project_dir / manifest.ninja_default_dest_root / pk
-    binary_name = manifest.ninja_binary_name(pk)
-    if (root / binary_name).is_file():
-        return root.resolve()
+    platform_key = detect_platform()
+    keys = [platform_key]
+    if platform_key == "macos-arm64":
+        keys.append("macos")
+    dest_root = project_dir / manifest.ninja_default_dest_root
+    for key in keys:
+        root = dest_root / key
+        binary_name = manifest.ninja_binary_name(key)
+        if (root / binary_name).is_file():
+            return root.resolve()
     return None
 
 
 def _find_cmake_root(project_dir: Path, manifest: Manifest) -> Path | None:
-    pk = detect_platform()
-    base_dir = project_dir / manifest.cmake_default_dest_root / pk
-    binary_name = manifest.cmake_binary_name(pk)
-    if not base_dir.is_dir():
-        return None
-
-    preferred = base_dir / "CMake.app" / "Contents" / "bin" / binary_name
-    if preferred.is_file():
-        return preferred.parent.resolve()
-
-    # Search for cmake binary inside extracted directory (may be nested). Prefer
-    # command-line locations over CMake.app/Contents/MacOS, which launches the GUI.
-    candidates = sorted(base_dir.rglob(binary_name), key=lambda p: str(p))
-    candidates.sort(key=lambda p: ("/Contents/MacOS/" in p.as_posix(), str(p)))
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate.parent.resolve()
+    platform_key = detect_platform()
+    keys = [platform_key]
+    if platform_key == "macos-arm64":
+        keys.append("macos")
+    dest_root = project_dir / manifest.cmake_default_dest_root
+    for key in keys:
+        base_dir = dest_root / key
+        binary_name = manifest.cmake_binary_name(key)
+        if not base_dir.is_dir():
+            continue
+        candidates = [
+            candidate
+            for candidate in base_dir.rglob(binary_name)
+            if not any(
+                part.startswith(".imde-")
+                for part in candidate.relative_to(dest_root).parts
+            )
+        ]
+        preferred = base_dir / "CMake.app" / "Contents" / "bin" / binary_name
+        if preferred.is_file():
+            return preferred.parent.resolve()
+        candidates.sort(key=lambda p: str(p))
+        candidates.sort(
+            key=lambda p: ("/Contents/MacOS/" in p.as_posix(), str(p))
+        )
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate.parent.resolve()
     return None
 
 
@@ -288,11 +319,11 @@ def create_context(args: argparse.Namespace) -> Context:
 
     build_dir = _abs_from(project_dir, args.build_dir)
     cmake_definitions = _parse_cmake_defs(args.cmake_definitions)
-    toolchain_root = (
-        _abs_from(project_dir, args.toolchain_root)
-        if args.toolchain_root
-        else _find_toolchain_root(project_dir, manifest)
-    )
+    if args.toolchain_root:
+        toolchain_root = _abs_from(project_dir, args.toolchain_root)
+        toolchain_explicit = True
+    else:
+        toolchain_root, toolchain_explicit = _find_toolchain_root(project_dir, manifest)
     ninja_root = _find_ninja_root(project_dir, manifest)
     cmake_root = _find_cmake_root(project_dir, manifest)
     toolchain_file = _abs_from(project_dir, args.toolchain_file) if args.toolchain_file else None
@@ -316,5 +347,6 @@ def create_context(args: argparse.Namespace) -> Context:
         json_output=json_output,
         kconfig_file=kconfig_file,
         extension_defconfig_roots=extension_defconfig_roots,
+        toolchain_explicit=toolchain_explicit,
     )
     return ctx

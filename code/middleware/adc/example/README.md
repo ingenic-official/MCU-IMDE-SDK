@@ -1,5 +1,6 @@
 # ADC MID Examples
 
+[English](README.en.md) | 中文
 本目录提供两类 ADC middleware (MID) 程序：面向应用的简洁采样示例，以及完整的 API 回归测试。入口 [main.c](main/main.c) 保持简短，只需选择 ADC 实例和一个示例即可运行。
 
 各示例的调用顺序和线程/ISR 分工见[示例流程图](example_flowcharts.md)。
@@ -83,7 +84,7 @@ samples=256`，256 个样本齐全，CH0 从 `0x400` 到 `0x47f`，CH1 从 `0x50
 输入必须遵循的规律；本次日志不覆盖多圈覆盖、长期压测、计数器回绕或样本计数饱和。
 
 正式 MID 驱动已移除连续启动追踪、IRQ 窗口和限次 IRQ 等临时诊断代码；如需查阅排查过程，
-请参考[历史调试记录](dma_continuous_debug_notes.md)。应用侧无需设置任何 MID 诊断宏。
+请参考历史调试记录 `dma_continuous_debug_notes.md`（当前仓库快照未包含该文件）。应用侧无需设置任何 MID 诊断宏。
 
 历史调试记录保存了当时的开关配置、日志判读和复现步骤，不是当前版本的可配置接口。
 
@@ -196,7 +197,7 @@ ADC MID functional test passed
 | [im_adc_example_functional_test.c](main/im_adc_example_functional_test.c) | 从原 `main.c` 拆出的完整 MID API 功能测试与故障诊断。 |
 | [im_adc_example_cpm.h](main/im_adc_example_cpm.h) | 可选 SADC 时钟配置接口、参数说明和便捷宏。 |
 | [im_adc_example_cpm.c](main/im_adc_example_cpm.c) | 通过 CPM 选源、请求频率并打开 CGU/门控的实现，仅在 `IM_ADC_EXAMPLE_USE_CPM=1` 时编译。 |
-| [dma_continuous_debug_notes.md](dma_continuous_debug_notes.md) | 连续 DMA 历史诊断阶段、开关和日志判读记录。 |
+| `dma_continuous_debug_notes.md` | 连续 DMA 历史诊断阶段、开关和日志判读记录（当前仓库快照未包含）。 |
 
 应用示例的正常路径通过公共 `im_adc.h` API 工作；历史诊断分支和完整回归测试中的寄存器快照仅用于排障，不应复制到普通应用数据路径。
 

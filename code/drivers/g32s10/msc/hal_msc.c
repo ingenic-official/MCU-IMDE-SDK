@@ -34,8 +34,8 @@ struct hal_msc_drv {
 };
 
 static hal_msc_drv_t s_msc_drvs[] = {
-    { .mscx = MSC0, .dma_mode = HAL_MSC_DMA_PIO_POLL },
-    { .mscx = MSC1, .dma_mode = HAL_MSC_DMA_PIO_POLL },
+    { .mscx = MSC0, .dma_mode = HAL_MSC_DMA_SDMA_IRQ },
+    { .mscx = MSC1, .dma_mode = HAL_MSC_DMA_SDMA_IRQ },
 };
 
 static const hal_msc_ctrl_t s_msc_controllers[] = {
@@ -562,7 +562,7 @@ error_code_t hal_msc_adma2_address_set(hal_msc_drv_t *drv, uint32_t address)
 error_code_t hal_msc_dma_mode_set(hal_msc_drv_t *drv, hal_msc_dma_mode_t mode)
 {
     MSC_DRV_CHECK(drv);
-    IM_HAL_PARAM_CHECK(!(((int32_t)mode < (int32_t)HAL_MSC_DMA_PIO_POLL)||
+    IM_HAL_PARAM_CHECK(!(((int32_t)mode < 0) ||
                          ((int32_t)mode >= (int32_t)HAL_MSC_DMA_MODE_COUNT)));
 
     drv->dma_mode = mode;

@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+/**
+ * @file app_module_mmi.c
+ * @brief Integrate the Aliyun voice SDK with WebSocket transport and audio playback.
+ */
+
 #include "c_websocket_task.h"
 #include "c_ca_data.h"
 
@@ -24,10 +29,11 @@
 
 #include "app_module.h"
 
-// #include "c_audio_queue.h"
-// #include "c_player_file_mp3.h"
-// #include "c_decoder.h"
-// #include "hal_decoder.h"
+#include "im_net_wifi.h"
+
+/* Shared user ID and device UUID; empty until a valid Wi-Fi STA MAC is read.
+ * The SDK retains a pointer to this 12-digit hexadecimal string. */
+static char s_mmi_device_id[13];
 
 #define CONFIG_DISPLAY_ENABLE 0
 
@@ -53,8 +59,8 @@ int32_t app_license_run(void)
 }
 #endif
 
-//add by andy
-static int g_ali_cloud_status = ALI_CLOUD_DISCONNECTED;
+/* Written by the WebSocket task and read by other tasks; values are defined by ali_cloud_status. */
+static _Atomic int g_ali_cloud_status = ALI_CLOUD_DISCONNECTED;
 
 int im_aliyun_cloud_get_status(void)
 {
@@ -62,8 +68,6 @@ int im_aliyun_cloud_get_status(void)
 }
 
 extern int im_aliyun_event_handle(int cmd, void* data, int len);
-
-//add end
 
 static int32_t _wss_send(websocket_info_t *wss, uint32_t *send_size)
 {
@@ -83,9 +87,7 @@ static int32_t _wss_send(websocket_info_t *wss, uint32_t *send_size)
 
     size = c_mmi_get_send_data(&opcode, data, size);
     if (size) {
-        // UTIL_LOG_D("send[%d], opcode[%d]", size, opcode);      // WEBSOCKET_OPCODE_BINARY
         size = c_websocket_frame_package(wss->req_buf, wss->req_buf_size, opcode, data, size);
-        // UTIL_LOG_D("send done[%d]", size);
     } else {
         util_msleep(10);
     }
@@ -142,18 +144,18 @@ static int32_t mmi_queue_task_start(void)
     return UTIL_SUCCESS;
 }
 
+/**
+ * @brief Read audio from the SDK for queued playback.
+ * @param[out] data Buffer for playback audio.
+ * @param[in] size Buffer size in bytes.
+ * @return The number of bytes read.
+ */
 uint32_t mmi_get_data(uint8_t* data, uint32_t size)
 {
     if (!mmi_queue_info.state) {
         return 0;
     }
-    // if (c_mmi_audio_recv_all()) {
-    //     c_audio_queue_stop(mmi_queue_info.task_id);
-    //     mmi_queue_info.state = 0;
-    //     return 0;
-    // }
     uint32_t data_size = c_mmi_get_player_data(data, size);
-    // UTIL_LOG_D("mmi_get_data: %d", data_size);
 
     return data_size;
 
@@ -170,8 +172,6 @@ static int32_t _wss_event(void *wss, uint32_t event, void *param)
         case WS_EVENT_CONNECTED:
             UTIL_LOG_I("WS_EVENT_CONNECTED");
             g_ali_cloud_status = ALI_CLOUD_CONNECTED;
-            // _ai_event_cb(C_ASR_EVENT_START, NULL);
-            // _ai_event_cb(C_TTS_EVENT_START, NULL);
             break;
         case WS_EVENT_DATA_PREPARE:
             err = _wss_send(wss, param);
@@ -190,10 +190,7 @@ static int32_t _wss_event(void *wss, uint32_t event, void *param)
 
             UTIL_LOG_I("wss deinit");
             c_recorder_deinit();
-            // c_player_deinit();
             c_decoder_deinit();
-            // c_recorder_deinit();
-            // c_player_deinit();
             /* MMI still owns prompt parameters not taken over when packaging the Start message. */
             cJSON *prompt_param = mmi_info->prompt_param;
             if (prompt_param != NULL) {
@@ -228,13 +225,16 @@ static int32_t _wss_init(void)
     err = c_websocket_task_init(&_mmi_wss);
     if (err) {
         UTIL_LOG_E("_mmi_wss create failed");
-        // c_mmi_deinit();
         return UTIL_ERR_FAIL;
     }
 
     return 0;
 }
 
+/**
+ * @brief Request disconnection of the SDK WebSocket.
+ * @return UTIL_SUCCESS.
+ */
 int32_t _wss_deinit(void)
 {
     c_websocket_disconnect(&_mmi_wss);
@@ -255,18 +255,9 @@ static int32_t _mmi_event_callback(uint32_t event, void *param)
     UTIL_LOG_D("event %d", event);
     switch (event) {
         case C_MMI_EVENT_USER_CONFIG:
+            c_mmi_get_config()->user_config.user_id = s_mmi_device_id;
             // Configure the prompt variables.
             c_mmi_data_set_prompt_param(prompt, ARRAY_SIZE(prompt));
-
-            // Load the command module.
-            // app_mm_cmd_init();
-            // Load the VQA module.
-            // app_module_vqa_init();
-            // app_tool_call_init();
-
-            // if (c_config_wy_music_enable()) {
-            //     wy_music_app_init();
-            // }
 
             break;
         case C_MMI_EVENT_DATA_INIT:
@@ -286,18 +277,13 @@ static int32_t _mmi_event_callback(uint32_t event, void *param)
                     UTIL_LOG_W("wait player finish");
                     util_msleep(100);
                 }
-                // static uint8_t once = 0;
-                // if (!once) {
-                //     once = 1;
-                //     c_mmi_tts("这是欢迎语，播放结束");
-                // } else {
-                //     c_mmi_speech_start();
-                // }
-                // In tap-to-talk mode, start the next turn if there is no req2rsp data to send.
                 mmi_info_t* mmi_info = c_mmi_get_info();
-                UTIL_LOG_W("state %d", mmi_info->state);
-                UTIL_LOG_W("flag %d", mmi_info->cmd_flag);
-                UTIL_LOG_W("last_cmd %d", mmi_info->last_cmd);
+                UTIL_LOG_D("speech prepare: state=%u flag=0x%lx last_cmd=0x%lx",
+                           (unsigned int)mmi_info->state,
+                           (unsigned long)mmi_info->cmd_flag,
+                           (unsigned long)mmi_info->last_cmd);
+                // In tap-to-talk mode, start the next turn if there is no req2rsp data to send.
+                // SDK example: the automatic next turn is disabled in this app.
                 if (mmi_info->last_cmd != C_MMI_MSG_REQ2RESPOND_FLAG) {
                     //c_mmi_speech_start();
                 }
@@ -311,18 +297,16 @@ static int32_t _mmi_event_callback(uint32_t event, void *param)
             if (c_mmi_get_work_mode() == C_MMI_MODE_DUPLEX) {
                 // In duplex mode, receiving the listening notification triggers this event.
                 UTIL_LOG_D("disable player && enable recorder when listening");
-                // c_player_stop();    // Stopping playback while recording improves the user experience.
                 c_recorder_start();
             } else {
                 // In other modes, sending speech triggers this event.
                 UTIL_LOG_I("enable recorder when send speech");
 #if CONFIG_PLATFORM_MAC
-                // c_decoder_stop();
-                // c_player_stop();
                 c_player_file_mp3_start("/Users/lancelot/Desktop/code/esp32_v3/data/audio/ring.mp3", c_recorder_start);
 #endif
                 c_recorder_start();
 
+                // SDK examples: optional agent parameters (not active in this app).
                 // cJSON *biz = cJSON_CreateObject();
                 // cJSON *user_defined_params = cJSON_AddObjectToObject(biz, "user_defined_params");
                 // cJSON *agent = cJSON_AddObjectToObject(user_defined_params, "children_story");
@@ -367,7 +351,6 @@ static int32_t _mmi_event_callback(uint32_t event, void *param)
                 static uint8_t once = 0;
                 if (once == 0) {
                     once = 1;
-                    //c_mmi_question("你是谁");
                 }
             }
             break;
@@ -387,8 +370,7 @@ static int32_t _mmi_event_callback(uint32_t event, void *param)
         case C_MMI_EVENT_ASR_END:
             if (c_mmi_get_work_mode() == C_MMI_MODE_DUPLEX) {
                 // Turn off the microphone first without AEC; normal full-duplex operation does not require this.
-                // UTIL_LOG_D("no AEC, recorder stop");
-                // c_recorder_stop();
+                /* This app keeps the microphone active in duplex mode. */
             } else {
                 // Make sure the microphone is off.
                 UTIL_LOG_D("disable record when ASR complete");
@@ -414,7 +396,6 @@ static int32_t _mmi_event_callback(uint32_t event, void *param)
         case C_MMI_EVENT_TTS_END:
             UTIL_LOG_I("TTS end");
             c_mmi_speech_set(0);
-            // c_player_stop();
             break;
         case C_MMI_EVENT_HEARTBEAT:
             UTIL_LOG_D("heartbeat");
@@ -430,8 +411,8 @@ static int32_t _mmi_event_callback(uint32_t event, void *param)
 
 int32_t app_mmi_init(void)
 {
-    // Initialize the SDK.
     util_set_log_level(UTIL_LOG_LV_WARN);
+    // Initialize the SDK.
     c_mmi_sdk_init();
 
     mmi_user_config_t mmi_config = C_MMI_CONFIG_DEFAULT();
@@ -444,7 +425,7 @@ int32_t app_mmi_init(void)
     mmi_config.response_text = 1;
     // Configure the upstream and downstream audio formats.
     mmi_config.upstream_mode = C_MMI_STREAM_MODE_PCM;
-    mmi_config.downstream_mode = C_MMI_STREAM_MODE_PCM;//C_MMI_STREAM_MODE_OPUS_RAW;
+    mmi_config.downstream_mode = C_MMI_STREAM_MODE_PCM;
     // Configure the buffer sizes.
     mmi_config.recorder_rb_size = 12 * 1024;
     mmi_config.player_rb_size = 16 * 1024;
@@ -452,8 +433,6 @@ int32_t app_mmi_init(void)
     mmi_config.us_sample_rate = 16000;
     mmi_config.ds_sample_rate = 16000;
     mmi_config.transmit_rate_limit = 32000;
-
-    c_mmi_storage_set_device_name("123456781p");
 
     c_mmi_config(&mmi_config);
     // Set the voice after calling c_mmi_config.
@@ -463,10 +442,7 @@ int32_t app_mmi_init(void)
     app_json_config_update();
 #endif
 
-    // Set the voice after calling c_mmi_config.
-    // c_mmi_set_voice_id("longhuhu_v3");
-    // c_mmi_set_story_voice_id("");
-
+    // Original SDK examples only. This app loads its credentials from its private configuration.
     // Configure the device credential triplet.
     if (c_license_is_enable()) {
         // Fully managed mode
@@ -524,8 +500,6 @@ int32_t app_mmi_init(void)
         .is_finish = c_mmi_audio_recv_all,
     };
 
-    // mmi_queue_info.task_id = c_audio_queue_register(C_AUDIO_QUEUE_PRIO_MID, C_DECODER_TYPE_PCM, &format, &func);
-
     if (mmi_queue_info.task_id == C_AUDIO_QUEUE_ID_INVALID) {
         switch (c_mmi_get_downstream_mode()) {
             case C_MMI_STREAM_MODE_PCM:
@@ -564,7 +538,29 @@ int32_t app_mmi_run(void)
     char api_key[C_MMI_API_KEY_LEN + 1] = { 0 };
     int32_t err;
 
-    c_mmi_storage_set_device_name("123456781p");
+    /* Wait for a usable STA identity before opening the cloud session. */
+    if (s_mmi_device_id[0] == '\0') {
+        static const uint8_t fallback_mac[6] = { 0x02U, 0U, 0U, 0U, 0U, 0x01U };
+        static const uint8_t zero_mac[6] = { 0 };
+        uint8_t mac[6];
+
+        if (im_net_wifi_mac_addr_get(mac, sizeof(mac)) != IM_OK ||
+            (mac[0] & 1U) != 0U || memcmp(mac, zero_mac, sizeof(mac)) == 0 ||
+            memcmp(mac, fallback_mac, sizeof(mac)) == 0) {
+            UTIL_LOG_W("wait for a valid Wi-Fi STA MAC for Aliyun device identity");
+            goto wait_config;
+        }
+        snprintf(s_mmi_device_id, sizeof(s_mmi_device_id), "%02X%02X%02X%02X%02X%02X",
+                 (unsigned)mac[0], (unsigned)mac[1], (unsigned)mac[2],
+                 (unsigned)mac[3], (unsigned)mac[4], (unsigned)mac[5]);
+    }
+
+    /* The SDK setter updates both the runtime UUID and the stored device name. */
+    err = c_mmi_set_device_name(s_mmi_device_id);
+    if (err != UTIL_SUCCESS) {
+        UTIL_LOG_W("set Aliyun device name failed: %d", (int)err);
+        goto wait_config;
+    }
 
     err = c_mmi_storage_get_app_id_str(app_id);
     if (err) {
@@ -572,8 +568,8 @@ int32_t app_mmi_run(void)
         goto wait_config;
     }
     err = c_mmi_storage_get_device_name(device_name);
-    if (err) {
-        UTIL_LOG_W("wait device_name [%s]", device_name);
+    if (err != UTIL_SUCCESS || strcmp(device_name, s_mmi_device_id) != 0) {
+        UTIL_LOG_W("Aliyun device name does not match the STA identity");
         goto wait_config;
     }
 
@@ -585,9 +581,6 @@ int32_t app_mmi_run(void)
 
     if (c_license_is_enable()) {
         uint8_t app_secret[C_LICENSE_APP_SECRET_LEN];
-        // Fully managed test mode
-        // extern int32_t c_license_test_mode(void);
-        // c_license_test_mode();
         err = c_license_get_app_secret((uint8_t *)app_secret);
         if (err) {
             UTIL_LOG_W("wait app secret");
@@ -611,6 +604,10 @@ wait_config:
     return UTIL_ERR_UNDEFINE;
 }
 
+/**
+ * @brief Check whether the SDK is working.
+ * @return The SDK working-state value.
+ */
 uint8_t app_is_run(void)
 {
     return c_mmi_is_working();

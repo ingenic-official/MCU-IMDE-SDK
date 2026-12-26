@@ -22,19 +22,23 @@ extern "C" {
  */
 typedef struct {
     void *handle; /**< Client context passed unchanged to each callback. */
-    /** Required. Open the URL and make its body available for reading.
+    /** @brief Open the URL and make its response body available for reading.
+     * This callback is required.
      * Return a nonnegative value on success or a negative value on error.
      */
     int (*open_fn)(void *handle, const char *url);
-    /** Required. Read up to @c len body bytes into @c buf.
+    /** @brief Read up to @c len body bytes into @c buf.
+     * This callback is required.
      * Return the byte count, zero at end of stream, or a negative value on error.
      */
     int (*read_fn)(void *handle, uint8_t *buf, size_t len);
-    /** Optional. Close the connection and release its resources, including after a failed open.
-     * The return value is ignored.
+    /** @brief Close the connection and release its resources, including after a failed open.
+     * This callback is optional. Its return value is ignored.
      */
     int (*close_fn)(void *handle);
-    /** Optional. Return the content length in bytes, or a negative value if unknown. */
+    /** @brief Return the content length in bytes, or a negative value if unknown.
+     * This callback is optional.
+     */
     int (*get_content_length_fn)(void *handle);
 } url_audio_http_client_if_t;
 

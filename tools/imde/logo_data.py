@@ -1,16 +1,24 @@
-"""IMDE logo data — embedded as base64 to avoid external files."""
+"""IMDE banner data — enlarged DOS Rebel wordmark."""
 import base64
 
 LOGO_B64 = (
-    "ICDilojilojilojilojilojilojilojilojilojiloggIOKWiOKWiOKVl+KWiOKWiOKWiOKVlyAg"
-    "IOKWiOKWiOKWiOKVl+KWiOKWiOKWiOKWiOKWiOKWiOKVlyDilojilojilojilojilojilojilojilZcKICDilojilojilojilojilojilojilojilojilojilogg"
-    "IOKWiOKWiOKVkeKWiOKWiOKWiOKWiOKVlyDilojilojilojilojilZHilojilojilZTilZDilZDilojilojilZfilojilojilZTilZDilZDilZDilZDilZ0KICAgICAg"
-    "ICDilojilojilojiloggIOKWiOKWiOKVkeKWiOKWiOKVlOKWiOKWiOKWiOKWiOKVlOKWiOKWiOKVkeKWiOKWiOKVkSAg4paI4paI4pWR4paI4paI4paI4paI4paI4pWX"
-    "CiAg4paI4paI4paI4paIICDilojilojilojiloggIOKWiOKWiOKVkeKWiOKWiOKVkeKVmuKWiOKWiOKVlOKVneKWiOKWiOKVkeKWiOKWiOKVkSAg"
-    "4paI4paI4pWR4paI4paI4pWU4pWQ4pWQ4pWdCiAg4paI4paI4paI4paIICDilojilojilojiloggIOKWiOKWiOKVkeKWiOKWiOKVkSDilZrilZDilZ0g"
-    "4paI4paI4pWR4paI4paI4paI4paI4paI4paI4pWU4pWd4paI4paI4paI4paI4paI4paI4paI4pWXCiAgICAgICAgICAgICAg"
-    "4pWa4pWQ4pWd4pWa4pWQ4pWdICAgICDilZrilZDilZ3ilZrilZDilZDilZDilZDilZDilZ0g4pWa4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWd"
-    "CiAgICAgICAgICBJbmdlbmljIE1DVSBEZXYgRW52aXJvbm1lbnQK"
+    "IOKWiOKWiOKWiOKWiOKWiCDilojilojilojilojilojiloggICDilojilojilojilojilojilogg"
+    "4paI4paI4paI4paI4paI4paI4paI4paI4paI4paIICAg4paI4paI4paI4paI4paI4paI4paI4paI"
+    "4paI4paICuKWkeKWkeKWiOKWiOKWiCDilpHilpHilojilojilojilojilojilogg4paI4paI4paI"
+    "4paI4paI4paIIOKWkeKWkeKWiOKWiOKWiOKWkeKWkeKWkeKWkeKWiOKWiOKWiCDilpHilpHiloji"
+    "lojilojilpHilpHilpHilpHilpHilogKIOKWkeKWiOKWiOKWiCAg4paR4paI4paI4paI4paR4paI"
+    "4paI4paI4paI4paI4paR4paI4paI4paIICDilpHilojilojiloggICDilpHilpHilojilojilogg"
+    "4paR4paI4paI4paIICDilogg4paRIAog4paR4paI4paI4paIICDilpHilojilojilojilpHilpHi"
+    "lojilojilogg4paR4paI4paI4paIICDilpHilojilojiloggICAg4paR4paI4paI4paIIOKWkeKW"
+    "iOKWiOKWiOKWiOKWiOKWiCAgIAog4paR4paI4paI4paIICDilpHilojilojilogg4paR4paR4paR"
+    "ICDilpHilojilojiloggIOKWkeKWiOKWiOKWiCAgICDilpHilojilojilogg4paR4paI4paI4paI"
+    "4paR4paR4paIICAgCiDilpHilojilojiloggIOKWkeKWiOKWiOKWiCAgICAgIOKWkeKWiOKWiOKW"
+    "iCAg4paR4paI4paI4paIICAgIOKWiOKWiOKWiCAg4paR4paI4paI4paIIOKWkSAgIOKWiAog4paI"
+    "4paI4paI4paI4paIIOKWiOKWiOKWiOKWiOKWiCAgICAg4paI4paI4paI4paI4paIIOKWiOKWiOKW"
+    "iOKWiOKWiOKWiOKWiOKWiOKWiOKWiCAgIOKWiOKWiOKWiOKWiOKWiOKWiOKWiOKWiOKWiOKWiAri"
+    "lpHilpHilpHilpHilpEg4paR4paR4paR4paR4paRICAgICDilpHilpHilpHilpHilpEg4paR4paR"
+    "4paR4paR4paR4paR4paR4paR4paR4paRICAg4paR4paR4paR4paR4paR4paR4paR4paR4paR4paR"
+    "IA=="
 )
 
 

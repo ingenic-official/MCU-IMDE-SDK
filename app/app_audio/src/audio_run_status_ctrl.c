@@ -1,10 +1,15 @@
+/**
+ * @file audio_run_status_ctrl.c
+ * @brief Shared lifecycle transitions and polling for audio workers.
+ */
+
 #include <stddef.h>
 #include <os.h>
 #include "audio_run_status_ctrl.h"
 #include "im_log.h"
 
 static struct mutex audio_run_status_mutex;
-static bool audio_run_status_mutex_inited;
+static bool audio_run_status_mutex_inited; /**< True once the state mutex has been initialized; false otherwise. */
 
 void im_audio_run_status_lock_init(void)
 {

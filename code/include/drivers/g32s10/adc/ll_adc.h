@@ -325,7 +325,9 @@ static inline void ll_adc_seq_multi_start(adc_regs_t *adcx, uint32_t seq_mask)
  */
 static inline void ll_adc_seq_reset(adc_regs_t *adcx, uint8_t adc_seq)
 {
-    adcx->cr |= ADC_SEQ_RESET_MASK(adc_seq);
+    // Avoid attaching the start sampling command during reset
+    adcx->cr = (adcx->cr & ~ADC_SEQ_START_MASK_ALL) |
+           ADC_SEQ_RESET_MASK(adc_seq);
 }
 
 /**

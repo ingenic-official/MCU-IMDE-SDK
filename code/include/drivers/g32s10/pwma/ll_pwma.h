@@ -461,63 +461,6 @@ static inline void *ll_pwma_get_dma_data_addr(const pwma_regs_t *pwmax)
 }
 
 /**
- * @brief Set PWMA volume direction to volume down.
- * @param pwmax PWMA register block pointer.
- */
-static inline void ll_pwma_set_volume_down(pwma_regs_t *pwmax)
-{
-    pwmax->audio_volume |= PWMA_AUDIO_VOLUME_DOWN_MASK;
-}
-
-/**
- * @brief Set PWMA volume direction to volume up.
- * @param pwmax PWMA register block pointer.
- */
-static inline void ll_pwma_set_volume_up(pwma_regs_t *pwmax)
-{
-    pwmax->audio_volume &= ~PWMA_AUDIO_VOLUME_DOWN_MASK;
-}
-
-/**
- * @brief Check whether PWMA volume direction is volume down.
- * @param pwmax PWMA register block pointer.
- * @return true when VOLUME_DOWN is set, otherwise false.
- */
-static inline bool ll_pwma_is_volume_down(const pwma_regs_t *pwmax)
-{
-    return im_mmio_read_bit_32((uintptr_t)&pwmax->audio_volume,
-                               PWMA_AUDIO_VOLUME_DOWN_SHIFT) != 0U;
-}
-
-/**
- * @brief Set PWMA volume gain.
- * @param pwmax PWMA register block pointer.
- * @param gain VOLUME_GAIN value: 0x00-0xFF. Bits [7:4] are coarse gain in
- *        about 6.02 dB steps; bits [3:0] are fine gain in about 0.5 dB steps.
- * @note Use ll_pwma_set_volume_up/down() to select gain direction.
- */
-static inline void ll_pwma_set_volume_gain(pwma_regs_t *pwmax, uint8_t gain)
-{
-    im_mmio_field_write_32((uintptr_t)&pwmax->audio_volume,
-                           PWMA_AUDIO_VOLUME_GAIN_MASK,
-                           PWMA_AUDIO_VOLUME_GAIN_SHIFT,
-                           gain);
-}
-
-/**
- * @brief Get PWMA volume gain.
- * @param pwmax PWMA register block pointer.
- * @return VOLUME_GAIN value: 0x00-0xFF. Bits [7:4] are coarse gain in about
- *         6.02 dB steps; bits [3:0] are fine gain in about 0.5 dB steps.
- */
-static inline uint32_t ll_pwma_get_volume_gain(const pwma_regs_t *pwmax)
-{
-    return im_mmio_field_read_32((uintptr_t)&pwmax->audio_volume,
-                                 PWMA_AUDIO_VOLUME_GAIN_MASK,
-                                 PWMA_AUDIO_VOLUME_GAIN_SHIFT);
-}
-
-/**
  * @brief Trigger PWMA low-active software reset.
  * @param pwmax PWMA register block pointer.
  * @note SOFT_RESET resets at 1. Writing 0 triggers a software reset.

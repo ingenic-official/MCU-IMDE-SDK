@@ -1,12 +1,4 @@
-/*
- * V1 retention wake stub entry.
- *
- * AON_SWC1 is programmed with v1_retention_stub_entry before the HP domain
- * is powered down. When V0 releases HPDO_RESET, V1 resumes through this
- * address instead of the reset vector. The retained SRAM stub restores the
- * clock/PSRAM environment, then transfers control to the saved V1 context
- * through AON_SWC2.
- */
+/* V1 retained-SRAM wake stub entries. */
 
     .section .retention_stub.entry, "ax", @progbits
     .option push

@@ -5,6 +5,7 @@
 #ifndef HAL_V0_BOOT_H
 #define HAL_V0_BOOT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "hal_ipc_regs.h"
@@ -52,6 +53,23 @@ typedef struct {
  * @retval IM_ERR_TIMEOUT V0 did not report boot completion before timeout.
  */
 error_code_t hal_v0_boot_start_embedded(uint32_t timeout_ms, hal_v0_boot_status_t *status_out);
+
+/**
+ * @brief Bring up V0 for the current V1 boot lifecycle.
+ *
+ * On a first start, calibrate ROSC2 when the CPM driver is available, load
+ * and release the embedded V0 image, wait for its boot marker, and report the
+ * result. On a retained restart, reuse the already-running V0 and do not
+ * reload the image or repeat board-level clock calibration.
+ *
+ * Unlike hal_v0_boot_start_embedded(), this function owns the normal V1 cold
+ * boot policy. Use the lower-level function only when a caller explicitly
+ * needs to reset and reload V0.
+ *
+ * @return IM_OK when V0 was started or was already running, otherwise the
+ *         boot error.
+ */
+error_code_t hal_v0_boot_up(void);
 
 /**
  * @brief Read the current V0 boot marker without changing V0 state.

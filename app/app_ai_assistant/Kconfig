@@ -1,0 +1,26 @@
+config APP_AI_ASSISTANT
+    bool "AI assistant service"
+
+    depends on BUILD_CORE_V1
+    depends on DFS
+
+    # SDK components
+    depends on IMAF
+    depends on IMAF_PLAYER
+    depends on IMAF_CAP
+    depends on IMAF_CAP_3A
+    depends on DEBUG_TOOLS
+    depends on DEBUG_TOOLS_TIME_STATS
+    depends on TIME_SERVICE
+    depends on COMPONENT_ALGORITHM_KWS
+
+    # Application layer
+    depends on APPLICATION_LAUNCHER
+    depends on APPLICATION_SERVICES_HMI
+    depends on APPLICATION_SETTING
+
+    default n
+    help
+      Enable the resident AI voice assistant. It owns its playback, capture
+      and wake-word configuration. The cloud backend is provided by an
+      enabled provider component.

@@ -134,6 +134,20 @@ _imde_zsh_complete()
                 return 0
             fi
             ;;
+        edit-spl)
+            case "${prev}" in
+                --input|-i|--output|-o)
+                    _files
+                    ;;
+                --divider|--smp|--ce|--timing|--descriptor|--field)
+                    ;;
+                *)
+                    matches=(--input -i --output -o --divider --smp --ce --timing --descriptor --field --force --json --help -h)
+                    compadd -- "${matches[@]}"
+                    ;;
+            esac
+            return 0
+            ;;
         fs)
             arg_index=$((CURRENT - subcommand_index - 1))
             fs_command="${words[subcommand_index + 2]:-}"

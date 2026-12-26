@@ -89,6 +89,19 @@ size_t xTaskReturnAddress = ( size_t ) portTASK_RETURN_ADDRESS;
 
 #if ( configMTIME_BASE_ADDRESS != 0 ) && ( configMTIMECMP_BASE_ADDRESS != 0 )
 
+    void vPortSuspendTimerInterrupt( void )
+    {
+        UBaseType_t uxHartId;
+        volatile uint32_t * pulCompare;
+
+        __asm volatile ( "csrr %0, mhartid" : "=r" ( uxHartId ) );
+        pulCompare = ( volatile uint32_t * )
+            ( ( uintptr_t ) configMTIMECMP_BASE_ADDRESS + ( uxHartId * 8U ) );
+        pulCompare[ 0 ] = UINT32_MAX;
+        pulCompare[ 1 ] = UINT32_MAX;
+        __asm volatile ( "fence iorw, iorw" ::: "memory" );
+    }
+
     void vPortSetupTimerInterrupt( void )
     {
         uint32_t ulCurrentTimeHigh, ulCurrentTimeLow;

@@ -1,0 +1,8 @@
+config DEVICE_SENSOR_SP2518_DVP
+    bool "SP2518 DVP camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_I2C
+    default n
+    help
+      Build the SP2518 DVP 800x600 YUV422 sensor driver. The board must provide
+      the 7-bit I2C address 0x30 and a 24 MHz MCLK (or an external clock).
+      Configure reset_signal as active-low and standby_signal as active-high.

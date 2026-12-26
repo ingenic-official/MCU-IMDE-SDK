@@ -1,5 +1,6 @@
 # SPI 中间件示例
 
+[English](README.en.md) | 中文
 ## 示例功能
 
 本示例演示如何通过与后端无关的 SPI 设备接口使用硬件 SPI。程序先将硬件 SPI 后端绑定并注册为总线 `1`，随后依次执行两笔 DMA 全双工传输：
@@ -35,11 +36,11 @@ im_spi_device_close();
 | 总线编号 | `1` |
 | 传输模式 | DMA 全双工 |
 | 传输长度 | 每笔 4096 字节 |
-| SPI 模式 | 8 bit、100 kHz、Mode 0、MSB first |
+| SPI 模式 | 8 bit、Mode 0、MSB first；请求 100 kHz |
 | 硬件 CS | CS0，高电平有效 |
 | 软件 CS | `PC1`，高电平有效 |
 
-示例采用 MOSI/MISO 回环校验，不需要外接 SPI 从机。运行前必须短接
+以下为 G32S10 板级接线。示例采用 MOSI/MISO 回环校验，不需要外接 SPI 从机。运行前必须短接
 **PC2（MOSI）和 PC3（MISO）**。PC0（CLK）、PC1（CS）可以接逻辑分析仪
 观察波形，但不是完成回环测试的必要条件。
 
@@ -50,7 +51,7 @@ im_spi_device_close();
 | SPI1_DT（MOSI） | PC2 | 必须短接到 PC3 |
 | SPI1_DR（MISO） | PC3 | 必须短接到 PC2 |
 
-`CONFIG_DRIVER_SPI=y` 时，板级 pinmux 会将 PC0～PC3 配置为 SPI1 功能。
+G32S10 示例板级配置将 PC0～PC3 配置为 SPI1 功能。
 硬件 CS 阶段使用控制器产生的 CS0；软件 CS 阶段将 PC1 切换为 GPIO 输出，
 由中间件在传输前后控制片选。
 
@@ -112,11 +113,11 @@ SPI MID example: done
 
 ### 常见问题
 
-- `verify mismatch`：首先检查 PC2 和 PC3 是否可靠短接，并确认探针没有
+- `verify mismatch`：首先检查对应型号的两条数据线是否可靠短接，并确认探针没有
   接在错误引脚上。
 - 传输失败或超时：确认没有其他驱动同时使用 SPI1，并检查板级 SPI1
   pinmux、时钟和 DMA 配置。
-- 软件 CS 阶段失败：确认 PC1 没有被其他模块申请或占用。
+- 软件 CS 阶段失败：确认软件 CS 引脚没有被其他模块申请或占用。
 - 配置时提示缺少 `CONFIG_MIDDLEWARE_SPI`：重新执行本示例的
   `use-defconfig`，不要在应用切换后的旧 `.config` 上继续构建。
 - 没有日志：确认串口工具连接 UART0 且波特率为 115200。
@@ -141,7 +142,7 @@ SPI 中间件提供两组可以组合使用的接口：
 
 | 接口层次 | 主要头文件 | 适用场景 |
 | --- | --- | --- |
-| 硬件 SPI 传输接口 | `im_spi.h` | 明确使用 G32S10 硬件 SPI，需要选择 Polling、IRQ 或 DMA 模式 |
+| 硬件 SPI 传输接口 | `im_spi.h` | 使用硬件 SPI，需要选择 Polling、IRQ 或 DMA 模式 |
 | 统一总线和设备接口 | `im_spi_bus.h`、`im_spi_dev.h` | 希望应用传输代码不区分硬件 SPI 与 GPIO SPI 后端 |
 
 硬件后端通过 `im_spi_bus_bind_hardware()` 接入统一总线。完成绑定和注册后，应用可以只使用 `im_spi_device_*` 接口。硬件总线的协议格式由绑定时传入的 `hal_config.frame_format` 决定，并在总线保持绑定期间固定不变，逻辑设备配置不会覆盖它；GPIO SPI 后端只支持标准 SPI 帧格式。
@@ -162,10 +163,10 @@ SPI 中间件提供两组可以组合使用的接口：
 | 模式 | 推进方式 | `im_spi_start()` 返回时的含义 |
 | --- | --- | --- |
 | `IM_SPI_TRANSFER_POLLING` | 当前线程轮询并搬运 FIFO | 传输已经完成或失败 |
-| `IM_SPI_TRANSFER_IRQ` | SPI 中断读取 RX FIFO 并补充 TX FIFO | 传输已经成功启动，完成后由 callback 或 `im_spi_wait()` 获取结果 |
+| `IM_SPI_TRANSFER_IRQ` | SPI TX/RX 水位中断读取 RX FIFO 并补充 TX FIFO | 传输已经成功启动，完成后由 callback 或 `im_spi_wait()` 获取结果 |
 | `IM_SPI_TRANSFER_DMA` | TX/RX DMA 通道搬运数据 | 传输已经成功启动，完成后由 callback 或 `im_spi_wait()` 获取结果 |
 
-默认模式为 Polling。IRQ 模式必须配置有效的 `irq_id`；DMA 模式要求 TX/RX 缓冲区都非空，并满足 `IM_SPI_DMA_BUFFER_ALIGN` 对齐要求。
+默认模式为 Polling。IRQ 模式必须配置有效的 `irq_id`。DMA 要求 TX/RX 缓冲区都非空，且须满足 `IM_SPI_DMA_BUFFER_ALIGN` 对齐要求。
 
 ### 运行状态和事件
 
@@ -223,7 +224,7 @@ typedef struct {
 - `rx_buffer` 为 `NULL` 时丢弃接收数据。
 - 两个缓冲区不能同时为 `NULL`。
 - IRQ/DMA 异步传输完成前，缓冲区必须一直有效。
-- DMA 模式要求两个缓冲区都非 `NULL`。
+- DMA 要求两个缓冲区都非 `NULL`。
 
 每帧在内存中的占用由 `bits_per_word` 决定：
 
@@ -248,7 +249,7 @@ typedef struct {
 | `im_spi_deinit()` | 停止活动传输并释放 IRQ、DMA、HAL 等资源 |
 | `im_spi_get_state()` | 获取当前运行状态 |
 | `im_spi_get_last_status()` | 获取最近一次操作记录的状态码 |
-| `im_spi_get_clock_info()` | 获取父时钟、有效模块时钟和实际 SCLK 快照 |
+| `im_spi_get_clock_info()` | 获取 HAL 保存的父时钟、模块时钟和计算出的 SCLK 快照 |
 | `im_spi_bus_bind_hardware()` | 将硬件 SPI 中间件对象绑定为统一 SPI 总线后端 |
 
 `im_spi_transfer()` 在 Polling 模式下直接执行轮询传输；在 IRQ/DMA 模式下等价于 `im_spi_start()` 后调用 `im_spi_wait()`。
@@ -262,8 +263,8 @@ typedef struct {
 | `im_spi_chip_select_software_config()` | 配置回调驱动的软件片选 |
 | `im_spi_chip_select_disable()` | 禁用中间件片选控制 |
 | `im_spi_hardware_cs_config()` | 在 `im_spi_config_t` 中配置硬件片选并同步 HAL 字段 |
-| `im_spi_software_cs_config()` | 在 `im_spi_config_t` 中配置软件片选并禁用 HAL 硬件片选 |
-| `im_spi_cs_disable()` | 在 `im_spi_config_t` 中禁用硬件和软件片选 |
+| `im_spi_software_cs_config()` | 在 `im_spi_config_t` 中配置软件片选，并将 HAL 片选策略设为 NONE |
+| `im_spi_cs_disable()` | 将 `im_spi_config_t` 中的片选策略设为 NONE |
 
 `prepare` 回调负责板级 pinmux 或 GPIO 方向准备，`control` 回调只负责软件 CS 的有效和无效电平。中间件不保存具体 GPIO 端口和 pin mask，也不申请或释放平台拥有的引脚。
 

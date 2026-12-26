@@ -81,6 +81,10 @@ void os_end_scheduler(void)
 {
 }
 
+void os_suspend_scheduler_timer(void)
+{
+}
+
 void os_resume_scheduler_timer(void)
 {
 }
@@ -129,6 +133,11 @@ void os_enable_preempt(void)
 int os_preempt_is_disabled(void)
 {
     return (s_os_preempt_disable_count != 0U) ? 1 : 0;
+}
+
+int os_is_normal_task_context(void)
+{
+    return 0;
 }
 
 void os_stop_other_cpu(void)

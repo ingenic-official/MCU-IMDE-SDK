@@ -1,0 +1,65 @@
+if WIRELESS_AIC8800
+
+choice
+    prompt "AIC Chip Model"
+    default WIRELESS_AIC8800_CHIP_D80
+    help
+      AIC8800 chip variant used for selecting the correct firmware arrays.
+      The driver itself is a single unified library (lib/libaic8800_driver.a,
+      no model suffix); this setting only picks the CONFIG_AIC8800* compile
+      macros that aic_fw_port.c / aic_cfg.h use to embed the matching firmware.
+      Per-model differences are otherwise resolved at runtime from the
+      aic_chip_desc table.
+
+config WIRELESS_AIC8800_CHIP_D80
+    bool "D80"
+    help
+      CONFIG_AIC8800D80 + CONFIG_AIC8800D80_H + USE_5G.
+
+config WIRELESS_AIC8800_CHIP_DC
+    bool "DC"
+    help
+      CONFIG_AIC8800DC.
+
+config WIRELESS_AIC8800_CHIP_DL
+    bool "DL"
+    help
+      CONFIG_AIC8800DC + CONFIG_NO_SDIO_FUNC_RELEASE (DC variant).
+
+config WIRELESS_AIC8800_CHIP_DW
+    bool "DW"
+    help
+      CONFIG_AIC8800DW.
+
+endchoice
+
+# String form consumed by CMakeLists.txt (AIC_CHIP selection); derived from
+# the choice above so free-form typos cannot reach the build.
+config WIRELESS_AIC8800_CHIP
+    string
+    default "D80" if WIRELESS_AIC8800_CHIP_D80
+    default "DC" if WIRELESS_AIC8800_CHIP_DC
+    default "DL" if WIRELESS_AIC8800_CHIP_DL
+    default "DW" if WIRELESS_AIC8800_CHIP_DW
+
+config WIRELESS_AIC8800_BUSNUM
+    int "SDIO Bus Number"
+    default 0
+    help
+      MSC0 controller index used for the AIC8800 WiFi chip.
+
+config WIRELESS_AIC8800_BLE
+    bool "Enable AIC8800 BLE"
+    select MIDDLEWARE_NET_ADAPTER_BLE
+    default n
+    help
+      Build the BLE backend for the AIC8800 combo radio.
+
+      The board AIC8800D80 controller firmware is LE-only (BR/EDR not
+      supported), so BLE is the only usable radio mode.  The vendor
+      Bluedroid host (STACK/bluedroid) is built with classic disabled and
+      im_ble_aic8800_bluedroid.c registers the JZ provisioning GATT service.
+      The BT patch is loaded by the vendor WiFi driver; enabling BLE requires
+      WIRELESS_AIC8800 and a successful WiFi driver init at runtime.
+
+endif  # WIRELESS_AIC8800

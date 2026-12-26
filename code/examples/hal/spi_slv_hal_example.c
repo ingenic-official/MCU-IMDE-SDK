@@ -1,14 +1,7 @@
 /*
- * SPI1 master and SPI_SLV1 slave HAL example.
+ * SPI1 master and SPI slave HAL example.
  *
- * Expected external wiring:
- *   SPI1 CLK  PC00 to SPI_SLV1 CLK PC04
- *   SPI1 CS   PC01 to SPI_SLV1 CS  PC05
- *   SPI1 MOSI PC02 to SPI_SLV1 DR  PC07
- *   SPI1 MISO PC03 from SPI_SLV1 DT PC06
- *
- * SPI_SLV CS is active-low on the slave side. SPI1 uses PC01 as a
- * software-controlled chip select so the slave is armed before SCLK starts.
+ * The master uses a software-controlled active-low chip select.
  */
 
 #include "hal_spi.h"
@@ -25,6 +18,10 @@
 
 #define EXAMPLE_SPI_SLV_HAL_SPI_INSTANCE        SPI1
 #define EXAMPLE_SPI_SLV_HAL_SPI_CLOCK_HZ        (100U * 1000U)
+#define EXAMPLE_SPI_SLV_HAL_CS_GPIO             GPIOC
+#define EXAMPLE_SPI_SLV_HAL_CS_PIN_MASK         GPIO_PIN_1
+#define EXAMPLE_SPI_SLV_HAL_CS_FUNCTION         HAL_GPIO_FUNCTION_1
+#define EXAMPLE_SPI_SLV_HAL_INSTANCE            SPI_SLV1
 #define EXAMPLE_SPI_SLV_HAL_TIMEOUT_MS          1000U
 #define EXAMPLE_SPI_SLV_HAL_BITS_PER_WORD       8U
 #define EXAMPLE_SPI_SLV_HAL_TRANSFER_LEN        64U
@@ -32,11 +29,7 @@
 #define EXAMPLE_SPI_SLV_HAL_SPI_CPHA            HAL_SPI_CLOCK_PHASE_FIRST_EDGE
 #define EXAMPLE_SPI_SLV_HAL_SPI_SLV_CPOL        HAL_SPI_SLV_CLOCK_POLARITY_LOW
 #define EXAMPLE_SPI_SLV_HAL_SPI_SLV_CPHA        HAL_SPI_SLV_CLOCK_PHASE_FIRST_EDGE
-#define EXAMPLE_SPI_SLV_HAL_CS_GPIO             GPIOC
-#define EXAMPLE_SPI_SLV_HAL_CS_PIN_MASK         GPIO_PIN_1
 #define EXAMPLE_SPI_SLV_HAL_CS_ACTIVE_LEVEL     HAL_SPI_CS_ACTIVE_LOW
-#define EXAMPLE_SPI_SLV_HAL_CS_FUNCTION         HAL_GPIO_FUNCTION_1
-#define EXAMPLE_SPI_SLV_HAL_INSTANCE            SPI_SLV1
 
 static hal_gpio_pin_state_t example_spi_slv_hal_cs_pin_state(bool is_active)
 {
@@ -320,7 +313,7 @@ static error_code_t example_spi_slv_hal_slave_arm(hal_spi_slv_handle_t *hspi_slv
         level.tx_available_count--;
     }
 
-    IM_LOGI("SPI_SLV HAL example: SPI_SLV1 TX FIFO prefilled "
+    IM_LOGI("SPI_SLV HAL example: slave TX FIFO prefilled "
             "data=%lu dummy=%lu",
             (unsigned long)index,
             (unsigned long)dummy_count);
@@ -369,7 +362,7 @@ static error_code_t example_spi_slv_hal_slave_collect_rx(hal_spi_slv_handle_t *h
             level.rx_fill_count--;
         }
         if (example_spi_slv_hal_timeout_expired(start_ms)) {
-            IM_LOGE("SPI_SLV HAL example: SPI_SLV1 RX timeout "
+            IM_LOGE("SPI_SLV HAL example: slave RX timeout "
                     "rx_count=%lu target=%lu",
                     (unsigned long)rx_count,
                     (unsigned long)frame_count);
@@ -436,7 +429,7 @@ error_code_t example_spi_slv_hal_run(void)
     bool spi_slv_started = false;
     error_code_t ret;
 
-    IM_LOGI("SPI_SLV HAL example: begin, SPI_SLV1 is armed before "
+    IM_LOGI("SPI_SLV HAL example: begin, slave is armed before "
             "SPI1 starts SCLK");
     example_spi_slv_hal_fill_buffers(spi_tx,
                                      spi_rx,
@@ -499,7 +492,7 @@ error_code_t example_spi_slv_hal_run(void)
         goto out;
     }
     spi_slv_started = true;
-    IM_LOGI("SPI_SLV HAL example: SPI_SLV1 armed, waiting for SPI1 clock");
+    IM_LOGI("SPI_SLV HAL example: slave armed, waiting for SPI1 clock");
 
     ret = example_spi_slv_hal_spi_master_transfer(&hspi,
                                                   spi_tx,
@@ -516,7 +509,7 @@ error_code_t example_spi_slv_hal_run(void)
         failed_step = 7U;
         goto out;
     }
-    ret = example_spi_slv_hal_verify("SPI1 RX from SPI_SLV1 TX",
+    ret = example_spi_slv_hal_verify("SPI1 RX from slave TX",
                                      spi_slv_tx,
                                      spi_rx,
                                      EXAMPLE_SPI_SLV_HAL_TRANSFER_LEN);
@@ -524,7 +517,7 @@ error_code_t example_spi_slv_hal_run(void)
         failed_step = 8U;
         goto out;
     }
-    ret = example_spi_slv_hal_verify("SPI_SLV1 RX from SPI1 TX",
+    ret = example_spi_slv_hal_verify("slave RX from SPI1 TX",
                                      spi_tx,
                                      spi_slv_rx,
                                      EXAMPLE_SPI_SLV_HAL_TRANSFER_LEN);

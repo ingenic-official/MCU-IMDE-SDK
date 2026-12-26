@@ -127,30 +127,36 @@ int im_af_cap_subscribe(im_af_cap_frame_cb callback, void *user_data);
 int im_af_cap_unsubscribe(im_af_cap_frame_cb callback, void *user_data);
 
 /**
- * @brief Start cap and its frame-delivery worker.
+ * @brief Start cap and its frame-delivery worker or retain the running stream.
  * @return IM_AF_OK on success, or an im_af_err_t value on failure.
+ * @note Pair each successful start with one stop. The worker remains active
+ *       until the last start reference is stopped. Call from a control thread.
  */
 int im_af_cap_start(void);
 /**
- * @brief Stop cap and wait for the frame-delivery worker.
+ * @brief Release one start reference and stop the worker on the last stop.
  * @return IM_AF_OK on success, or an im_af_err_t value on failure.
- * @note Repeated stops are idempotent. On failure the session and pending
- *       cleanup remain owned by this module; retry stop or deinit.
- *       Call from a control thread, not a frame callback; serialize lifecycle calls.
+ * @note A failed final stop retains its reference for retry. Call from a
+ *       control thread, not a frame callback.
  */
 int im_af_cap_stop(void);
 
 /**
- * @brief Create a configured cap session.
- * @param cfg Cap settings; NULL selects defaults, otherwise the structure is copied.
+ * @brief Initialize or retain the cap session.
+ * @param cfg Configuration for the first successful init; NULL selects defaults.
+ *            Later calls retain the existing configuration.
  * @return IM_AF_OK on success, or an im_af_err_t value on failure.
+ * @note Pair every successful call with im_af_cap_deinit().
+ *       Call from a control thread, not a frame callback.
  */
 int im_af_cap_init(const im_af_cap_cfg_t *cfg);
 /**
- * @brief Stop and destroy a cap session.
+ * @brief Release one cap reference; only the last call stops and destroys it.
  * @return IM_AF_OK on completion, or an im_af_err_t value on failure.
- * @note On failure the session is retained for another deinit call. Do not
- *       reinitialize before cleanup succeeds. Same calling rules as stop.
+ * @note Stop the caller's own start references and remove its subscribers
+ *       before releasing a shared session. The final deinit also stops the
+ *       worker if still running. On failure, retry deinit. Call from a
+ *       control thread, not a frame callback.
  */
 int im_af_cap_deinit(void);
 

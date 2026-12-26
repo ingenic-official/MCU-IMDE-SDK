@@ -3,7 +3,7 @@
  * @brief Shared board initialization for applications.
  *
  * Everything that depends on the board wiring (GC0308 port, SD controller,
- * TFT050 panel and GT9xx touch) lives here, along with shared TNPU startup.
+ * LCD panel and GT9xx touch) lives here, along with shared TNPU startup.
  * Each module is enabled by its device and middleware configuration,
  * independently of the application.
  */
@@ -15,10 +15,9 @@
 #include "im_system_watchdog.h"
 #endif
 
-#if defined(CONFIG_MIDDLEWARE_CAMERA) && defined(CONFIG_DEVICE_SENSOR_GC0308_DVP)
+#if defined(CONFIG_MIDDLEWARE_CAMERA)
 #include "im_camera_vic.h"
 #include "im_camera_sensor.h"
-#include "sensor_gc0308.h"
 
 #include "board_camera.h"
 
@@ -34,13 +33,16 @@
 
 #include "im_msc_device.h"
 #include "board_msc.h"
-
-#define APP_BOARD_SD_MOUNT_POINT "/mscblk1p0"
 #endif
 
-#if defined(CONFIG_MIDDLEWARE_FB) && defined(CONFIG_DEVICE_LCD_TFT050_V30A05T)
+#if defined(CONFIG_MIDDLEWARE_FB) && \
+    (defined(CONFIG_DEVICE_LCD_TFT050_V30A05T) || defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12))
 #include "board_lcd.h"
+#if defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12)
+#include "lcd_fw070tft_v40m12.h"
+#else
 #include "lcd_tft050_v30a05t.h"
+#endif
 #endif
 #if defined(CONFIG_DEVICE_TOUCH_GT9XX) || defined(CONFIG_DEVICE_TOUCH_ST7102)
 #include "board_touch.h"
@@ -50,7 +52,7 @@
 #include "tnpu_base.h"
 #endif
 
-#if defined(CONFIG_MIDDLEWARE_CAMERA) && defined(CONFIG_DEVICE_SENSOR_GC0308_DVP)
+#if defined(CONFIG_MIDDLEWARE_CAMERA)
 error_code_t app_board_camera_register(uint32_t camera_index)
 {
     camera_sensor_ops_t sensor_ops;
@@ -66,14 +68,14 @@ error_code_t app_board_camera_register(uint32_t camera_index)
         return IM_OK;
     }
 
-    ret = gc0308_dvp_get_sensor_ops(camera_index, &sensor_ops);
+    ret = board_camera_get_sensor_ops(camera_index, &sensor_ops);
     if (ret != IM_OK) {
         IM_LOGE("app_board: camera %u sensor ops failed ret=%d",
                 (unsigned)camera_index, (int)ret);
         return ret;
     }
 
-    ret = board_camera_gc0308_configure(camera_index, &port_config);
+    ret = board_camera_configure(camera_index, &port_config);
     if (ret != IM_OK) {
         IM_LOGE("app_board: camera %u board configure failed ret=%d",
                 (unsigned)camera_index, (int)ret);
@@ -125,7 +127,8 @@ static error_code_t app_board_sd_init(void)
 error_code_t app_board_init(void)
 {
 #if defined(CONFIG_SYSTEM_WATCHDOG) || \
-    (defined(CONFIG_MIDDLEWARE_FB) && defined(CONFIG_DEVICE_LCD_TFT050_V30A05T))
+    (defined(CONFIG_MIDDLEWARE_FB) && \
+     (defined(CONFIG_DEVICE_LCD_TFT050_V30A05T) || defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12)))
     error_code_t ret;
 #endif
     /* Arm the system watchdog first so the rest of the application startup is
@@ -149,11 +152,12 @@ error_code_t app_board_init(void)
     app_board_sd_init();
 #endif
 
-#if defined(CONFIG_MIDDLEWARE_CAMERA) && defined(CONFIG_DEVICE_SENSOR_GC0308_DVP)
+#if defined(CONFIG_MIDDLEWARE_CAMERA)
     app_board_camera_register(APP_BOARD_CAMERA_INDEX);
 #endif
 
-#if defined(CONFIG_MIDDLEWARE_FB) && defined(CONFIG_DEVICE_LCD_TFT050_V30A05T)
+#if defined(CONFIG_MIDDLEWARE_FB) && \
+    (defined(CONFIG_DEVICE_LCD_TFT050_V30A05T) || defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12))
     /* Bind/register the panel; the display owner enables its power/backlight. */
     ret = board_lcd_init();
     if (ret != IM_OK) {
@@ -182,10 +186,44 @@ void app_board_deinit(void)
 #endif
 }
 
-#if defined(CONFIG_MIDDLEWARE_FB) && defined(CONFIG_DEVICE_LCD_TFT050_V30A05T)
+#if defined(CONFIG_MIDDLEWARE_FB) && \
+    (defined(CONFIG_DEVICE_LCD_TFT050_V30A05T) || defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12))
 const lcd_panel_t *app_board_lcd_panel(void)
 {
+#if defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12)
+    return lcd_fw070tft_v40m12_get_panel();
+#else
     return lcd_tft050_v30a05t_get_panel();
+#endif
+}
+#endif
+
+#if defined(CONFIG_MIDDLEWARE_FB) && \
+    ((defined(CONFIG_BOARD_G32S107_EVB) && defined(CONFIG_DEVICE_LCD_TFT050_V30A05T)) || \
+     (defined(CONFIG_BOARD_G32S105_EVB) && defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12)))
+bool app_board_backlight_supported(void)
+{
+    return true;
+}
+
+error_code_t app_board_backlight_set_brightness(uint32_t brightness)
+{
+    /* Both EVBs expose an on/off GPIO, not a PWM dimmer. */
+    if (brightness != 0U && brightness != 100U) {
+        return IM_ERR_UNSUPPORTED;
+    }
+    return board_lcd_backlight_set(brightness != 0U);
+}
+#else
+bool app_board_backlight_supported(void)
+{
+    return false;
+}
+
+error_code_t app_board_backlight_set_brightness(uint32_t brightness)
+{
+    (void)brightness;
+    return IM_ERR_UNSUPPORTED;
 }
 #endif
 

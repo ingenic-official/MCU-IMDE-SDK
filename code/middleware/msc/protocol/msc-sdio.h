@@ -198,5 +198,6 @@ error_code_t sdio_io_rw_extended(struct msc_card *card, bool write,
                                  uint32_t blksz);
 error_code_t msc_sdio_release_irq(struct sdio_func *func);
 error_code_t msc_detach_sdio(struct msc_host *msc);
+error_code_t msc_sdio_reset_comm(struct msc_card *card);
 
 #endif /* __MSC_SDIO_H__ */

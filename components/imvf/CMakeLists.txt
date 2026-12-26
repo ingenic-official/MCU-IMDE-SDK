@@ -17,9 +17,18 @@ if(CONFIG_IMVF)
 
     if(CONFIG_IMVF_ENABLE_H264_SW)
         list(APPEND _imvf_sources
-            "${CMAKE_CURRENT_LIST_DIR}/src/encoder/h264/im_vf_h264e.c"
-            "${CMAKE_CURRENT_LIST_DIR}/src/encoder/h264/im_vf_h264e_backend_x264.c")
-        list(APPEND _imvf_private_requires tp_x264)
+            "${CMAKE_CURRENT_LIST_DIR}/src/encoder/h264/im_vf_h264e.c")
+        if(CONFIG_IMVF_H264E_BACKEND_MINIH264E)
+            list(APPEND _imvf_sources
+                "${CMAKE_CURRENT_LIST_DIR}/src/encoder/h264/im_vf_h264e_backend_minih264e.c")
+            list(APPEND _imvf_private_requires tp_minih264e)
+        elseif(CONFIG_IMVF_H264E_BACKEND_X264)
+            list(APPEND _imvf_sources
+                "${CMAKE_CURRENT_LIST_DIR}/src/encoder/h264/im_vf_h264e_backend_x264.c")
+            list(APPEND _imvf_private_requires tp_x264)
+        else()
+            message(FATAL_ERROR "Select an IMVF H.264 software encoder backend")
+        endif()
     else()
         list(APPEND _imvf_sources
             "${CMAKE_CURRENT_LIST_DIR}/src/encoder/h264/im_vf_h264e_stub.c")

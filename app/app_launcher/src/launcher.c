@@ -3,12 +3,20 @@
 
 #include "app_board.h"
 
+#ifdef CONFIG_APP_AI_ASSISTANT
+#include "ai_assistant_audio_backend.h"
+#endif
+
 #if defined(CONFIG_APPLICATION_MICROPYTHON)
 #include "micropython_app.h"
 #endif
 
 #if defined(CONFIG_APP_UVC_UAC)
 #include "uvc_uac_app.h"
+#endif
+
+#if defined(CONFIG_DEBUG_TOOLS_TIME_STATS)
+#include "time_statistics.h"
 #endif
 
 #if defined(CONFIG_APPLICATION_LAUNCHER)
@@ -34,8 +42,8 @@
 #include "im_setting_app.h"
 #endif
 
-#if defined(CONFIG_DEBUG_TOOLS_TIME_STATS)
-#include "time_statistics.h"
+#ifdef CONFIG_APP_WEATHER_TIME
+#include "ui_weather_time.h"
 #endif
 
 #define APP_LVGL_PERIOD_US 10000U
@@ -74,7 +82,7 @@ static void im_lvgl_thread(void *user_data)
     }
 }
 
-static void im_ui_start(void)
+static bool im_ui_init(void)
 {
     error_code_t ret;
 
@@ -84,35 +92,43 @@ static void im_ui_start(void)
     ret = lv_port_disp_init(app_board_lcd_panel());
     if (ret != IM_OK) {
         IM_LOGE("launcher: display port init failed ret=%d, UI disabled", (int)ret);
-        return;
+        return ret;
     }
 
-    /* Register touch I2C resources. Touch VDD is LCD_3V3, so the panel must
-     * be enabled first. */
+    /* Touch shares LCD_3V3 and can only start after the display is enabled. */
     ret = app_board_touch_register();
     if (ret != IM_OK) {
         IM_LOGE("launcher: touch register failed ret=%d", (int)ret);
-        return;
+        return ret;
     }
 
     /* Start LVGL touch port with the board's panel and configuration. */
     ret = lv_port_indev_init(app_board_touch_panel(), app_board_touch_config());
     if (ret != IM_OK) {
         IM_LOGE("launcher: touch port init failed ret=%d", (int)ret);
-        return;
+        return ret;
     }
 
     ui_main();
+    return ret;
+}
 
+static void im_lvgl_thread_start(void)
+{
     if (os_thread_create("im_lvgl_thread", 32 * 1024, im_lvgl_thread, NULL) == NULL) {
         IM_LOGE("launcher: LVGL thread create failed");
     }
 }
+
 #endif /* CONFIG_APPLICATION_LAUNCHER */
 
 int im_launcher(void)
 {
-    app_board_init();
+    error_code_t board_ret = app_board_init();
+
+    if (board_ret != IM_OK) {
+        return (int)board_ret;
+    }
 
 #if defined(CONFIG_APPLICATION_MICROPYTHON)
     return app_micropython();
@@ -130,13 +146,34 @@ int im_launcher(void)
     im_hmi_service_init();
 #endif
 
-#if defined(CONFIG_APPLICATION_HOME)
-    im_ui_start();
-#endif
+#ifdef CONFIG_APPLICATION_LAUNCHER
+    /* Initialize LVGL and build the home screen before starting the UI thread. */
+    im_ui_init();
 
-#if defined(CONFIG_APPLICATION_SETTING)
+#ifdef CONFIG_APPLICATION_SETTING
+    /* Settings creates timers, so LVGL must already be initialized. */
     im_setting_app_init();
 #endif
+
+#ifdef CONFIG_APP_WEATHER_TIME
+
+    /* Must run after im_setting_app_init() initializes the Wi-Fi service. */
+    weather_time_background_start();
+
+#endif
+
+#ifdef CONFIG_APP_AI_ASSISTANT
+    /* Queue assistant startup without waiting for the backend to be ready. */
+    int ret = im_ai_assistant_audio_backend_start();
+    if (ret != 0) {
+        IM_LOGE("launcher: assistant start request failed, ret=%d", ret);
+    }
+#endif
+
+    /* Start processing UI refreshes, touch input, and timer callbacks. */
+    im_lvgl_thread_start();
+
+#endif /* CONFIG_APPLICATION_LAUNCHER */
 
     return 0;
 }

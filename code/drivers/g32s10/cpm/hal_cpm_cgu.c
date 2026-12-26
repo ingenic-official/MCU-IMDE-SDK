@@ -377,7 +377,7 @@ error_code_t hal_cpm_cgu_set_parent(hal_cpm_id_t id, hal_cpm_id_t parent_id)
      * also moves the other LP-domain CGU clocks to the LPCLK path.
      */
     if (hal_cpm_cgu_data_is_lp(data) && (parent_id == HAL_CPM_ID_CLK_LPCLK)) {
-        if (!hal_cpm_cgu_uses_lpclk()) {
+        if (ll_aon_is_first_start()) {
             ll_aon_set_lpclk_source(AON_LPCLK_SRC_ROSC2);
         }
         return IM_OK;
@@ -401,7 +401,9 @@ error_code_t hal_cpm_cgu_set_parent(hal_cpm_id_t id, hal_cpm_id_t parent_id)
     hal_cpm_cgu_set_exclk_enabled(data, parent_id == HAL_CPM_ID_CLK_EXTAL);
     ll_cpm_cdr_set_source(cdr, source);
     ret = hal_cpm_apply_cdr_update(cdr);
-    if ((ret == IM_OK) && hal_cpm_cgu_data_is_lp(data)) {
+
+    if ((ret == IM_OK) && hal_cpm_cgu_data_is_lp(data) &&
+        ll_aon_is_first_start()) {
         ll_aon_set_lpclk_source(AON_LPCLK_SRC_CPM);
     }
 

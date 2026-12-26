@@ -239,6 +239,13 @@ struct cdc_ncm_ctx {
     u16 status_buf_len;
     struct usb_host_endpoint *status_ep;
 
+    /* URB callbacks publish link state for the worker to apply to lwIP. */
+    spinlock_t link_lock;
+    thread_waiter_t link_waiter;
+    thread_ptr_t link_worker;
+    bool link_worker_running;
+    bool link_pending;
+    bool link_down_pending;
     bool carrier_on;
     u32 downlink_bps;
     u32 uplink_bps;

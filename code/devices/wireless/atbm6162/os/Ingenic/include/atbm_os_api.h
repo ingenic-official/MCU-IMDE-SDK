@@ -40,7 +40,7 @@ int atbmwifi_event_OsCallback(atbm_void *prv,int eventid,atbm_void *param);
  * ble_host/nimble_v42/nimble/transport/ioctl/ble_hci_hif.c.  It hands BLE
  * HCI packets from the Wi-Fi firmware RX path to the NimBLE host and is only
  * referenced by hal/atbm_ble_driver_api.c, which is built when
- * CONFIG_WIRELESS_ATBM_BLE is enabled.
+ * CONFIG_WIRELESS_ATBM6162_BLE is enabled.
  */
 void ble_msg_func(atbm_uint8 *buffer);
 

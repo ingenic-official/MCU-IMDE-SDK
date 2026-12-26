@@ -1,0 +1,16 @@
+config BOARD_G32S103_EVB
+    bool "G32S103 EVB V1.0 board"
+    select DRIVER_GPIO
+    select BSP_PINMUX
+    select MIDDLEWARE_AUDIO_BOARD if MIDDLEWARE_AUDIO_CORE
+    select DEVICE_AUDIO_CODEC_ICODEC if MIDDLEWARE_AUDIO_BOARD
+    select MIDDLEWARE_AUDIO_ADAPTER if MIDDLEWARE_AUDIO_BOARD
+    select MIDDLEWARE_AUDIO_ADAPTER_AIC if MIDDLEWARE_AUDIO_BOARD
+    select MIDDLEWARE_AUDIO_ADAPTER_PWMA if MIDDLEWARE_AUDIO_BOARD
+    select MIDDLEWARE_AUDIO_TRANSPORT_DMA if MIDDLEWARE_AUDIO_BOARD
+    select MIDDLEWARE_DMA if MIDDLEWARE_AUDIO_BOARD
+    select MIDDLEWARE_AUDIO_BACKEND_PDMA if MIDDLEWARE_AUDIO_BOARD
+    help
+      Support the G32S103 QFN68 EVB V1.0 pinmux, SPI NAND and on-board
+      audio circuitry. Camera sensors and other plug-in modules are
+      selected and configured by the application.

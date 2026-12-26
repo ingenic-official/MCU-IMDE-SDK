@@ -6,20 +6,22 @@
 
 精简配置集中在 `minih264e.h` 开头，默认关闭 SVC、多线程和时域降噪。CMake 将该头文件作为 C 源文件独立编译一次，仅为这次编译定义 `MINIH264_IMPLEMENTATION`；应用包含头文件时不要定义此宏。若覆盖功能宏，编码库和调用方须使用相同配置。库内断言由组件私有的 `MINIH264_DISABLE_ASSERT=1` 关闭。
 
-`CONFIG_THIRD_PARTY_MINIH264E_AIE128` 默认关闭；当 `CONFIG_ENABLE_AIE=y`、`CONFIG_AIE_VECTOR_BITS=128` 且 `CONFIG_SAVE_AIE_CONTEXT=y` 时，可显式开启 AIE128 加速。它直接使用 SDK 工具链的 `riscv_aie.h` 和 V1 的 `arch_enable_ingenic_aie_vector()`；不启用时只编译纯 C 内核。G32S107 EVB 示例配置已显式开启该选项。移植保留交付源码里的 AIE 自检和运行时能力判断，没有打开旧版诊断计时或 CPU 提频。
+`CONFIG_THIRD_PARTY_MINIH264E_AIE128` 默认关闭；当 `CONFIG_ENABLE_AIE=y`、`CONFIG_AIE_VECTOR_BITS=128` 且 `CONFIG_SAVE_AIE_CONTEXT=y` 时，可显式开启 AIE128 加速。它直接使用 SDK 工具链的 `riscv_aie.h` 和 V1 的 `arch_enable_ingenic_aie_vector()`；不启用时只编译纯 C 内核。随附示例配置已显式开启该选项。移植保留交付源码里的 AIE 自检和运行时能力判断，没有打开旧版诊断计时或 CPU 提频。
 
-## G32S107 EVB SD 卡示例
+## SD 卡编码示例
 
-以下命令会把工程 `.config` 切换到独立示例配置：
+示例配置与源码一起存放在 `code/third_party/minih264e/example/` 下。以下命令会把工程 `.config` 切换到该独立示例配置：
 
 ```sh
-python3 tools/imde/imde.py use-defconfig g32s10 g32s107_v1_minih264e_defconfig
-python3 tools/imde/imde.py --no-preset -B build/minih264e-evb \
+python3 tools/imde/imde.py use-defconfig code/third_party/minih264e/example/minih264e_example_defconfig
+python3 tools/imde/imde.py --no-preset -B build/minih264e-example \
   -D SDK_APP_DIR=code/third_party/minih264e/example configure
-python3 tools/imde/imde.py --no-preset -B build/minih264e-evb build
+python3 tools/imde/imde.py --no-preset -B build/minih264e-example build
 ```
 
-`--no-preset` 让配置和编译都使用 `-B` 指定的目录。固件产物位于 `build/minih264e-evb/artifacts/spl_with_zero.bin`。
+`--no-preset` 让配置和编译都使用 `-B` 指定的目录。固件产物位于 `build/minih264e-example/artifacts/spl_with_zero.bin`。
+
+库本身不依赖具体开发板。示例配置中的 BSP、内存大小和 SPL 是硬件相关设置，使用其他硬件时应按实际情况选择。SD 卡示例要求所选 BSP 提供 `board_msc_register_devices()`，并在示例源码中将 `SD_MOUNT` 设置为对应设备的分区挂载点；默认值为 `/mscblk1p0`。
 
 将 `ui_vga_90f.yuv`（640×480、90 帧、紧密排列 I420）放到 FAT SD 卡第一分区根目录，插卡后再启动板子。示例启动 SD 控制器后自动运行，检查挂载点并尝试打开输入文件一次；失败时打印错误并退出。示例逐帧读取，使用 GOP 30、固定 QP 30，写入 `/mscblk1p0/minih264_ui_vga_90f_ip.h264`，并在 UART0 控制台（115200）打印总耗时与纯编码帧率。再次启动会覆盖该输出文件。
 

@@ -104,6 +104,11 @@ static uint32_t hal_spi_effective_clock_hz(uint32_t clock_hz)
     return (clock_hz == 0U) ? HAL_SPI_DEFAULT_CLOCK_HZ : clock_hz;
 }
 
+static uint32_t hal_spi_effective_command_bits(uint32_t command_bits)
+{
+    return (command_bits == 0U) ? HAL_SPI_COMMAND_BITS_DEFAULT : command_bits;
+}
+
 static bool hal_spi_interval_config_is_valid(const hal_spi_config_t *config)
 {
     if ((config->interval_time > HAL_SPI_INTERVAL_TIME_MAX) ||
@@ -157,6 +162,7 @@ static bool hal_spi_config_is_valid(const hal_spi_config_t *config)
         !hal_spi_bool_field_is_valid((uint32_t)config->hardware_cs_active_level) ||
         !hal_spi_interval_config_is_valid(config) ||
         !hal_spi_hardware_chip_select_is_valid(config) ||
+        (config->command_bits > HAL_SPI_COMMAND_BITS_MAX) ||
         (config->tx_threshold > HAL_SPI_FIFO_THRESHOLD_MAX) ||
         (config->rx_threshold > HAL_SPI_FIFO_THRESHOLD_MAX)) {
         return false;
@@ -397,6 +403,8 @@ static void hal_spi_config_cr0(spi_regs_t *spix, const hal_spi_config_t *config)
 
     if (config->hardware_chip_select != HAL_SPI_HARDWARE_CHIP_SELECT_NONE) {
         ll_spi_set_fsel(spix, config->hardware_chip_select);
+    } else {
+        ll_spi_set_fsel(spix, 0U);
     }
     ll_spi_enable_receive(spix);
 }
@@ -440,7 +448,7 @@ static void hal_spi_config_cr1_transfer(spi_regs_t *spix, const hal_spi_config_t
     }
     ll_spi_set_fmat(spix, (uint32_t)config->frame_format);
     ll_spi_set_ttrg(spix, config->tx_threshold);
-    ll_spi_set_mcom(spix, 7U);
+    ll_spi_set_mcom(spix, hal_spi_effective_command_bits(config->command_bits) - 1U);
     ll_spi_set_rtrg(spix, config->rx_threshold);
     ll_spi_set_flen(spix, config->bits_per_word - 2U);
     ll_spi_set_pha_value(spix, (uint32_t)config->clock_phase);
@@ -481,6 +489,7 @@ void hal_spi_config_struct_init(hal_spi_config_t *config)
     config->instance = SPI0;
     config->clock_hz = HAL_SPI_DEFAULT_CLOCK_HZ;
     config->bits_per_word = 8U;
+    config->command_bits = HAL_SPI_COMMAND_BITS_DEFAULT;
     config->frame_format = HAL_SPI_FRAME_FORMAT_SPI;
     config->clock_polarity = HAL_SPI_CLOCK_POLARITY_LOW;
     config->clock_phase = HAL_SPI_CLOCK_PHASE_FIRST_EDGE;
@@ -770,6 +779,32 @@ error_code_t hal_spi_dma_request_config(hal_spi_handle_t *handle, uint32_t reque
 
     handle->dma_request_mask = request_mask;
 
+    return IM_OK;
+}
+
+error_code_t hal_spi_dma_request_get(const hal_spi_handle_t *handle,
+                                     uint32_t direction,
+                                     hal_dma_request_t *request_out)
+{
+    hal_dma_request_t request;
+
+    IM_HAL_PARAM_CHECK_RETURN(hal_spi_handle_is_valid(handle), IM_ERR_INVALID_PARAM);
+    IM_HAL_PARAM_CHECK_RETURN(request_out != NULL, IM_ERR_INVALID_PARAM);
+    IM_HAL_PARAM_CHECK_RETURN((direction == (uint32_t)HAL_SPI_DMA_REQUEST_TX) ||
+                              (direction == (uint32_t)HAL_SPI_DMA_REQUEST_RX),
+                              IM_ERR_INVALID_PARAM);
+
+    if (handle->instance == SPI0) {
+        request = (direction == (uint32_t)HAL_SPI_DMA_REQUEST_TX) ?
+                  HAL_DMA_REQUEST_SSI0_TX : HAL_DMA_REQUEST_SSI0_RX;
+    } else if (handle->instance == SPI1) {
+        request = (direction == (uint32_t)HAL_SPI_DMA_REQUEST_TX) ?
+                  HAL_DMA_REQUEST_SSI1_TX : HAL_DMA_REQUEST_SSI1_RX;
+    } else {
+        return IM_ERR_UNSUPPORTED;
+    }
+
+    *request_out = request;
     return IM_OK;
 }
 

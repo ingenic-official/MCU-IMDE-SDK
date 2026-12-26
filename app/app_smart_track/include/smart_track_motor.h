@@ -6,8 +6,13 @@
 #define __SMART_TRACK_MOTOR_H__
 
 #include <stdbool.h>
+#include <stdint.h>
 
+#include "im_config.h"
 #include "ivs_common.h"
+#if defined(CONFIG_SMART_TRACK_POWER)
+#include "im_error.h"
+#endif
 
 /**
  * @brief Initialise the step-motor driver and enable tracking output.
@@ -22,13 +27,39 @@ void jz_smart_track_motor_start(void);
  */
 void jz_smart_track_motor_stop(void);
 
+#if defined(CONFIG_SMART_TRACK_POWER)
+/**
+ * @brief Stop motion and reset the tracking controller, reporting driver failure.
+ * @return IM_OK if stopped/already inactive, otherwise the driver error.
+ * @note Call only from the product worker that owns the motor.
+ */
+error_code_t jz_smart_track_motor_stop_checked(void);
+
+/**
+ * @brief Start asynchronous pan at the configured manual period.
+ * @param turn_left True for left, false for right, using the configured wiring.
+ * @param turn_count Number of output-shaft revolutions, or zero for continuous pan.
+ * @return IM_OK, IM_ERR_NOT_READY, or a driver error.
+ * @note Call only from the product worker, after stopping any previous motion.
+ */
+error_code_t jz_smart_track_motor_manual_start(bool turn_left, uint8_t turn_count);
+
+/**
+ * @brief Check motion status, including the last motor driver error.
+ * @param[out] is_busy True while the motor is moving, unchanged on error.
+ * @return IM_OK, IM_ERR_INVALID_PARAM, IM_ERR_NOT_READY, or a driver error.
+ * @note Call only from the product worker that owns the motor.
+ */
+error_code_t jz_smart_track_motor_is_busy(bool *is_busy);
+#endif
+
 /**
  * @brief De-initialise the step-motor driver.
  */
 void jz_smart_track_motor_uninit(void);
 
 /**
- * @brief Keep the coils energised without stepping.
+ * @brief Pause motor movement (PWM holds; GPIO switches all outputs off).
  *
  * Used while a tracked target is temporarily lost.
  */

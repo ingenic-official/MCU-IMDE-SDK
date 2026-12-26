@@ -100,24 +100,30 @@ static void im_time_example_time_updated(void)
     im_time_example_log_time("after the NTP sync");
 }
 
-/* The Wi-Fi service calls this on its own thread, one line per join attempt. */
+/* The Wi-Fi service calls this on its own thread: one line per join attempt,
+ * plus one more when the join gets an IPv4 address. GOT_IP is not an attempt
+ * outcome and must not clear the connected flag. */
 static void im_time_example_wifi_result_cb(im_net_wifi_connect_result_t result)
 {
-    g_time_example_wifi_connected =
-        (result == IM_NET_WIFI_CONNECT_RESULT_CONNECTED);
-
     switch (result) {
     case IM_NET_WIFI_CONNECT_RESULT_CONNECTED:
+        g_time_example_wifi_connected = true;
         IM_LOGI("example: Wi-Fi connected");
         break;
+    case IM_NET_WIFI_CONNECT_RESULT_GOT_IP:
+        IM_LOGI("example: Wi-Fi got an IP address");
+        break;
     case IM_NET_WIFI_CONNECT_RESULT_FAILED:
+        g_time_example_wifi_connected = false;
         IM_LOGW("example: Wi-Fi join failed (check the SSID and password)");
         break;
     case IM_NET_WIFI_CONNECT_RESULT_TIMEOUT:
+        g_time_example_wifi_connected = false;
         IM_LOGW("example: Wi-Fi join timed out; the service keeps retrying");
         break;
     case IM_NET_WIFI_CONNECT_RESULT_CANCELLED:
     default:
+        g_time_example_wifi_connected = false;
         IM_LOGW("example: Wi-Fi join cancelled");
         break;
     }

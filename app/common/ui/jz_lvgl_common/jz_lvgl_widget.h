@@ -241,6 +241,9 @@ lv_obj_t *jz_lv_ketboard_create(lv_obj_t *textarea, lv_event_cb_t cb, void *user
  */
 lv_obj_t *jz_lv_keyboard_create(lv_obj_t *textarea);
 
+/* Recolor an active keyboard and its pinyin candidate row. */
+void jz_lv_keyboard_use_panel_theme(lv_obj_t *kb);
+
 /**
  * @brief 给键盘挂上公共的拼音输入法（候选词面板）
  *

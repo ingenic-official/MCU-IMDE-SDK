@@ -66,7 +66,7 @@ void silk_corrMatrix_FLP(
 )
 {
     opus_int j, lag;
-    double  energy;
+    silk_accum energy;
     const silk_float *ptr1, *ptr2;
 
     ptr1 = &x[ Order - 1 ];                     /* First sample of column 0 of X */

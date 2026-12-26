@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from bootstrap import ensure_cmake, ensure_ninja
-from cmake import _cmake_env, _ensure_configured
+from cmake import _cmake_command_path, _cmake_env, _ensure_configured
 from context import CLIError, Context, _which
 from output import OutputFormatter
 from utils import _artifact_payload, _print_json, _run
@@ -252,7 +252,7 @@ def cmd_build(ctx: Context, args: argparse.Namespace) -> int:
     default_build_dir = (ctx.project_dir / ctx.manifest.default_build_dir).resolve()
     if ctx.use_preset and ctx.build_dir.resolve() == default_build_dir:
         cmd = [
-            "cmake",
+            _cmake_command_path(ctx),
             "--build",
             "--preset",
             ctx.build_preset,
@@ -261,7 +261,7 @@ def cmd_build(ctx: Context, args: argparse.Namespace) -> int:
             cmd.extend(["--target", args.target])
     else:
         cmd = [
-            "cmake",
+            _cmake_command_path(ctx),
             "--build",
             str(ctx.build_dir),
         ]
