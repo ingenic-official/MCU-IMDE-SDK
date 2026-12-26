@@ -12,11 +12,11 @@
 #define EXAMPLE_IM_SPI_INSTANCE                    SPI1
 #define EXAMPLE_IM_SPI_BUS_ID                      1U
 #define EXAMPLE_IM_SPI_CLOCK_HZ                    (100U * 1000U)
+#define EXAMPLE_IM_SPI_SOFTWARE_CS_GPIO            GPIOC
+#define EXAMPLE_IM_SPI_SOFTWARE_CS_PIN_MASK        GPIO_PIN_1
 #define EXAMPLE_IM_SPI_TIMEOUT_MS                  1000U
 #define EXAMPLE_IM_SPI_BITS_PER_WORD               8U
 #define EXAMPLE_IM_SPI_TRANSFER_LEN                4096U
-#define EXAMPLE_IM_SPI_SOFTWARE_CS_GPIO            GPIOC
-#define EXAMPLE_IM_SPI_SOFTWARE_CS_PIN_MASK        GPIO_PIN_1
 #define EXAMPLE_IM_SPI_HARDWARE_CS_INDEX           0U
 #define EXAMPLE_IM_SPI_CS_ACTIVE_LEVEL             IM_SPI_CS_ACTIVE_HIGH
 

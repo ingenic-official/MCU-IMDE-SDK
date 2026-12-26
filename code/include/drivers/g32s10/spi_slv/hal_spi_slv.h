@@ -6,6 +6,7 @@
 #define HAL_SPI_SLV_H
 
 #include "hal_cpm.h"
+#include "hal_dma.h"
 #include "im_config.h"
 #include "im_error.h"
 #include "im_types.h"
@@ -224,6 +225,8 @@ error_code_t hal_spi_slv_handle_init(hal_spi_slv_handle_t *hspi_slv, spi_slv_reg
  * @brief Program SPI_SLV hardware from hspi_slv->init.
  * @param hspi_slv SPI_SLV HAL handle.
  * @return IM_OK on success, otherwise an error code.
+ * @note sys_time must be initialized; otherwise IM_ERR_NOT_READY is returned.
+ *       Hardware reset uses a 10 us polling timeout and may return IM_ERR_TIMEOUT.
  */
 error_code_t hal_spi_slv_init(hal_spi_slv_handle_t *hspi_slv);
 
@@ -233,6 +236,8 @@ error_code_t hal_spi_slv_init(hal_spi_slv_handle_t *hspi_slv);
  * @return IM_OK on success, otherwise an error code.
  * @note This disables both paths, resets the hardware FIFOs and sticky transfer
  *       state, reapplies hspi_slv->init, and preserves callbacks and user_data.
+ *       sys_time must be initialized; otherwise IM_ERR_NOT_READY is returned.
+ *       Hardware reset uses a 10 us polling timeout and may return IM_ERR_TIMEOUT.
  */
 error_code_t hal_spi_slv_reset(hal_spi_slv_handle_t *hspi_slv);
 
@@ -278,6 +283,10 @@ error_code_t hal_spi_slv_fifo_read(hal_spi_slv_handle_t *hspi_slv, uint32_t *dat
 /**
  * @brief Configure raw FIFO thresholds.
  * @param hspi_slv SPI_SLV HAL handle.
+ * @param rx_read_threshold Raw RX read threshold.
+ * @param rx_write_threshold Raw RX write threshold.
+ * @param tx_read_threshold Raw TX read threshold.
+ * @param tx_write_threshold Raw TX write threshold.
  * @return IM_OK on success, otherwise an error code.
  */
 error_code_t hal_spi_slv_threshold_config(hal_spi_slv_handle_t *hspi_slv,
@@ -285,6 +294,16 @@ error_code_t hal_spi_slv_threshold_config(hal_spi_slv_handle_t *hspi_slv,
                                           uint8_t rx_write_threshold,
                                           uint8_t tx_read_threshold,
                                           uint8_t tx_write_threshold);
+
+/**
+ * @brief Convert an RX listen watermark in frames to the hardware threshold.
+ * @param watermark_frames Requested number of received frames, 1 through FIFO depth.
+ * @param threshold_out Output raw RX read-threshold value.
+ * @return IM_OK on success, IM_ERR_UNSUPPORTED if the watermark cannot be
+ *         represented by this device, otherwise IM_ERR_INVALID_PARAM.
+ */
+error_code_t hal_spi_slv_listen_threshold_get(uint32_t watermark_frames,
+                                              uint8_t *threshold_out);
 
 /**
  * @brief Configure transfer frame counts.
@@ -354,6 +373,28 @@ error_code_t hal_spi_slv_tx_dma_address_get(const hal_spi_slv_handle_t *hspi_slv
  */
 error_code_t hal_spi_slv_rx_dma_address_get(const hal_spi_slv_handle_t *hspi_slv,
                                             uintptr_t *address_out);
+
+/**
+ * @brief Resolve the SoC DMA request source for one SPI_SLV direction.
+ * @param hspi_slv Initialized SPI_SLV HAL handle.
+ * @param direction HAL_SPI_SLV_DIRECTION_TX or HAL_SPI_SLV_DIRECTION_RX.
+ * @param request_out Output DMA request source.
+ * @return IM_OK on success, IM_ERR_UNSUPPORTED when the instance has no DMA
+ *         route, otherwise an error code.
+ */
+error_code_t hal_spi_slv_dma_request_get(
+    const hal_spi_slv_handle_t *hspi_slv,
+    uint32_t direction,
+    hal_dma_request_t *request_out);
+
+/**
+ * @brief Resolve a logical SPI_SLV instance to its register block.
+ * @param logical_instance Logical instance index, 0 or 1.
+ * @param instance_out Output register block pointer.
+ * @return IM_OK on success, otherwise an error code.
+ */
+error_code_t hal_spi_slv_instance_get(uint32_t logical_instance,
+                                      spi_slv_regs_t **instance_out);
 
 /**
  * @brief Register or unregister one SPI_SLV callback.

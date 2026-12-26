@@ -1,14 +1,13 @@
-# HASH Middleware Example
+# HASH 中间件示例
 
-This in-tree application validates the G32S10 HASH middleware with two
-known-answer flows for the same SHA-256 input:
+[English](README.en.md) | 中文
 
-1. **SHA256("abc") one-shot**: `im_hash_digest()` must match the standard
-   SHA-256 test vector.
-2. **SHA256("abc") stream**: `im_hash_begin()` + `im_hash_update()` +
-   `im_hash_final()` must match the same vector.
+本树内应用使用同一 SHA-256 输入的两条已知答案流程验证 G32S10 HASH 中间件：
 
-The example intentionally uses only the middleware public API:
+1. **SHA256("abc") 一次性**：`im_hash_digest()` 必须匹配标准 SHA-256 测试向量。
+2. **SHA256("abc") 流式**：`im_hash_begin()` + `im_hash_update()` + `im_hash_final()` 必须匹配同一向量。
+
+示例有意只使用中间件公共 API：
 
 ```c
 im_hash_config_struct_init();
@@ -20,18 +19,11 @@ im_hash_digest();
 im_hash_deinit();
 ```
 
-SoC IRQ registration, HASH DMA/MRD handling, the internal thread waiter,
-timeout recovery, padding, tail buffering, cache maintenance, DMA address
-conversion, digest readback, and state transitions are owned by the middleware.
-Applications must not register the HASH IRQ, install HAL callbacks, or call the
-HAL directly for requests managed by `im_hash_t`.
+SoC IRQ 注册、HASH DMA/MRD 处理、内部线程等待者、超时恢复、填充、尾部缓冲、缓存维护、DMA 地址转换、摘要读回以及状态转换均由中间件负责。应用不得为 `im_hash_t` 管理的请求注册 HASH IRQ、安装 HAL 回调或直接调用 HAL。
 
-The middleware supports only `HAL_HASH_MODE_DMA`. The example therefore provides
-a caller-owned DMA staging buffer aligned to `IM_HASH_DMA_BUFFER_ALIGN_BYTES` and
-keeps it valid for the full `im_hash_init()` to `im_hash_deinit()` lifecycle.
+中间件仅支持 `HAL_HASH_MODE_DMA`。因此示例提供调用方拥有的 DMA 暂存缓冲区，按 `IM_HASH_DMA_BUFFER_ALIGN_BYTES` 对齐，并在完整的 `im_hash_init()` 到 `im_hash_deinit()` 生命周期内保持有效。
 
-`im_hash_config_struct_init()` already fills the default controller, algorithm,
-mode, IRQ ID, and IRQ name:
+`im_hash_config_struct_init()` 已填入默认控制器、算法、模式、IRQ ID 和 IRQ 名称：
 
 ```c
 config.hal_config.instance = HASH;
@@ -41,19 +33,15 @@ config.irq_id = (uint32_t)IRQ_HASH;
 config.irq_name = "im_hash";
 ```
 
-The example only needs to provide the DMA buffer and its size before calling
-`im_hash_init()`.
+示例只需在调用 `im_hash_init()` 前提供 DMA 缓冲区及其大小。
 
-`im_hash_digest(..., timeout_ms = 0)` uses the middleware default timeout for
-each DMA segment. The current example passes `0` to select that default.
+`im_hash_digest(..., timeout_ms = 0)` 为每个 DMA 段使用中间件默认超时。当前示例传入 `0` 选择该默认值。
 
-The example uses `HASH` and `IRQ_HASH` from the selected SoC target. It has no
-board-specific pin configuration, but the selected board must provide the HASH
-clock and IRQ routing expected by the target BSP.
+示例使用所选 SoC 目标的 `HASH` 和 `IRQ_HASH`。它没有板级引脚配置，但所选板卡必须提供目标 BSP 期望的 HASH 时钟和 IRQ 路由。
 
-## Build
+## 构建
 
-Run these commands from the SDK project root in WSL/Linux:
+在 WSL/Linux 的 SDK 工程根目录执行：
 
 ```sh
 tools/imde/bin/imde use-defconfig code/middleware/hash/example/hash_example_defconfig
@@ -64,26 +52,22 @@ tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/hash/example configure
 tools/imde/bin/imde build
 ```
 
-The example defconfig enables the FreeRTOS OS API, PLIC/IRQ framework, HASH
-driver, HASH middleware, UART1 console output, and the shell middleware.
+示例 defconfig 启用 FreeRTOS OS API、PLIC/IRQ 框架、HASH 驱动、HASH 中间件、UART1 控制台输出和 shell 中间件。
 
-`SDK_APP_DIR` selects this example's `main.c` instead of
-`main/core_v1/main.c`. Platform startup continues to use
-`main/core_v1/init.c`.
+`SDK_APP_DIR` 选择本示例的 `main.c` 而非 `main/core_v1/main.c`。平台启动继续使用 `main/core_v1/init.c`。
 
-## Expected Output
+## 预期输出
 
-A successful run reports both SHA256 known-answer pass lines:
+成功运行会报告两条 SHA256 已知答案通过行：
 
 ```text
 HASH middleware example: SHA256(abc) one-shot PASS
 HASH middleware example: SHA256(abc) stream PASS
 ```
 
-## Return To The Default Application
+## 返回默认应用
 
-The default build directory caches `SDK_APP_DIR`. Clear the selection and
-configure again before returning to `main/core_v1/main.c`:
+默认构建目录会缓存 `SDK_APP_DIR`。返回 `main/core_v1/main.c` 前请清除选择并重新配置：
 
 ```sh
 tools/imde/bin/imde -D SDK_APP_DIR= configure

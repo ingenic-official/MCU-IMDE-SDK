@@ -4,6 +4,7 @@
 #include "im_cache.h"
 #include "im_irq.h"
 #include "im_time.h"
+#include "irqflags.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -16,12 +17,12 @@
 #define IM_SPI_DMA_PREFILL_CLOCK_LIMIT_HZ  (10U * 1000U * 1000U)
 #define IM_SPI_DMA_DONE_TX                 (1U << 0U)
 #define IM_SPI_DMA_DONE_RX                 (1U << 1U)
+#define IM_SPI_DMA_FINISHING               (1U << 3U)
 #define IM_SPI_DEFAULT_IRQ_NAME            "im_spi"
 #define IM_SPI_IRQ_MASK                    ((uint32_t)HAL_SPI_IRQ_RX_THRESHOLD | \
                                             (uint32_t)HAL_SPI_IRQ_TX_UNDERRUN | \
                                             (uint32_t)HAL_SPI_IRQ_RX_OVERRUN | \
                                             (uint32_t)HAL_SPI_IRQ_END)
-
 static void im_spi_irq_entry(uint32_t irq_id, void *user_ctx)
 {
     im_spi_t *dev = (im_spi_t *)user_ctx;
@@ -316,9 +317,9 @@ static error_code_t im_spi_check_hw_error(im_spi_t *dev)
     return IM_ERR_NOT_READY;
 }
 
-static bool im_spi_timeout_expired(uint64_t start_ms, uint32_t timeout_ms)
+static bool im_spi_timeout_expired(uint64_t start_us, uint64_t timeout_us)
 {
-    return (sys_time_get_ms() - start_ms) >= timeout_ms;
+    return (sys_time_get_us() - start_us) >= timeout_us;
 }
 
 static error_code_t im_spi_rx_fifo_read(im_spi_t *dev, uint32_t frame_count)
@@ -346,6 +347,8 @@ static error_code_t im_spi_rx_fifo_read(im_spi_t *dev, uint32_t frame_count)
 static error_code_t im_spi_tx_fifo_fill(im_spi_t *dev)
 {
     hal_spi_fifo_level_t level;
+    size_t outstanding;
+    size_t rx_space;
     uint32_t index;
     error_code_t ret;
 
@@ -358,27 +361,19 @@ static error_code_t im_spi_tx_fifo_fill(im_spi_t *dev)
         level.tx_space = (uint32_t)dev->clock_remaining;
     }
 
-    for (index = 0U; (index < level.tx_space) && (dev->clock_remaining != 0U); index++) {
-        ret = hal_spi_fifo_write(&dev->hal_handle, im_spi_tx_word_next(dev));
-        if (ret != IM_OK) {
-            return ret;
+    /* Every queued frame can produce one RX frame, including frames already
+     * in the shift register. Do not rely on an instantaneous FIFO snapshot. */
+    if (dev->rx_to_read != 0U) {
+        outstanding = (dev->rx_to_read > dev->clock_remaining) ?
+                      dev->rx_to_read - dev->clock_remaining : 0U;
+        rx_space = (outstanding < HAL_SPI_FIFO_DEPTH) ?
+                   HAL_SPI_FIFO_DEPTH - outstanding : 0U;
+        if (level.tx_space > rx_space) {
+            level.tx_space = (uint32_t)rx_space;
         }
-        dev->clock_remaining--;
     }
 
-    return IM_OK;
-}
-
-static error_code_t im_spi_tx_fifo_write(im_spi_t *dev, uint32_t frame_count)
-{
-    uint32_t index;
-    error_code_t ret;
-
-    if (frame_count > dev->clock_remaining) {
-        frame_count = (uint32_t)dev->clock_remaining;
-    }
-
-    for (index = 0U; (index < frame_count) && (dev->clock_remaining != 0U); index++) {
+    for (index = 0U; (index < level.tx_space) && (dev->clock_remaining != 0U); index++) {
         ret = hal_spi_fifo_write(&dev->hal_handle, im_spi_tx_word_next(dev));
         if (ret != IM_OK) {
             return ret;
@@ -410,14 +405,45 @@ static uint32_t im_spi_irq_rx_threshold_value(const im_spi_t *dev)
     return threshold;
 }
 
-static error_code_t im_spi_irq_threshold_config(im_spi_t *dev)
+static error_code_t im_spi_irq_update(im_spi_t *dev)
 {
-    return hal_spi_threshold_config(&dev->hal_handle,
-                                    dev->config.hal_config.tx_threshold,
-                                    im_spi_irq_rx_threshold_value(dev));
+    hal_spi_fifo_level_t level;
+    size_t outstanding;
+    uint32_t mask = IM_SPI_IRQ_MASK;
+    uint32_t rx_threshold = im_spi_irq_rx_threshold_value(dev);
+    uint32_t tx_threshold = dev->config.hal_config.tx_threshold;
+    uint32_t tx_threshold_frames = (tx_threshold == 0U) ?
+                                   1U : tx_threshold * IM_SPI_THRESHOLD_UNIT_FRAMES;
+    bool rx_blocked = false;
+    error_code_t ret;
+
+    ret = hal_spi_fifo_level_get(&dev->hal_handle, &level);
+    if (ret != IM_OK) {
+        return ret;
+    }
+
+    if (dev->rx_to_read != 0U) {
+        outstanding = (dev->rx_to_read > dev->clock_remaining) ?
+                      dev->rx_to_read - dev->clock_remaining : 0U;
+        rx_blocked = (outstanding >= HAL_SPI_FIFO_DEPTH);
+    }
+
+    if (dev->clock_remaining != 0U) {
+        if (rx_blocked && (level.tx_count <= tx_threshold_frames)) {
+            rx_threshold = 0U;
+        } else {
+            mask |= (uint32_t)HAL_SPI_IRQ_TX_THRESHOLD;
+        }
+    }
+
+    ret = hal_spi_threshold_config(&dev->hal_handle, tx_threshold, rx_threshold);
+    if (ret == IM_OK) {
+        ret = hal_spi_irq_config(&dev->hal_handle, mask);
+    }
+    return ret;
 }
 
-static void im_spi_finish(im_spi_t *dev, error_code_t status)
+static void im_spi_finish_operation(im_spi_t *dev, error_code_t status, bool wake_waiter)
 {
     error_code_t chip_select_ret;
 
@@ -440,10 +466,15 @@ static void im_spi_finish(im_spi_t *dev, error_code_t status)
         dev->state = IM_SPI_STATE_ERROR;
     }
 
-    if (dev->config.transfer_mode != IM_SPI_TRANSFER_POLLING) {
+    if (wake_waiter && (dev->config.transfer_mode != IM_SPI_TRANSFER_POLLING)) {
         os_thread_waiter_wakeup(&dev->waiter);
     }
     im_spi_emit_event(dev, status);
+}
+
+static void im_spi_finish(im_spi_t *dev, error_code_t status)
+{
+    im_spi_finish_operation(dev, status, true);
 }
 
 static error_code_t im_spi_begin(im_spi_t *dev, const im_spi_transfer_t *transfer)
@@ -467,6 +498,10 @@ static error_code_t im_spi_begin(im_spi_t *dev, const im_spi_transfer_t *transfe
 
     if (dev->config.transfer_mode != IM_SPI_TRANSFER_POLLING) {
         os_thread_waiter_init(&dev->waiter);
+    }
+    if (dev->config.transfer_mode == IM_SPI_TRANSFER_DMA) {
+        dev->dma_done_mask = 0U;
+        dev->dma_required_mask = 0U;
     }
     dev->state = IM_SPI_STATE_BUSY;
     dev->hal_handle.error_code = HAL_SPI_ERROR_NONE;
@@ -507,19 +542,25 @@ static error_code_t im_spi_assert_and_prefill(im_spi_t *dev)
 {
     error_code_t ret;
 
+    ret = im_spi_tx_fifo_fill(dev);
+    if (ret != IM_OK) {
+        im_spi_finish(dev, ret);
+        return ret;
+    }
+
     ret = im_spi_chip_select_set(dev, true);
     if (ret != IM_OK) {
         im_spi_finish(dev, ret);
         return ret;
     }
 
-    ret = hal_spi_enable(&dev->hal_handle);
-    if (ret != IM_OK) {
-        im_spi_finish(dev, ret);
-        return ret;
-    }
+    return IM_OK;
+}
 
-    ret = im_spi_tx_fifo_fill(dev);
+static error_code_t im_spi_enable_transfer(im_spi_t *dev)
+{
+    error_code_t ret = hal_spi_enable(&dev->hal_handle);
+
     if (ret != IM_OK) {
         im_spi_finish(dev, ret);
     }
@@ -532,10 +573,12 @@ static error_code_t im_spi_start_polling(im_spi_t *dev,
                                          uint32_t timeout_ms)
 {
     hal_spi_fifo_level_t level;
-    uint64_t start_ms;
+    bool transmit_only;
+    uint32_t status;
+    uint64_t start_us;
+    const uint64_t timeout_us = (uint64_t)im_spi_effective_timeout(timeout_ms) * 1000ULL;
     error_code_t ret;
 
-    timeout_ms = im_spi_effective_timeout(timeout_ms);
     ret = im_spi_begin(dev, transfer);
     if (ret != IM_OK) {
         return ret;
@@ -546,9 +589,15 @@ static error_code_t im_spi_start_polling(im_spi_t *dev,
         return ret;
     }
 
-    start_ms = sys_time_get_ms();
-    while (dev->rx_to_read != 0U) {
-        if (im_spi_timeout_expired(start_ms, timeout_ms)) {
+    ret = im_spi_enable_transfer(dev);
+    if (ret != IM_OK) {
+        return ret;
+    }
+
+    transmit_only = (dev->rx_to_read == 0U);
+    start_us = sys_time_get_us();
+    while (transmit_only || (dev->rx_to_read != 0U)) {
+        if (im_spi_timeout_expired(start_us, timeout_us)) {
             im_spi_finish(dev, IM_ERR_TIMEOUT);
             return IM_ERR_TIMEOUT;
         }
@@ -573,6 +622,18 @@ static error_code_t im_spi_start_polling(im_spi_t *dev,
         ret = im_spi_tx_fifo_fill(dev);
         if (ret != IM_OK) {
             break;
+        }
+
+        if (transmit_only && (dev->clock_remaining == 0U)) {
+            ret = hal_spi_fifo_level_get(&dev->hal_handle, &level);
+            if (ret == IM_OK) {
+                ret = hal_spi_status_get(&dev->hal_handle, &status);
+            }
+            if ((ret != IM_OK) ||
+                ((level.tx_count == 0U) &&
+                 ((status & (uint32_t)HAL_SPI_STATUS_BUSY) == 0U))) {
+                break;
+            }
         }
     }
 
@@ -600,12 +661,12 @@ static void im_spi_irq_service(hal_spi_handle_t *hal_handle, void *user_data)
     ret = hal_spi_fifo_level_get(&dev->hal_handle, &level);
     if ((ret == IM_OK) && (level.rx_count != 0U)) {
         ret = im_spi_rx_fifo_read(dev, level.rx_count);
-        if (ret == IM_OK) {
-            ret = im_spi_tx_fifo_write(dev, level.rx_count);
-        }
-        if (ret == IM_OK) {
-            ret = im_spi_irq_threshold_config(dev);
-        }
+    }
+    if (ret == IM_OK) {
+        ret = im_spi_tx_fifo_fill(dev);
+    }
+    if (ret == IM_OK) {
+        ret = im_spi_irq_update(dev);
     }
 
     if (ret != IM_OK) {
@@ -666,16 +727,11 @@ static void im_spi_irq_error(hal_spi_handle_t *hal_handle, void *user_data)
 
 static error_code_t im_spi_start_irq(im_spi_t *dev, const im_spi_transfer_t *transfer)
 {
+    irq_flags_t irq_state;
     error_code_t ret;
 
     ret = im_spi_begin(dev, transfer);
     if (ret != IM_OK) {
-        return ret;
-    }
-
-    ret = im_spi_irq_threshold_config(dev);
-    if (ret != IM_OK) {
-        im_spi_finish(dev, ret);
         return ret;
     }
 
@@ -684,31 +740,22 @@ static error_code_t im_spi_start_irq(im_spi_t *dev, const im_spi_transfer_t *tra
         return ret;
     }
 
-    ret = hal_spi_irq_config(&dev->hal_handle, IM_SPI_IRQ_MASK);
+    /* A level IRQ can become pending immediately, including before enable. */
+    local_irq_save(irq_state);
+    ret = im_spi_irq_update(dev);
+    if (ret == IM_OK) {
+        ret = hal_spi_enable(&dev->hal_handle);
+    }
+    if (ret != IM_OK) {
+        (void)hal_spi_irq_config(&dev->hal_handle, 0U);
+    }
+    local_irq_restore(irq_state);
     if (ret != IM_OK) {
         im_spi_finish(dev, ret);
         return ret;
     }
 
     return IM_OK;
-}
-
-static hal_dma_request_t im_spi_tx_dma_request(const hal_spi_handle_t *hspi)
-{
-    if (hspi->instance == SPI0) {
-        return HAL_DMA_REQUEST_SSI0_TX;
-    }
-
-    return HAL_DMA_REQUEST_SSI1_TX;
-}
-
-static hal_dma_request_t im_spi_rx_dma_request(const hal_spi_handle_t *hspi)
-{
-    if (hspi->instance == SPI0) {
-        return HAL_DMA_REQUEST_SSI0_RX;
-    }
-
-    return HAL_DMA_REQUEST_SSI1_RX;
 }
 
 static im_dma_bus_width_t im_spi_dma_bus_width(uint32_t bytes_per_frame)
@@ -788,6 +835,51 @@ static void im_spi_dma_stop(im_spi_t *dev)
     (void)im_dma_stop(&dev->rx_dma);
 }
 
+static bool im_spi_dma_claim_finish(im_spi_t *dev, uint32_t done_mask, bool force)
+{
+    irq_flags_t irq_state;
+    bool claimed = false;
+
+    if (dev == NULL) {
+        return false;
+    }
+
+    local_irq_save(irq_state);
+    if ((dev->state == IM_SPI_STATE_BUSY) &&
+        ((dev->dma_done_mask & IM_SPI_DMA_FINISHING) == 0U)) {
+        dev->dma_done_mask |= done_mask;
+        if (force || ((dev->dma_required_mask != 0U) &&
+                      ((dev->dma_done_mask & dev->dma_required_mask) ==
+                       dev->dma_required_mask))) {
+            dev->dma_done_mask |= IM_SPI_DMA_FINISHING;
+            claimed = true;
+        }
+    }
+    local_irq_restore(irq_state);
+    return claimed;
+}
+
+static void im_spi_dma_try_finish(im_spi_t *dev, uint32_t done_mask)
+{
+    error_code_t status;
+
+    if (!im_spi_dma_claim_finish(dev, done_mask, false)) {
+        return;
+    }
+
+    (void)hal_spi_dma_request_config(&dev->hal_handle, 0U);
+    (void)im_dma_stop(&dev->tx_dma);
+    (void)im_dma_stop(&dev->rx_dma);
+
+    if (dev->config.manage_dma_cache &&
+        (dev->dma_rx_buf != NULL) && (dev->dma_rx_bytes != 0U)) {
+        sys_cache_data_invalidate_by_addr(dev->dma_rx_buf, dev->dma_rx_bytes);
+    }
+
+    status = im_spi_check_hw_error(dev);
+    im_spi_finish(dev, status);
+}
+
 static void im_spi_dma_callback(im_dma_t *dma, error_code_t status, void *user_ctx)
 {
     im_spi_t *dev = (im_spi_t *)user_ctx;
@@ -798,48 +890,37 @@ static void im_spi_dma_callback(im_dma_t *dma, error_code_t status, void *user_c
     }
 
     if (status != IM_OK) {
-        im_spi_dma_stop(dev);
-        im_spi_finish(dev, status);
+        if (im_spi_dma_claim_finish(dev, 0U, true)) {
+            im_spi_dma_stop(dev);
+            im_spi_finish(dev, status);
+        }
         return;
     }
 
     status = im_dma_get_state(dma, &dma_state);
     if (status != IM_OK) {
-        im_spi_dma_stop(dev);
-        im_spi_finish(dev, status);
+        if (im_spi_dma_claim_finish(dev, 0U, true)) {
+            im_spi_dma_stop(dev);
+            im_spi_finish(dev, status);
+        }
         return;
     }
     if (dma_state == IM_DMA_STATE_BUSY) {
         return;
     }
     if (dma_state != IM_DMA_STATE_READY) {
-        im_spi_dma_stop(dev);
-        im_spi_finish(dev, IM_ERR_IO);
+        if (im_spi_dma_claim_finish(dev, 0U, true)) {
+            im_spi_dma_stop(dev);
+            im_spi_finish(dev, IM_ERR_IO);
+        }
         return;
     }
 
     if (dma == &dev->tx_dma) {
-        dev->dma_done_mask |= IM_SPI_DMA_DONE_TX;
+        im_spi_dma_try_finish(dev, IM_SPI_DMA_DONE_TX);
     } else if (dma == &dev->rx_dma) {
-        dev->dma_done_mask |= IM_SPI_DMA_DONE_RX;
-    } else {
-        return;
+        im_spi_dma_try_finish(dev, IM_SPI_DMA_DONE_RX);
     }
-
-    if ((dev->dma_done_mask & IM_SPI_DMA_DONE_RX) == 0U) {
-        return;
-    }
-
-    (void)hal_spi_dma_request_config(&dev->hal_handle, 0U);
-    (void)im_dma_stop(&dev->tx_dma);
-
-    if (dev->config.manage_dma_cache &&
-        (dev->dma_rx_buf != NULL) && (dev->dma_rx_bytes != 0U)) {
-        sys_cache_data_invalidate_by_addr(dev->dma_rx_buf, dev->dma_rx_bytes);
-    }
-
-    status = im_spi_check_hw_error(dev);
-    im_spi_finish(dev, status);
 }
 
 static error_code_t im_spi_dma_release(im_dma_t *dma)
@@ -857,6 +938,8 @@ static error_code_t im_spi_dma_release(im_dma_t *dma)
 
 static error_code_t im_spi_dma_open(im_spi_t *dev)
 {
+    hal_dma_request_t rx_request;
+    hal_dma_request_t tx_request;
     uint32_t bytes_per_frame;
     error_code_t cleanup_ret;
     error_code_t ret;
@@ -866,8 +949,15 @@ static error_code_t im_spi_dma_open(im_spi_t *dev)
     }
 
     bytes_per_frame = im_spi_bytes_per_frame(dev->hal_handle.config.bits_per_word);
+    ret = hal_spi_dma_request_get(&dev->hal_handle,
+                                  (uint32_t)HAL_SPI_DMA_REQUEST_TX,
+                                  &tx_request);
+    if (ret != IM_OK) {
+        return ret;
+    }
+
     ret = im_dma_request(&dev->tx_dma,
-                         im_spi_tx_dma_request(&dev->hal_handle),
+                         tx_request,
                          im_spi_dma_bus_width(bytes_per_frame),
                          bytes_per_frame,
                          im_spi_dma_callback,
@@ -876,8 +966,16 @@ static error_code_t im_spi_dma_open(im_spi_t *dev)
         return ret;
     }
 
+    ret = hal_spi_dma_request_get(&dev->hal_handle,
+                                  (uint32_t)HAL_SPI_DMA_REQUEST_RX,
+                                  &rx_request);
+    if (ret != IM_OK) {
+        cleanup_ret = im_spi_dma_release(&dev->tx_dma);
+        return (cleanup_ret != IM_OK) ? cleanup_ret : ret;
+    }
+
     ret = im_dma_request(&dev->rx_dma,
-                         im_spi_rx_dma_request(&dev->hal_handle),
+                         rx_request,
                          im_spi_dma_bus_width(bytes_per_frame),
                          bytes_per_frame,
                          im_spi_dma_callback,
@@ -923,12 +1021,19 @@ static error_code_t im_spi_validate_dma_transfer(im_spi_t *dev,
     if ((dev == NULL) || (transfer == NULL) || (len_bytes_out == NULL)) {
         return IM_ERR_INVALID_PARAM;
     }
-    if ((transfer->frame_count == 0U) ||
-        (transfer->tx_buffer == NULL) || (transfer->rx_buffer == NULL)) {
+    if (transfer->frame_count == 0U) {
         return IM_ERR_INVALID_PARAM;
     }
-    if ((im_spi_dma_buffer_is_aligned(transfer->tx_buffer) == false) ||
-        (im_spi_dma_buffer_is_aligned(transfer->rx_buffer) == false)) {
+
+    if ((transfer->tx_buffer == NULL) || (transfer->rx_buffer == NULL)) {
+        return IM_ERR_INVALID_PARAM;
+    }
+    if ((transfer->tx_buffer != NULL) &&
+        !im_spi_dma_buffer_is_aligned(transfer->tx_buffer)) {
+        return IM_ERR_INVALID_PARAM;
+    }
+    if ((transfer->rx_buffer != NULL) &&
+        !im_spi_dma_buffer_is_aligned(transfer->rx_buffer)) {
         return IM_ERR_INVALID_PARAM;
     }
 
@@ -970,15 +1075,14 @@ static error_code_t im_spi_dma_transfer_start(im_spi_t *dev,
 
     ret = hal_spi_tx_dma_address_get(&dev->hal_handle, &tx_data_addr);
     if (ret != IM_OK) {
-        return ret;
+        goto fail;
     }
     ret = hal_spi_rx_dma_address_get(&dev->hal_handle, &rx_data_addr);
     if (ret != IM_OK) {
-        return ret;
+        goto fail;
     }
 
     request_frames = 1U;
-
     prefill_frames = im_spi_dma_prefill_frame_count(dev, transfer->frame_count);
     tx_dma_frames = transfer->frame_count - prefill_frames;
     tx_dma_bytes = tx_dma_frames * bytes_per_frame;
@@ -988,9 +1092,9 @@ static error_code_t im_spi_dma_transfer_start(im_spi_t *dev,
         dma_request_mask |= (uint32_t)HAL_SPI_DMA_REQUEST_TX;
     }
 
-    dev->dma_done_mask = 0U;
     dev->dma_rx_buf = rx_buf;
     dev->dma_rx_bytes = len_bytes;
+    dev->dma_required_mask = IM_SPI_DMA_DONE_RX;
 
     if (dev->config.manage_dma_cache) {
         sys_cache_data_clean_by_addr(tx_buf, len_bytes);
@@ -1001,7 +1105,7 @@ static error_code_t im_spi_dma_transfer_start(im_spi_t *dev,
                                    im_spi_encode_tx_dma_threshold(request_frames),
                                    im_spi_encode_rx_dma_threshold(request_frames));
     if (ret != IM_OK) {
-        return ret;
+        goto fail;
     }
 
     ret = im_spi_chip_select_set(dev, true);
@@ -1017,19 +1121,13 @@ static error_code_t im_spi_dma_transfer_start(im_spi_t *dev,
         }
     }
 
-    ret = im_dma_start(&dev->rx_dma,
-                       (const void *)rx_data_addr,
-                       rx_buf,
-                       (uint32_t)len_bytes);
+    ret = im_dma_start(&dev->rx_dma, (const void *)rx_data_addr, rx_buf, (uint32_t)len_bytes);
     if (ret != IM_OK) {
         goto fail;
     }
 
     if (tx_dma_frames != 0U) {
-        ret = im_dma_start(&dev->tx_dma,
-                           tx_dma_buf,
-                           (void *)tx_data_addr,
-                           (uint32_t)tx_dma_bytes);
+        ret = im_dma_start(&dev->tx_dma, tx_dma_buf, (void *)tx_data_addr, (uint32_t)tx_dma_bytes);
         if (ret != IM_OK) {
             goto fail;
         }
@@ -1048,9 +1146,11 @@ static error_code_t im_spi_dma_transfer_start(im_spi_t *dev,
     return IM_OK;
 
 fail:
-    (void)hal_spi_dma_request_config(&dev->hal_handle, 0U);
-    im_spi_dma_stop(dev);
-    im_spi_finish(dev, ret);
+    if (im_spi_dma_claim_finish(dev, 0U, true)) {
+        (void)hal_spi_dma_request_config(&dev->hal_handle, 0U);
+        im_spi_dma_stop(dev);
+        im_spi_finish(dev, ret);
+    }
     return ret;
 }
 
@@ -1194,6 +1294,11 @@ error_code_t im_spi_init(im_spi_t *dev, const im_spi_config_t *config)
                                         im_spi_irq_service);
         if (ret == IM_OK) {
             ret = hal_spi_callback_register(&dev->hal_handle,
+                                            HAL_SPI_CALLBACK_TX_READY,
+                                            im_spi_irq_service);
+        }
+        if (ret == IM_OK) {
+            ret = hal_spi_callback_register(&dev->hal_handle,
                                             HAL_SPI_CALLBACK_END,
                                             im_spi_irq_end);
         }
@@ -1272,6 +1377,9 @@ error_code_t im_spi_start(im_spi_t *dev, const im_spi_transfer_t *transfer)
 
 error_code_t im_spi_wait(im_spi_t *dev, uint32_t timeout_ms)
 {
+    uint64_t end_us;
+    int wait_ret;
+
     if (dev == NULL) {
         return IM_ERR_INVALID_PARAM;
     }
@@ -1281,8 +1389,15 @@ error_code_t im_spi_wait(im_spi_t *dev, uint32_t timeout_ms)
     }
 
     timeout_ms = im_spi_effective_timeout(timeout_ms);
-    if (os_thread_waiter_wait_timeout(&dev->waiter, timeout_ms) != 0) {
-        if (dev->state == IM_SPI_STATE_BUSY) {
+    end_us = sys_time_get_us() + (uint64_t)timeout_ms * 1000ULL;
+    do {
+        wait_ret = os_thread_waiter_wait_until(&dev->waiter, end_us);
+    } while ((wait_ret != 0) && (sys_time_get_us() < end_us));
+
+    if (wait_ret != 0) {
+        if ((dev->config.transfer_mode == IM_SPI_TRANSFER_DMA) ?
+            im_spi_dma_claim_finish(dev, 0U, true) :
+            (dev->state == IM_SPI_STATE_BUSY)) {
             im_spi_abort_active(dev);
             im_spi_finish(dev, IM_ERR_TIMEOUT);
             return IM_ERR_TIMEOUT;
@@ -1323,7 +1438,9 @@ error_code_t im_spi_deinit(im_spi_t *dev)
         return IM_ERR_INVALID_PARAM;
     }
 
-    if (dev->state == IM_SPI_STATE_BUSY) {
+    if ((dev->config.transfer_mode == IM_SPI_TRANSFER_DMA) ?
+        im_spi_dma_claim_finish(dev, 0U, true) :
+        (dev->state == IM_SPI_STATE_BUSY)) {
         im_spi_abort_active(dev);
         (void)hal_spi_irq_config(&dev->hal_handle, 0U);
         (void)hal_spi_dma_request_config(&dev->hal_handle, 0U);
@@ -1449,8 +1566,7 @@ error_code_t im_spi_get_last_status(const im_spi_t *dev)
     return dev->last_status;
 }
 
-error_code_t im_spi_get_clock_info(const im_spi_t *dev,
-                                   im_spi_clock_info_t *clock_info_out)
+error_code_t im_spi_get_clock_info(const im_spi_t *dev, im_spi_clock_info_t *clock_info_out)
 {
     if ((dev == NULL) || (clock_info_out == NULL)) {
         return IM_ERR_INVALID_PARAM;
@@ -1459,8 +1575,7 @@ error_code_t im_spi_get_clock_info(const im_spi_t *dev,
         return IM_ERR_NOT_READY;
     }
 
-    clock_info_out->module_clock_parent =
-        dev->hal_handle.config.module_clock_parent;
+    clock_info_out->module_clock_parent = dev->hal_handle.config.module_clock_parent;
     clock_info_out->module_clock_hz = dev->hal_handle.module_clock_hz;
     clock_info_out->sclk_hz = dev->hal_handle.actual_clock_hz;
     return IM_OK;

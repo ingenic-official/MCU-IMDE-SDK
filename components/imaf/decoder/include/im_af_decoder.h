@@ -10,6 +10,7 @@
 typedef enum {
     IM_AF_DECODER_TYPE_MP3 = 1,
     IM_AF_DECODER_TYPE_OPUS = 2,
+    IM_AF_DECODER_TYPE_APE = 3, /**< Monkey's Audio APE file decoder. */
 } im_af_decoder_type_t;
 
 typedef enum {
@@ -131,6 +132,19 @@ static inline int im_af_mp3_decoder_get_ops(const im_af_decoder_ops_t **ops_out)
 int im_af_opus_decoder_get_ops(const im_af_decoder_ops_t **ops_out);
 #else
 static inline int im_af_opus_decoder_get_ops(const im_af_decoder_ops_t **ops_out)
+{
+    if (ops_out == NULL) {
+        return IM_AF_ERR_INVALID_PARAM;
+    }
+    *ops_out = NULL;
+    return IM_AF_ERR_UNSUPPORTED;
+}
+#endif
+
+#if defined(CONFIG_IMAF_APE_DECODER)
+int im_af_ape_decoder_get_ops(const im_af_decoder_ops_t **ops_out);
+#else
+static inline int im_af_ape_decoder_get_ops(const im_af_decoder_ops_t **ops_out)
 {
     if (ops_out == NULL) {
         return IM_AF_ERR_INVALID_PARAM;

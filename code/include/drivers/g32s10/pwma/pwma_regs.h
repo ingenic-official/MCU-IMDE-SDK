@@ -17,8 +17,8 @@ extern "C" {
  * @brief G32S10 PWMA register layout.
  * @note PWMA converts PCM-style sample data into a pulse-width waveform. The
  *       block exposes local format/timing controls, a software-update trigger,
- *       status and interrupt flags, DMA input data, volume adjustment, and
- *       software reset controls.
+ *       status and interrupt flags, DMA input data, and software reset
+ *       controls. Offset 0x01C is reserved in the current register map.
  */
 struct pwma_regs {
     __IO uint32_t audio_con;         /**< 0x000 Format, DMA, counter, and prescale control. */
@@ -28,7 +28,7 @@ struct pwma_regs {
     __IO uint32_t audio_th;          /**< 0x010 Waveform period count threshold. */
     __IO uint32_t audio_high;        /**< 0x014 High level count threshold register. */
     __IO uint32_t dma_data;          /**< 0x018 Sample input register for DMA writes. */
-    __IO uint32_t audio_volume;      /**< 0x01C Volume direction and gain control. */
+    uint32_t reserved_01c;           /**< 0x01C Reserved. */
     __IO uint32_t soft_reset;        /**< 0x020 Low-active software reset trigger. */
     __IO uint32_t soft_reset_status; /**< 0x024 Low-active software reset status flag. */
 };
@@ -128,16 +128,6 @@ typedef struct pwma_regs pwma_regs_t;
  */
 #define PWMA_DMA_DATA_SHIFT               0U
 #define PWMA_DMA_DATA_MASK                ((uint32_t)(0xFFFFFFFFUL << PWMA_DMA_DATA_SHIFT))
-
-/**
- * @brief AUDIO_VOLUME (0x01C) direction and gain field masks.
- * @note DOWN selects volume decrease versus increase; GAIN carries the 8-bit
- *       gain step value.
- */
-#define PWMA_AUDIO_VOLUME_DOWN_SHIFT      8U
-#define PWMA_AUDIO_VOLUME_DOWN_MASK       ((uint32_t)(1UL << PWMA_AUDIO_VOLUME_DOWN_SHIFT))
-#define PWMA_AUDIO_VOLUME_GAIN_SHIFT      0U
-#define PWMA_AUDIO_VOLUME_GAIN_MASK       ((uint32_t)(0xFFUL << PWMA_AUDIO_VOLUME_GAIN_SHIFT))
 
 /**
  * @brief SOFT_RESET (0x020) low-active software reset control.

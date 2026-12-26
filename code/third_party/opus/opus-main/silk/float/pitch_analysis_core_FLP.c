@@ -90,7 +90,7 @@ opus_int silk_pitch_analysis_core_FLP(      /* O    Voicing estimate: 0 voiced, 
     opus_val32 xcorr[ PE_MAX_LAG_MS * 4 - PE_MIN_LAG_MS * 4 + 1 ];
     silk_float CC[ PE_NB_CBKS_STAGE2_EXT ];
     const silk_float *target_ptr, *basis_ptr;
-    double    cross_corr, normalizer, energy, energy_tmp;
+    silk_accum cross_corr, normalizer, energy, energy_tmp;
     opus_int   d_srch[ PE_D_SRCH_LENGTH ];
     opus_int16 d_comp[ (PE_MAX_LAG >> 1) + 5 ];
     opus_int   length_d_srch, length_d_comp;
@@ -200,8 +200,8 @@ opus_int silk_pitch_analysis_core_FLP(      /* O    Voicing estimate: 0 voiced, 
 
             /* Add contribution of new sample and remove contribution from oldest sample */
             normalizer +=
-                basis_ptr[ 0 ] * (double)basis_ptr[ 0 ] -
-                basis_ptr[ sf_length_8kHz ] * (double)basis_ptr[ sf_length_8kHz ];
+                basis_ptr[ 0 ] * (silk_accum)basis_ptr[ 0 ] -
+                basis_ptr[ sf_length_8kHz ] * (silk_accum)basis_ptr[ sf_length_8kHz ];
             C[ 0 ][ d ] += (silk_float)( 2 * cross_corr / normalizer );
         }
         /* Update target pointer */
@@ -287,7 +287,7 @@ opus_int silk_pitch_analysis_core_FLP(      /* O    Voicing estimate: 0 voiced, 
         target_ptr = &frame_8kHz[ PE_LTP_MEM_LENGTH_MS * 8 ];
     }
     for( k = 0; k < nb_subfr; k++ ) {
-        energy_tmp = silk_energy_FLP( target_ptr, sf_length_8kHz ) + 1.0;
+        energy_tmp = silk_energy_FLP( target_ptr, sf_length_8kHz ) + SILK_ACCUM_CONST(1.0);
         for( j = 0; j < length_d_comp; j++ ) {
             d = d_comp[ j ];
             basis_ptr = target_ptr - d;
@@ -430,16 +430,16 @@ opus_int silk_pitch_analysis_core_FLP(      /* O    Voicing estimate: 0 voiced, 
         }
 
         target_ptr = &frame[ PE_LTP_MEM_LENGTH_MS * Fs_kHz ];
-        energy_tmp = silk_energy_FLP( target_ptr, nb_subfr * sf_length ) + 1.0;
+        energy_tmp = silk_energy_FLP( target_ptr, nb_subfr * sf_length ) + SILK_ACCUM_CONST(1.0);
         for( d = start_lag; d <= end_lag; d++ ) {
             for( j = 0; j < nb_cbk_search; j++ ) {
-                cross_corr = 0.0;
+                cross_corr = SILK_ACCUM_CONST(0.0);
                 energy = energy_tmp;
                 for( k = 0; k < nb_subfr; k++ ) {
                     cross_corr += cross_corr_st3[ k ][ j ][ lag_counter ];
                     energy     +=   energies_st3[ k ][ j ][ lag_counter ];
                 }
-                if( cross_corr > 0.0 ) {
+                if( cross_corr > SILK_ACCUM_CONST(0.0) ) {
                     CCmax_new = (silk_float)( 2 * cross_corr / energy );
                     /* Reduce depending on flatness of contour */
                     CCmax_new *= 1.0f - contour_bias * j;
@@ -566,7 +566,7 @@ static void silk_P_Ana_calc_energy_st3(
 )
 {
     const silk_float *target_ptr, *basis_ptr;
-    double    energy;
+    silk_accum energy;
     opus_int   k, i, j, lag_counter;
     opus_int   nb_cbk_search, delta, idx, cbk_size, lag_diff;
     silk_float scratch_mem[ SCRATCH_SIZE ];
@@ -594,20 +594,20 @@ static void silk_P_Ana_calc_energy_st3(
 
         /* Calculate the energy for first lag */
         basis_ptr = target_ptr - ( start_lag + matrix_ptr( Lag_range_ptr, k, 0, 2 ) );
-        energy = silk_energy_FLP( basis_ptr, sf_length ) + 1e-3;
-        silk_assert( energy >= 0.0 );
+        energy = silk_energy_FLP( basis_ptr, sf_length ) + SILK_ACCUM_CONST(1e-3);
+        silk_assert( energy >= SILK_ACCUM_CONST(0.0) );
         scratch_mem[lag_counter] = (silk_float)energy;
         lag_counter++;
 
         lag_diff = ( matrix_ptr( Lag_range_ptr, k, 1, 2 ) -  matrix_ptr( Lag_range_ptr, k, 0, 2 ) + 1 );
         for( i = 1; i < lag_diff; i++ ) {
             /* remove part outside new window */
-            energy -= basis_ptr[sf_length - i] * (double)basis_ptr[sf_length - i];
-            silk_assert( energy >= 0.0 );
+            energy -= basis_ptr[sf_length - i] * (silk_accum)basis_ptr[sf_length - i];
+            silk_assert( energy >= SILK_ACCUM_CONST(0.0) );
 
             /* add part that comes into window */
-            energy += basis_ptr[ -i ] * (double)basis_ptr[ -i ];
-            silk_assert( energy >= 0.0 );
+            energy += basis_ptr[ -i ] * (silk_accum)basis_ptr[ -i ];
+            silk_assert( energy >= SILK_ACCUM_CONST(0.0) );
             silk_assert( lag_counter < SCRATCH_SIZE );
             scratch_mem[lag_counter] = (silk_float)energy;
             lag_counter++;

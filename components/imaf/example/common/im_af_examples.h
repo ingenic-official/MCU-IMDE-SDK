@@ -40,6 +40,14 @@ int im_af_example_play_mp3_file(void);
  */
 int im_af_example_play_opus_file(void);
 /**
+ * @brief Play an APE file through the Player's decoder with PCM conversion enabled.
+ * @return 0 on success, or a negative IM_AF error code on failure.
+ * @note Requires the MediaTek APE decoder, decoder capability, and format
+ *       conversion. The example reads /mscblk1p0/music.ape and converts to
+ *       16 kHz mono S16LE Player output.
+ */
+int im_af_example_play_ape_file(void);
+/**
  * @brief Feed a standard Ogg Opus file through the Player stream API.
  * @return 0 on success, or a negative IM_AF error code on failure.
  * @note Standalone blocking example; call from task context with no other

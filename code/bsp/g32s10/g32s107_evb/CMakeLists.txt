@@ -20,18 +20,24 @@ if(CONFIG_MIDDLEWARE_SFC)
     list(APPEND _board_requires im_sfc_device)
 endif()
 
-# Dual GC0308 DVP sockets: CIM0 on I2C1 and CIM1 on I2C2, sharing CAM_PWR.
-if(CONFIG_DEVICE_SENSOR_GC0308_DVP)
+# DVP sockets share CAM_PWR; CIM0 needs the D-PHY RX pads in TTL mode.
+if(CONFIG_DEVICE_SENSOR_GC0308_DVP OR CONFIG_DEVICE_SENSOR_TC6036_DVP)
     list(APPEND _board_sources
         "${CMAKE_CURRENT_LIST_DIR}/board_camera.c")
-    list(APPEND _board_requires im_i2c im_camera)
+    list(APPEND _board_requires im_i2c im_camera g32s10_csi g32s10_cpm)
+endif()
+# The board picks the fitted sensor's ops, so it needs that driver's header.
+if(CONFIG_DEVICE_SENSOR_TC6036_DVP)
+    list(APPEND _board_requires dev_tc6036)
+elseif(CONFIG_DEVICE_SENSOR_GC0308_DVP)
+    list(APPEND _board_requires dev_gc0308)
 endif()
 
 # MIPI DSI panel: pin binding, DPU framebuffer registration
 # and backlight. The panel power sequencing stays in the panel driver.
 if(CONFIG_MIDDLEWARE_FB AND (CONFIG_DEVICE_LCD_TFT050_V30A05T OR
                             CONFIG_DEVICE_LCD_ST7102 OR
-                            CONFIG_DEVICE_LCD_FW070TFT_V40M12))
+                            CONFIG_DEVICE_LCD_FW070TFT_V40M12 OR CONFIG_DEVICE_LCD_FL7707N))
     list(APPEND _board_sources
         "${CMAKE_CURRENT_LIST_DIR}/board_lcd.c")
     list(APPEND _board_requires im_fb dev_lcd)

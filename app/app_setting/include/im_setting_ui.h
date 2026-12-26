@@ -22,6 +22,7 @@
 #include "ui_common.h"
 #include "ui_config.h"
 #include "ui_language_setting.h"
+#include "ui_theme_style.h"
 
 #define UI_SETTING_HEADER_HEIGHT 50
 #define UI_SETTING_BAR_COLOR 0x77E6FF
@@ -95,6 +96,19 @@ lv_obj_t *im_setting_ui_create_subpage(lv_obj_t *parent, int page_index, const c
  * @param obj Root of the subtree to process
  */
 void im_setting_ui_center_text(lv_obj_t *obj);
+
+#if UI_LANDSCAPE_PANEL_UI
+#ifdef CONFIG_APPLICATION_LANGUAGE_EN
+#define SETTING_PANEL_TEXT(zh, en) en
+#else
+#define SETTING_PANEL_TEXT(zh, en) zh
+#endif
+
+/* Apply the active palette to legacy settings widgets, including late rows. */
+void im_setting_ui_apply_theme(lv_obj_t *obj);
+void im_setting_ui_theme_choices_create(lv_obj_t *parent);
+void im_setting_ui_media_volume_create(lv_obj_t *parent);
+#endif
 
 /**
  * @brief Create the network settings sub-page

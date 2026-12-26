@@ -56,6 +56,14 @@ void os_start_scheduler(void);
 void os_end_scheduler(void);
 
 /**
+ * @brief Disarm the scheduler tick timer before CPU sleep.
+ * @note Call with the timer interrupt disabled. This does not suspend task
+ *       scheduling or compensate ticks elapsed while the timer is stopped.
+ *       Bare-metal backends treat this as a no-op.
+ */
+void os_suspend_scheduler_timer(void);
+
+/**
  * @brief Reinitialize the scheduler tick source after CPU power resume.
  * @note Call before enabling interrupts when resume jumps back into a
  *       pre-suspend context. Bare-metal backends treat this as a no-op.
@@ -107,6 +115,16 @@ void os_enable_preempt(void);
  * @return 1 when preemption is disabled, otherwise 0.
  */
 int os_preempt_is_disabled(void);
+
+/**
+ * @brief Query whether the caller is in normal task context.
+ * @return 1 from a running task outside interrupt handlers and OS critical
+ *         sections, with preemption and local CPU interrupts enabled. Otherwise
+ *         returns 0. Bare-metal backends always return 0.
+ * @note Directly masking local CPU interrupts, for example with
+ *       local_irq_save(), also makes this function return 0.
+ */
+int os_is_normal_task_context(void);
 
 /** Stop the secondary core when supported by platform. */
 void os_stop_other_cpu(void);

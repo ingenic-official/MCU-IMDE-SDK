@@ -49,8 +49,7 @@ int im_af_player_backend_write(im_af_player_backend_t *backend, const void *data
  * @param backend Backend handle.
  * @param timeout_ms Maximum drain wait in milliseconds.
  * @return IM_AF_OK when drained/stopped, or an im_af_err_t value on failure.
- * @note After the last PCM write, hands AIC to keepalive before waiting for
- *       PWMA. Queued reference samples are preserved when LOOP is running.
+ * @note With keepalive, waits for the PCM tail while both transports keep running.
  *       Without LOOP, TX remains unchanged until the final stop. Call from the
  *       playback worker with no concurrent backend writes or lifecycle calls.
  */
@@ -66,6 +65,7 @@ int im_af_player_backend_start(im_af_player_backend_t *backend);
  * @param backend Backend handle.
  * @param mode Stop policy.
  * @return IM_AF_OK on success, or an im_af_err_t value on failure.
+ * @note Keepalive preserves both transports and already queued PCM.
  */
 int im_af_player_backend_stop(im_af_player_backend_t *backend, im_af_stream_stop_mode_t mode);
 /**
@@ -77,6 +77,7 @@ int im_af_player_backend_stop(im_af_player_backend_t *backend, im_af_stream_stop
  * @param period_time_ms Backend service period supplied by the player.
  * @param[out] backend_out Receives the allocated backend handle.
  * @return IM_AF_OK on success, or an im_af_err_t value on failure.
+ * @note If cleanup is pending on failure, close the returned partial handle.
  */
 int im_af_player_backend_open(const im_af_pcm_format_t *format,
                               bool use_aic_path,

@@ -34,6 +34,41 @@ static lv_obj_t *s_wifi_info_page;
 static lv_obj_t *s_wifi_label;
 static lv_obj_t *s_ok_btn;
 
+#if UI_LANDSCAPE_PANEL_UI
+static lv_obj_t *s_wifi_summary;
+
+static void im_setting_ui_net_refresh_summary(void)
+{
+    im_setting_wifi_link_info_t link;
+    const char *status = UI_SETTING_WIFI_NOT_CONNECTED;
+
+    if (s_wifi_summary == NULL) {
+        return;
+    }
+    if (!im_setting_wifi_ready()) {
+        status = UI_SETTING_WIFI_UNAVAILABLE;
+    } else if (!im_setting_wifi_enabled()) {
+        status = UI_SETTING_WIFI_OFF;
+    } else if (im_setting_wifi_get_link_info(&link) == 0 && link.connected) {
+        status = link.ssid[0] != '\0' ? link.ssid : UI_SETTING_WIFI_CONNECTED;
+    }
+    lv_label_set_text(s_wifi_summary, status);
+}
+
+static void im_setting_ui_net_summary_deleted(lv_event_t *e)
+{
+    (void)e;
+    s_wifi_summary = NULL;
+}
+
+void im_setting_ui_net_bind_summary(lv_obj_t *label)
+{
+    s_wifi_summary = label;
+    lv_obj_add_event_cb(label, im_setting_ui_net_summary_deleted, LV_EVENT_DELETE, NULL);
+    im_setting_ui_net_refresh_summary();
+}
+#endif
+
 /* Scan snapshot owned by the UI: the module never hands out a pointer into its
  * internal storage, the UI pulls the list into its own buffer. */
 static im_setting_wifi_ap_t s_scan_results[IM_SETTING_WIFI_MAX_SCAN_RESULTS];
@@ -318,15 +353,11 @@ static void im_setting_ui_net_wifi_ok_cb(lv_event_t *e)
     }
 }
 
-static void im_setting_ui_net_refresh_btn_event_cb(lv_event_t *e)
+static void im_setting_ui_net_start_scan(void)
 {
-    lv_obj_t *btn;
     bool section_valid;
 
-    btn = lv_event_get_target(e);
-
     if (s_refresh_spinner_obj != NULL) {
-        IM_LOGE("refresh spinner already exists");
         return;
     }
 
@@ -334,9 +365,9 @@ static void im_setting_ui_net_refresh_btn_event_cb(lv_event_t *e)
         lv_obj_clean(s_wifi_list);
     }
 
-    jz_lv_apply_style_by_name(btn, "REFRESH_BTN_CLICK", s_setting_net_style_d,
-                              JZ_LV_ARRAY_SIZE(s_setting_net_style_d));
-    lv_obj_add_state(btn, LV_STATE_DISABLED);
+    if (s_refresh_btn != NULL && lv_obj_is_valid(s_refresh_btn)) {
+        lv_obj_add_state(s_refresh_btn, LV_STATE_DISABLED);
+    }
 
     section_valid = (s_wifi_list_section != NULL) && lv_obj_is_valid(s_wifi_list_section);
     if (section_valid) {
@@ -346,6 +377,12 @@ static void im_setting_ui_net_refresh_btn_event_cb(lv_event_t *e)
     }
 
     im_setting_ui_net_wifi_send_simple_cmd(IM_SETTING_WIFI_SER_CMD_SCAN);
+}
+
+static void im_setting_ui_net_refresh_btn_event_cb(lv_event_t *e)
+{
+    (void)e;
+    im_setting_ui_net_start_scan();
 }
 
 static void im_setting_ui_net_wifi_name_click_cb(lv_event_t *e)
@@ -374,6 +411,11 @@ static void im_setting_ui_net_wifi_name_click_cb(lv_event_t *e)
     if (popup == NULL) {
         IM_LOGE("create wifi password popup failed");
     }
+#if UI_LANDSCAPE_PANEL_UI
+    else {
+        im_setting_ui_apply_theme(popup);
+    }
+#endif
 }
 
 static void im_setting_ui_net_wifi_switch_event_cb(lv_event_t *e)
@@ -454,39 +496,18 @@ static bool s_net_scan_requested = false;
 
 void im_setting_ui_net_page_enter(void)
 {
+    if (s_net_scan_requested || !im_setting_wifi_enabled() || !im_setting_wifi_ready()) {
+        return;
+    }
+#if !UI_LANDSCAPE_PANEL_UI
     im_setting_wifi_link_info_t link_info;
-    int ret;
-
-    if (s_net_scan_requested) {
+    if (im_setting_wifi_get_link_info(&link_info) != 0 || link_info.connected) {
         return;
     }
+#endif
+
     s_net_scan_requested = true;
-
-    /* Nothing to scan with Wi-Fi off or with a link already up. */
-    if (!im_setting_wifi_enabled()) {
-        return;
-    }
-    ret = im_setting_wifi_get_link_info(&link_info);
-    if (ret != 0) {
-        return;
-    }
-    if (link_info.connected) {
-        return;
-    }
-
-    IM_LOGI("network page entered, start scan");
-    if ((s_wifi_list != NULL) && lv_obj_is_valid(s_wifi_list)) {
-        lv_obj_clean(s_wifi_list);
-    }
-    if (s_refresh_spinner_obj == NULL) {
-        if ((s_wifi_list_section != NULL) && lv_obj_is_valid(s_wifi_list_section)) {
-            im_setting_ui_net_create_refresh_spinner(s_wifi_list_section);
-        }
-    }
-    if ((s_refresh_btn != NULL) && lv_obj_is_valid(s_refresh_btn)) {
-        lv_obj_add_state(s_refresh_btn, LV_STATE_DISABLED);
-    }
-    im_setting_ui_net_wifi_send_simple_cmd(IM_SETTING_WIFI_SER_CMD_SCAN);
+    im_setting_ui_net_start_scan();
 }
 
 static lv_obj_t *im_setting_ui_net_create_wifi(void)
@@ -653,6 +674,12 @@ static lv_obj_t *im_setting_ui_net_create_wifi_info(lv_obj_t *parent)
     return s_wifi_info_page;
 }
 
+static void im_setting_ui_net_refresh_spinner_deleted(lv_event_t *e)
+{
+    (void)e;
+    s_refresh_spinner_obj = NULL;
+}
+
 static lv_obj_t *im_setting_ui_net_create_refresh_spinner(lv_obj_t *parent)
 {
     lv_obj_t *refresh_spinner;
@@ -666,6 +693,8 @@ static lv_obj_t *im_setting_ui_net_create_refresh_spinner(lv_obj_t *parent)
         IM_LOGE("create refresh spinner container failed");
         return NULL;
     }
+    lv_obj_add_event_cb(s_refresh_spinner_obj, im_setting_ui_net_refresh_spinner_deleted,
+                        LV_EVENT_DELETE, NULL);
     jz_lv_apply_style_by_name(s_refresh_spinner_obj, "REFRESH_SPINNER_SECTION",
                               s_setting_net_style_d,
                               JZ_LV_ARRAY_SIZE(s_setting_net_style_d));
@@ -678,6 +707,9 @@ static lv_obj_t *im_setting_ui_net_create_refresh_spinner(lv_obj_t *parent)
     }
     jz_lv_apply_style_by_name(refresh_spinner, "REFRESH_SPINNER", s_setting_net_style_d,
                               JZ_LV_ARRAY_SIZE(s_setting_net_style_d));
+#if UI_LANDSCAPE_PANEL_UI
+    im_setting_ui_apply_theme(s_refresh_spinner_obj);
+#endif
 
     return parent;
 }
@@ -868,6 +900,9 @@ static void im_setting_ui_net_create_wifi_list(const char *ssid, const char *act
         IM_LOGE("add wifi list button failed");
     } else {
         lv_obj_add_event_cb(btn, im_setting_ui_net_wifi_name_click_cb, LV_EVENT_CLICKED, NULL);
+#if UI_LANDSCAPE_PANEL_UI
+        im_setting_ui_apply_theme(btn);
+#endif
     }
 
     lv_port_lvgl_mutex_unlock();
@@ -1100,6 +1135,11 @@ void im_setting_ui_net_msg_handler(const im_hmi_msg_t *msg)
     case IM_SETTING_WIFI_UI_CMD_SWITCHING_NETWORK:
         im_setting_ui_net_clear_connect_bar();
         lv_port_lvgl_mutex_lock();
+#if UI_LANDSCAPE_PANEL_UI
+        if (s_wifi_summary != NULL) {
+            lv_label_set_text(s_wifi_summary, UI_SETTING_WIFI_SWITCHING);
+        }
+#endif
         im_status_bar_update_net_status();
         lv_port_lvgl_mutex_unlock();
         break;
@@ -1118,6 +1158,9 @@ void im_setting_ui_net_msg_handler(const im_hmi_msg_t *msg)
         }
 
         lv_port_lvgl_mutex_lock();
+#if UI_LANDSCAPE_PANEL_UI
+        im_setting_ui_net_refresh_summary();
+#endif
         im_status_bar_update_net_status();
         lv_port_lvgl_mutex_unlock();
         break;
@@ -1155,6 +1198,11 @@ void im_setting_ui_net_msg_handler(const im_hmi_msg_t *msg)
 
         im_setting_ui_net_clear_wifi_list();
         im_setting_ui_net_clear_refresh_spinner();
+#if UI_LANDSCAPE_PANEL_UI
+        lv_port_lvgl_mutex_lock();
+        im_setting_ui_net_refresh_summary();
+        lv_port_lvgl_mutex_unlock();
+#endif
         for (i = 0; i < ap_count; i++) {
             im_setting_ui_net_create_wifi_list(aps[i].ssid, active_ssid);
         }
@@ -1182,6 +1230,9 @@ void im_setting_ui_net_msg_handler(const im_hmi_msg_t *msg)
         im_setting_ui_net_update_wifi_status(success, ssid, error);
 
         lv_port_lvgl_mutex_lock();
+#if UI_LANDSCAPE_PANEL_UI
+        im_setting_ui_net_refresh_summary();
+#endif
         im_status_bar_update_net_status();
         lv_port_lvgl_mutex_unlock();
         break;

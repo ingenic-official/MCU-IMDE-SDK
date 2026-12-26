@@ -269,7 +269,7 @@ uint32_t mbedtls_recv_response(mbedtls_ssl_context *ssl, uint8_t *response, uint
                 UTIL_LOG_I("more");
                 continue;
             } else if (*err == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-                UTIL_LOG_E("MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY");
+                UTIL_LOG_I("MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY");
                 return 0;
             } else if (*err < 0) {
                 UTIL_LOG_E("mbedtls_ssl_read err -0x%04x", (uint32_t)-*err);

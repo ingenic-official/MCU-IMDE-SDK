@@ -7,7 +7,6 @@
 
 #include <stdint.h>
 
-#include "im_step_motor.h"
 #include "smart_track_motor.h"
 
 /** INI file holding the customer motor configuration; it lives on the mounted
@@ -19,6 +18,8 @@
 /** Accepted TCU period range, in microseconds. */
 #define MOTOR_CFG_TCU_PERIOD_MIN    1U
 #define MOTOR_CFG_TCU_PERIOD_MAX    0xffffU
+/** Legacy normalized PWM scale used only to validate INI percentages. */
+#define MOTOR_CFG_DUTY_SCALE_MAX    65535U
 
 /**
  * @brief Control level derived from the target width.
@@ -117,6 +118,8 @@ typedef struct {
     float hold_duty;
     /** TCU interrupts used to build the coil current before stepping. */
     uint8_t precharge_ticks;
+    /** Manual pan period per logical step in us (`manual_speed`); defaults to slow_speed. */
+    uint16_t manual_period_us;
 } motor_driver_config_t;
 
 /**

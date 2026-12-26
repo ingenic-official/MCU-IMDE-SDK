@@ -148,6 +148,22 @@ def complete_words(words: list[str], current: str) -> list[str]:
         ]
     if subcommand == "properties" and previous == "--prefix":
         return complete_kind("property", current)
+    if subcommand == "edit-spl":
+        if previous in {
+            "--input", "-i", "--output", "-o", "--cpu-freq",
+            "--divider", "--smp", "--ce",
+            "--timing", "--descriptor", "--field",
+        }:
+            return []
+        return [
+            option
+            for option in (
+                "--input", "-i", "--output", "-o", "--cpu-freq",
+                "--divider", "--smp", "--ce",
+                "--timing", "--descriptor", "--field", "--force", "--json", "--help", "-h",
+            )
+            if _startswith(option, current)
+        ]
     if subcommand == "fs":
         fs_words = words[subcommand_index + 1 :]
         if not fs_words or (len(fs_words) == 1 and current != ""):

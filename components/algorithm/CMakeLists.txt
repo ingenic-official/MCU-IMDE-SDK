@@ -51,10 +51,13 @@ endif()
 
 # ---- TNPU audio algorithm modules -------------------------------------------
 if(CONFIG_COMPONENT_ALGORITHM_KWS)
+    set(_kws_dir "${_algo}/TNPU/kws")
+    # App consumers use these paths for the per-source include and model staging.
+    set(IMDE_KWS_INCLUDE_DIR "${_kws_dir}/include")
+    set(IMDE_KWS_MODEL_DIR "${_kws_dir}/model")
     imde_component_register(NAME algorithm_kws
-        LIBS
-            "${_algo}/TNPU/kws/lib/libkws.a"
-        INCLUDE_DIRS "${_algo}/TNPU/kws/include"
+        LIBS "${_kws_dir}/lib/libkws.a"
+        INCLUDE_DIRS "${IMDE_KWS_INCLUDE_DIR}"
         REQUIRES algorithm_public)
 endif()
 

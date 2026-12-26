@@ -12,6 +12,7 @@ struct im_af_player_backend {
     imaf_stream_t *aic_playback_stream;
     bool pwma_started;
     bool aic_playback_started;
+    bool keepalive;
     uint32_t period_frames;
 };
 
@@ -53,6 +54,9 @@ int im_af_player_backend_write(im_af_player_backend_t *backend, const void *data
     if (!backend->pwma_started) {
         IM_LOGE("im_af backend: write before start");
         return IM_AF_ERR_BAD_STATE;
+    }
+    if (backend->keepalive) {
+        return im_af_device_playback_keepalive_write(backend->pwma_stream, data, frames, timeout_ms);
     }
 
     pwma_frames = im_af_device_write(backend->pwma_stream, data,
@@ -99,20 +103,14 @@ int im_af_player_backend_write(im_af_player_backend_t *backend, const void *data
     return pwma_frames;
 }
 
-/* No more PCM will be written. Append silence behind the reference tail before
- * waiting for PWMA, whose completion timing can differ from AIC TX. */
+/* Flush the last PCM of ordinary playback before waiting for PWMA. */
 static int im_af_player_backend_drain_begin(im_af_player_backend_t *backend)
 {
     int ret;
 
     if (backend->aic_playback_started) {
         ret = im_af_device_flush(backend->aic_playback_stream);
-        if (ret == IM_AF_OK) {
-            ret = im_af_device_playback_drain_begin(backend->aic_playback_stream);
-            if (ret != IM_AF_OK) {
-                return ret;
-            }
-        } else if (ret != IM_AF_ERR_NOT_READY) {
+        if (ret != IM_AF_OK && ret != IM_AF_ERR_NOT_READY) {
             return ret;
         }
     }
@@ -130,6 +128,9 @@ int im_af_player_backend_drain(im_af_player_backend_t *backend, uint32_t timeout
 
     if (backend == NULL || backend->pwma_stream == NULL) {
         return IM_AF_ERR_INVALID_PARAM;
+    }
+    if (backend->keepalive) {
+        return im_af_device_playback_keepalive_drain(backend->pwma_stream, timeout_ms);
     }
 
     ret = im_af_player_backend_drain_begin(backend);
@@ -154,6 +155,11 @@ int im_af_player_backend_start(im_af_player_backend_t *backend)
         return IM_AF_ERR_INVALID_PARAM;
     }
     if (backend->pwma_started) {
+        return IM_AF_OK;
+    }
+    if (backend->keepalive) {
+        backend->pwma_started = true;
+        backend->aic_playback_started = true;
         return IM_AF_OK;
     }
     ret = im_af_device_start(backend->pwma_stream);
@@ -182,6 +188,11 @@ int im_af_player_backend_stop(im_af_player_backend_t *backend, im_af_stream_stop
 
     if (backend == NULL || backend->pwma_stream == NULL) {
         return IM_AF_ERR_INVALID_PARAM;
+    }
+    if (backend->keepalive) {
+        backend->pwma_started = false;
+        backend->aic_playback_started = false;
+        return IM_AF_OK;
     }
     if (backend->aic_playback_started) {
         backend->aic_playback_started = false;
@@ -245,12 +256,6 @@ int im_af_player_backend_open(const im_af_pcm_format_t *format,
         free(backend);
         return ret;
     }
-    ret = im_af_device_open(&cfg, &backend->pwma_stream);
-    if (ret != IM_AF_OK) {
-        IM_LOGE("im_af backend: open PWMA failed ret=%d", ret);
-        free(backend);
-        return ret;
-    }
     if (use_aic_path) {
         /* The device layer owns the AIC playback stream; acquire it for this
          * playback session instead of opening a private one. */
@@ -258,15 +263,42 @@ int im_af_player_backend_open(const im_af_pcm_format_t *format,
         ret = im_af_device_playback_acquire(&cfg, &backend->aic_playback_stream);
         if (ret != IM_AF_OK) {
             IM_LOGE("im_af backend: acquire AIC playback failed ret=%d", ret);
-            im_af_device_close(backend->pwma_stream);
             free(backend);
             return ret;
         }
         IM_LOGD("im_af player backend: pwma=%s aic-playback=shared",
                 pwma.name);
+        cfg.role = IM_AF_AUDIO_DEVICE_PWMA;
+        ret = im_af_device_playback_keepalive_acquire(backend->aic_playback_stream,
+                                                      &backend->pwma_stream);
+        if (ret == IM_AF_OK) {
+            backend->keepalive = true;
+        } else if (ret != IM_AF_ERR_UNSUPPORTED) {
+            goto cleanup;
+        }
+    }
+    if (!backend->keepalive) {
+        ret = im_af_device_open(&cfg, &backend->pwma_stream);
+        if (ret != IM_AF_OK) {
+            IM_LOGE("im_af backend: open PWMA failed ret=%d", ret);
+            goto cleanup;
+        }
     }
     *backend_out = backend;
     return IM_AF_OK;
+
+cleanup:
+    if (backend->aic_playback_stream != NULL) {
+        int release_ret = im_af_device_playback_release(backend->aic_playback_stream);
+
+        if (release_ret != IM_AF_OK) {
+            /* Match the API's close-retry contract on a partial open. */
+            *backend_out = backend;
+            return release_ret;
+        }
+    }
+    free(backend);
+    return ret;
 }
 
 int im_af_player_backend_close(im_af_player_backend_t *backend)
@@ -275,6 +307,13 @@ int im_af_player_backend_close(im_af_player_backend_t *backend)
 
     if (backend == NULL) {
         return IM_AF_OK;
+    }
+    if (backend->keepalive && backend->pwma_stream != NULL) {
+        ret = im_af_device_playback_keepalive_release(backend->pwma_stream);
+        if (ret != IM_AF_OK) {
+            return ret;
+        }
+        backend->pwma_stream = NULL;
     }
     if (backend->aic_playback_stream != NULL) {
         ret = im_af_device_playback_release(backend->aic_playback_stream);

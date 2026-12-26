@@ -1,15 +1,15 @@
 /*
- * V1 retention recovery stub.
+ * V1 retention-control and recovery helpers.
  *
- * Runs from the retained V1 SRAM image immediately after HP power-on reset.
- * Follows the 3.4.7 flow after BootROM has restored V0/RTC clocks:
- *   (5) re-initialize the PSRAM controller and enter half-sleep,
- *   (6) clear AON_RETENTION (PSRAM IO out of retention),
- *   (7) exit half-sleep,
- * then jump through AON_SWC2 to restore the saved V1 CPU context. This path
- * intentionally bypasses the normal SPL/cold-boot entry. Direct register
- * access is required here because the normal runtime, stack, and HAL state do
- * not exist yet; regular PM paths must use the AON/CPM HAL interfaces.
+ * The entry helper runs from retained SRAM on V1 after the LP/RT clock switch.
+ * The recovery path runs from the retained V0 SRAM image on the V1 core after
+ * HP power-on reset; BootROM enters through AON_SWC1 without restoring the CPM
+ * clock tree. Recovery restores the PLL/divider and PSRAM controller state,
+ * clears AON_RETENTION, exits PSRAM half-sleep, then jumps through AON_SWC2 to
+ * restore the saved V1 CPU context. This path intentionally bypasses the
+ * normal SPL/cold-boot entry. Direct register access is required here because
+ * the normal runtime, stack, and HAL state do not exist yet; regular PM paths
+ * must use the AON/CPM HAL interfaces.
  */
 
 #include "base.h"
@@ -52,7 +52,6 @@
 
 /* CPM clock restore masks, matching the old SDK pm_pll.c. */
 #define CDR_BUSY                28U
-#define CDR_STOP                27U
 #define CDR_CE                  29U
 
 #define CPCCR_DIV_MSK           0x000FFFFFU
@@ -79,19 +78,7 @@
 #define DLL_LOCK_DELAY_MASK         0x7U
 #define DLL_DELAY_VALUE_MASK        0xFFU
 
-#define V1_LIGHT_PD_RESUME_SPIN_COUNT 100000000U
-#define V1_LIGHT_PD_RESUME_TIMEOUT_MARKER 0x52544F55U /* 'RTOU' */
-#define V1_AON_MODE_ACTIVE           0U
 #define V1_PM_HANDSHAKE_RESUME       0xFFU
-#define V1_AON_FLAG_MODE_MASK        0x0FU
-#define V1_AON_FLAG_DEFINED_MASK     0x1FU
-
-__attribute__((section(".retention_stub.text"), used))
-static bool v1_rstub_flag_is_active(uint32_t flag)
-{
-    return ((flag & ~V1_AON_FLAG_DEFINED_MASK) == 0U) &&
-           ((flag & V1_AON_FLAG_MODE_MASK) == V1_AON_MODE_ACTIVE);
-}
 
 typedef struct {
     uint32_t apll_mnod;
@@ -181,15 +168,6 @@ static void v1_rstub_psram_set_access(bool enable)
     __asm__ volatile ("fence iorw, iorw" ::: "memory");
 }
 
-/* LIGHT-PD and RETENTION share the same early-wake PSRAM access primitive.
- * Keep the raw register access in this retained-stub translation unit because
- * the regular PSRAM/runtime HAL is unavailable until after wake. */
-__attribute__((section(".retention_stub.text"), used))
-void v1_pm_early_psram_set_access(bool enable)
-{
-    v1_rstub_psram_set_access(enable);
-}
-
 /* LIGHT-PD wake entry.  This function is linked into the same retained SRAM
  * image as the RETENTION stub because the normal V0/V1 text may be
  * inaccessible while the HP domain is powered down. */
@@ -197,32 +175,19 @@ __attribute__((section(".retention_stub.text"), used, noreturn))
 void v1_light_pd_stub_main(void)
 {
     uint32_t resume_entry;
-    uint32_t timeout = V1_LIGHT_PD_RESUME_SPIN_COUNT;
 
-    /* AON_FLAG[4] is clear for LIGHT-PD, so BootROM has already switched the
-     * V0 and RTC clocks back to CPM before jumping through AON_SWC0. */
-    v1_pm_early_psram_set_access(true);
-    AON->hpclkgr0 = 0U;
-    AON->hpclkgr1 = 0U;
-    __asm__ volatile ("fence iorw, iorw" ::: "memory");
-
-    AON->swc3 = 0U;
-    AON->swc7 = V1_PM_HANDSHAKE_RESUME;
-    __asm__ volatile ("fence rw, rw" ::: "memory");
-
-    while (!v1_rstub_flag_is_active(AON->flag) && (timeout != 0U)) {
-        timeout--;
-        __asm__ volatile ("nop");
-    }
+    v1_rstub_psram_set_access(true);
 
     resume_entry = AON->swc2;
-    if (!v1_rstub_flag_is_active(AON->flag) || (resume_entry == 0U)) {
-        AON->swc3 = V1_LIGHT_PD_RESUME_TIMEOUT_MARKER;
-        __asm__ volatile ("fence rw, rw" ::: "memory");
+    if (resume_entry == 0U) {
         for (;;) {
             __asm__ volatile ("wfi");
         }
     }
+
+    /* Mark the saved-context return path for the normal V1 code. */
+    AON->swc7 = V1_PM_HANDSHAKE_RESUME;
+    __asm__ volatile ("fence rw, rw" ::: "memory");
 
     ((void (*)(void))(uintptr_t)resume_entry)();
     for (;;) {
@@ -357,28 +322,6 @@ static int v1_rstub_pll_restore(volatile uint32_t *reg, uint32_t saved_mnod)
 }
 
 __attribute__((section(".retention_stub.text"), noinline, used))
-static bool v1_rstub_switch_lp_to_cpm(void)
-{
-    uint32_t roscc;
-    uint32_t timeout;
-
-    roscc = AON->roscc;
-    roscc &= ~(1U << ROSCC_LPCLKSEL_BIT);
-    roscc |= ROSCC_RTCLKSEL_MASK;
-    roscc &= ~(1U << ROSCC_LPCLK_SEL_AUTO_EN_BIT);
-    AON->roscc = roscc;
-    __asm__ volatile ("fence iorw, iorw" ::: "memory");
-    v1_rstub_delay(100U);
-
-    timeout = 100000U;
-    while (((AON->roscc & (1U << ROSCC_LPCLK_CHANGE_OK_BIT)) == 0U) &&
-           (timeout-- != 0U)) {
-        v1_rstub_delay(100U);
-    }
-    return (AON->roscc & (1U << ROSCC_LPCLK_CHANGE_OK_BIT)) != 0U;
-}
-
-__attribute__((section(".retention_stub.text"), noinline, used))
 static bool v1_rstub_uartcdr_config_24m(void)
 {
     uint32_t val;
@@ -401,15 +344,15 @@ static bool v1_rstub_uartcdr_config_24m(void)
 
     __asm__ volatile ("fence iorw, iorw" ::: "memory");
     CPM->uartcdr |= (1U << CDR_CE);
-    v1_rstub_delay(10000U);
-    CPM->uartcdr &= ~(1U << CDR_CE);
 
     timeout = 100000U;
-    while (((CPM->uartcdr & (1U << CDR_BUSY)) != 0U) &&
-           (timeout-- != 0U)) {
-        v1_rstub_delay(100U);
+    while ((timeout-- != 0U) && ((CPM->uartcdr & (1U << CDR_BUSY)) != 0U)) {
+        v1_rstub_delay(10U);
     }
-    if ((CPM->uartcdr & (1U << CDR_BUSY)) != 0U) {
+
+    CPM->uartcdr &= ~(1U << CDR_CE);
+
+    if (timeout == 0U) {
         return false;
     }
 
@@ -434,8 +377,6 @@ static bool v1_rstub_clk_restore(void)
         (v1_rstub_pll_restore(&CPM->cpmpcr, s_retention_ctx.clk.mpll_mnod) != 0)) {
         return false;
     }
-    AON->swc3 = 0x30U;
-
     saved_ce_cpccr = s_retention_ctx.clk.cpccr & CPCCR_CE_MSK;
     saved_ce_cpccr1 = s_retention_ctx.clk.cpccr1 & CPCCR1_CE_MSK;
 
@@ -456,8 +397,6 @@ static bool v1_rstub_clk_restore(void)
     if ((CPM->cpcsr & 0x1FU) != 0U) {
         return false;
     }
-    AON->swc3 = 0x31U;
-
     tmp = CPM->cpccr;
     tmp &= ~CPCCR_SRC_MSK;
     tmp |= s_retention_ctx.clk.cpccr & CPCCR_SRC_MSK;
@@ -472,17 +411,12 @@ static bool v1_rstub_clk_restore(void)
         (cpccr1_src_before != (s_retention_ctx.clk.cpccr1 & CPCCR1_SRC_MSK))) {
         timeout = 100000U;
         while ((timeout-- != 0U) && ((CPM->cpcsr & (0x3FU << 26)) == 0U)) {
-            AON->swc4 = CPM->cpcsr;
-            AON->swc5 = CPM->cpccr;
-            AON->swc6 = CPM->cpccr1;
             v1_rstub_delay(100U);
         }
         if ((CPM->cpcsr & (0x3FU << 26)) == 0U) {
             return false;
         }
     }
-    AON->swc3 = 0x32U;
-
     tmp = CPM->cpccr;
     tmp &= ~CPCCR_CE_MSK;
     tmp |= saved_ce_cpccr;
@@ -492,24 +426,16 @@ static bool v1_rstub_clk_restore(void)
     tmp &= ~CPCCR1_CE_MSK;
     tmp |= saved_ce_cpccr1;
     CPM->cpccr1 = tmp;
-    AON->swc3 = 0x33U;
-
     /* Restore PSRAM clock divider. */
     saved = s_retention_ctx.clk.psramcdr;
-    if ((saved & (PSRAMCDR_SRC_MSK | PSRAMCDR_DIV_MSK)) == 0U) {
-        AON->swc3 = 0x34U;
-    } else {
-        AON->swc3 = 0x35U;
+    if ((saved & (PSRAMCDR_SRC_MSK | PSRAMCDR_DIV_MSK)) != 0U) {
         timeout = 100000U;
         while ((timeout-- != 0U) && ((CPM->psramcdr & (1U << CDR_BUSY)) != 0U)) {
-            AON->swc4 = CPM->psramcdr;
             v1_rstub_delay(100U);
         }
         if ((CPM->psramcdr & (1U << CDR_BUSY)) != 0U) {
             return false;
         }
-        AON->swc3 = 0x36U;
-
         val = CPM->psramcdr;
         val &= ~(PSRAMCDR_SRC_MSK | PSRAMCDR_DIV_MSK);
         val |= saved & (PSRAMCDR_SRC_MSK | PSRAMCDR_DIV_MSK);
@@ -517,18 +443,17 @@ static bool v1_rstub_clk_restore(void)
 
         __asm__ volatile ("fence iorw, iorw" ::: "memory");
         CPM->psramcdr |= (1U << CDR_CE);
-        v1_rstub_delay(10000U);
-        CPM->psramcdr &= ~(1U << CDR_CE);
 
         timeout = 100000U;
         while ((timeout-- != 0U) && ((CPM->psramcdr & (1U << CDR_BUSY)) != 0U)) {
-            AON->swc4 = CPM->psramcdr;
-            v1_rstub_delay(100U);
+            v1_rstub_delay(10U);
         }
-        if ((CPM->psramcdr & (1U << CDR_BUSY)) != 0U) {
+
+        CPM->psramcdr &= ~(1U << CDR_CE);
+
+        if (timeout == 0U) {
             return false;
         }
-        AON->swc3 = 0x34U;
     }
     return true;
 }
@@ -715,11 +640,14 @@ static bool v1_rstub_psram_hs_enter(void)
 
 static bool v1_rstub_psram_hs_exit(void);
 
-/* Used by the V0 retention controller before HP power-down.  Keep this
- * wrapper in the same translation unit as the retained wake stub so the
- * controller and wake paths cannot drift apart. */
-__attribute__((used))
-bool v1_retention_psram_enter_half_sleep(void)
+/*
+ * Executed by V1 after it has switched LPCLK/RTCLK to ROSC2 while still
+ * running from PSRAM. After requesting half-sleep, clear the SWC1 helper
+ * pointer so V0 may publish the retained resume entry. V1 stays in WFI while
+ * LPCLK is still sourced from ROSC2.
+ */
+__attribute__((section(".retention_stub.text"), used, noinline))
+void v1_retention_psram_enter_half_sleep(void)
 {
     if (v1_rstub_psram_is_aps3208k()) {
         v1_rstub_psram_set_access(false);
@@ -729,10 +657,18 @@ bool v1_retention_psram_enter_half_sleep(void)
     v1_rstub_psram_disable_auto_hs();
     if (!v1_rstub_psram_hs_enter()) {
         v1_rstub_psram_enable_auto_hs();
-        return false;
+        return;
     }
     v1_rstub_psram_set_access(false);
-    return true;
+    AON->swc1 = 0U;
+    __asm__ volatile ("fence rw, rw" ::: "memory");
+
+    while ((AON->roscc & (1U << ROSCC_LPCLKSEL_BIT)) != 0U) {
+        __asm__ volatile ("wfi");
+    }
+    (void)v1_rstub_psram_hs_exit();
+    v1_rstub_psram_enable_auto_hs();
+    v1_rstub_psram_set_access(true);
 }
 
 __attribute__((used))
@@ -779,24 +715,9 @@ static bool v1_rstub_psram_hs_exit(void)
 __attribute__((section(".retention_stub.text"), used, noreturn))
 void v1_retention_stub_main(void)
 {
-    AON->swc3 = 0x20U;
-
-    /* AON_FLAG[4] is clear for RETENTION, so BootROM has already restored the
-     * V0 and RTC clocks before jumping through AON_SWC1. */
-    AON->swc3 = 0x21U;
-
-    /* Keep UART0 on its 24 MHz external clock after the LPCLK source changes. */
+    /* The retained stub runs before the normal V1 console is restored.
+     * Keep UART0 on EXCLK while PLLs and dividers are restored below. */
     if (!v1_rstub_uartcdr_config_24m()) {
-        AON->swc3 = 0xE6U;
-        for (;;) {
-            __asm__ volatile ("wfi");
-        }
-    }
-
-    /* BootROM enters through SWC1 without restoring the CPM clock tree. Switch
-     * the LP domain back to CPM before restoring PLLs and dividers. */
-    if (!v1_rstub_switch_lp_to_cpm()) {
-        AON->swc3 = 0xE0U;
         for (;;) {
             __asm__ volatile ("wfi");
         }
@@ -804,48 +725,38 @@ void v1_retention_stub_main(void)
 
     if (s_retention_ctx.magic == V1_RET_MAGIC) {
         if (!v1_rstub_clk_restore()) {
-            AON->swc3 = 0xE1U;
             for (;;) {
                 __asm__ volatile ("wfi");
             }
         }
     }
-    AON->swc3 = 0x22U;
 
     /* Step (5): PSRAM controller power-on init, then enter half-sleep when
      * the fitted PSRAM model supports it. */
     if (!v1_rstub_psram_init()) {
-        AON->swc3 = 0xE2U;
         for (;;) {
             __asm__ volatile ("wfi");
         }
     }
 
     bool psram_is_aps3208k = v1_rstub_psram_is_aps3208k();
-    AON->swc3 = 0x23U;
 
-    /* Keep automatic HS disabled for every model during retention. */
     v1_rstub_psram_disable_auto_hs();
     if (!psram_is_aps3208k) {
         if (!v1_rstub_psram_hs_enter()) {
-            AON->swc3 = 0xE3U;
             for (;;) {
                 __asm__ volatile ("wfi");
             }
         }
     }
-    AON->swc3 = 0x24U;
 
     /* Step (6): PSRAM IO out of retention. */
     AON->retention = 0U;
     v1_rstub_delay(100U);
-    AON->swc3 = 0x25U;
 
-    /* Step (7): exiting HS applies only to PSRAM models that entered it.
-     * APS3208K keeps automatic HS disabled. */
+    /* Step (7): exit half-sleep and re-enable auto half-sleep. */
     if (!psram_is_aps3208k) {
         if (!v1_rstub_psram_hs_exit()) {
-            AON->swc3 = 0xE4U;
             for (;;) {
                 __asm__ volatile ("wfi");
             }
@@ -854,30 +765,13 @@ void v1_retention_stub_main(void)
     }
     /* Old FPGA flow selects the PSRAM phase before jumping back to V1. */
     (void)v1_rstub_psram_read(0x40U);
-    AON->swc3 = 0x26U;
 
-    /* Publish the restored environment before returning through SWC2. V0
-     * acknowledges by changing AON_FLAG to ACTIVE; this also prevents the
-     * context restore from racing the final AON/CPM clock transition. */
+    /*
+     * PSRAM is now executable. Restore the V1 context first. The restored V1
+     * context performs the ROSCC switch by calling this retained helper.
+     */
     AON->swc7 = V1_PM_HANDSHAKE_RESUME;
-    AON->swc3 = 0x27U;
     __asm__ volatile ("fence rw, rw" ::: "memory");
-
-    {
-        uint32_t timeout = V1_LIGHT_PD_RESUME_SPIN_COUNT;
-
-        while (!v1_rstub_flag_is_active(AON->flag) && (timeout != 0U)) {
-            timeout--;
-            __asm__ volatile ("nop");
-        }
-        if (!v1_rstub_flag_is_active(AON->flag)) {
-            AON->swc3 = 0xE5U;
-            __asm__ volatile ("fence rw, rw" ::: "memory");
-            for (;;) {
-                __asm__ volatile ("wfi");
-            }
-        }
-    }
 
     {
         void (*resume_entry)(void) =

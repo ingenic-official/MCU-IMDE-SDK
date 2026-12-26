@@ -42,6 +42,17 @@ if(CONFIG_DEVICE_TOUCH_GT9XX)
     list(APPEND _board_requires im_i2c dev_gt9xx)
 endif()
 
+# TF card on MSC0.
+if(CONFIG_MIDDLEWARE_MSC)
+    list(APPEND _board_sources "${CMAKE_CURRENT_LIST_DIR}/board_msc.c")
+    list(APPEND _board_requires im_msc)
+endif()
+
+# SKW6621 SDIO on MSC1; enabled independently through MIDDLEWARE_MSC.
+if(CONFIG_DEVICE_WIRELESS)
+    list(APPEND _board_sources "${CMAKE_CURRENT_LIST_DIR}/board_wifi.c")
+endif()
+
 imde_component_register(NAME bsp_g32s10_g32s105_evb
     SRCS ${_board_sources}
     INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}/include"

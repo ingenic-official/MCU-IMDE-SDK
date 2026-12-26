@@ -8,12 +8,11 @@
 #include <stdint.h>
 
 #include "im_cache.h"
+#include "im_log.h"
 #include "im_time.h"
+#include "hal_cpm.h"
+#include "ll_aon.h"
 #include "ll_v0.h"
-
-#if defined(CONFIG_DRIVER_PM)
-#include "hal_aon.h"
-#endif
 
 #define V0_BOOT_PMA_REGION_CACHED_NAPOT    0U
 #define V0_BOOT_PMA_REGION_CACHED_HEAD     1U
@@ -300,17 +299,6 @@ static error_code_t v0_boot_wait_marker(uint32_t timeout_ms, hal_v0_boot_status_
     return IM_ERR_TIMEOUT;
 }
 
-#if defined(CONFIG_DRIVER_PM)
-static bool v0_boot_is_deep_or_hibernate_wake(void)
-{
-    uint32_t flag;
-
-    flag = hal_aon_get_flag();
-    return hal_aon_flag_is_mode(flag, HAL_AON_MODE_DEEP) ||
-           hal_aon_flag_is_mode(flag, HAL_AON_MODE_HIBERNATE);
-}
-#endif
-
 error_code_t hal_v0_boot_get_status(hal_v0_boot_status_t *status_out)
 {
     const v0_boot_image_header_t *header;
@@ -349,23 +337,6 @@ error_code_t hal_v0_boot_start_embedded(uint32_t timeout_ms, hal_v0_boot_status_
     size_t copy_size_bytes = 0U;
     error_code_t ret;
 
-#if defined(CONFIG_DRIVER_PM)
-    /* Deep/Hibernate wake is a V1 cold-start path while V0 remains alive.
-     * Sample the BootROM-retained mode before touching the embedded image or
-     * its marker: those addresses may not be usable at the earliest wake
-     * point, and no V0 image operation is needed on this path. */
-    if (v0_boot_is_deep_or_hibernate_wake()) {
-        if (status_out != NULL) {
-            status_out->marker_addr = 0U;
-            status_out->magic = 0U;
-            status_out->state = 0U;
-            status_out->heartbeat = 0U;
-        }
-        return hal_aon_set_mode(HAL_AON_MODE_ACTIVE,
-                                HAL_AON_FLAG_CLOCK_SWITCH_TO_CPM);
-    }
-#endif
-
     header = v0_boot_get_embedded_header(&image_size_bytes);
     ret = v0_boot_validate_header(header, image_size_bytes, &copy_size_bytes);
     if (ret != IM_OK) {
@@ -391,14 +362,41 @@ error_code_t hal_v0_boot_start_embedded(uint32_t timeout_ms, hal_v0_boot_status_
         return ret;
     }
 
-#if defined(CONFIG_DRIVER_PM)
-    /* A cold V0 start consumes any stale Deep/Hibernate wake indication. */
-    ret = hal_aon_set_mode(HAL_AON_MODE_ACTIVE,
-                           HAL_AON_FLAG_CLOCK_SWITCH_TO_CPM);
+    return IM_OK;
+}
+
+error_code_t hal_v0_boot_up(void)
+{
+    hal_v0_boot_status_t status = {0};
+    error_code_t ret;
+
+    if (!ll_aon_is_first_start()) {
+        return IM_OK;
+    }
+
+    ret = hal_cpm_rosc2_trim();
     if (ret != IM_OK) {
+        IM_LOGW("rosc2 trim failed ret=%d (LP-domain clock may be off)",
+                (int)ret);
+    }
+
+    ret = hal_v0_boot_start_embedded(CONFIG_G32S10_V1_BOOT_V0_TIMEOUT_MS,
+                                     &status);
+    if (ret != IM_OK) {
+        IM_LOGE("V0 boot failed ret=%d marker=0x%08lx magic=0x%08lx state=0x%08lx heartbeat=0x%08lx",
+                (int)ret,
+                (unsigned long)status.marker_addr,
+                (unsigned long)status.magic,
+                (unsigned long)status.state,
+                (unsigned long)status.heartbeat);
         return ret;
     }
-#endif
+
+    IM_LOGI("V0 boot ok marker=0x%08lx magic=0x%08lx state=0x%08lx heartbeat=0x%08lx",
+            (unsigned long)status.marker_addr,
+            (unsigned long)status.magic,
+            (unsigned long)status.state,
+            (unsigned long)status.heartbeat);
 
     return IM_OK;
 }

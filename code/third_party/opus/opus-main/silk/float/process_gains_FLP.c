@@ -53,12 +53,12 @@ void silk_process_gains_FLP(
     }
 
     /* Limit the quantized signal */
-    InvMaxSqrVal = ( silk_float )( pow( 2.0f, 0.33f * ( 21.0f - psEnc->sCmn.SNR_dB_Q7 * ( 1 / 128.0f ) ) ) / psEnc->sCmn.subfr_length );
+    InvMaxSqrVal = ( silk_float )( silk_accum_pow( 2.0f, 0.33f * ( 21.0f - psEnc->sCmn.SNR_dB_Q7 * ( 1 / 128.0f ) ) ) / psEnc->sCmn.subfr_length );
 
     for( k = 0; k < psEnc->sCmn.nb_subfr; k++ ) {
         /* Soft limit on ratio residual energy and squared gains */
         gain = psEncCtrl->Gains[ k ];
-        gain = ( silk_float )sqrt( gain * gain + psEncCtrl->ResNrg[ k ] * InvMaxSqrVal );
+        gain = ( silk_float )silk_accum_sqrt( gain * gain + psEncCtrl->ResNrg[ k ] * InvMaxSqrVal );
         psEncCtrl->Gains[ k ] = silk_min_float( gain, 32767.0f );
     }
 

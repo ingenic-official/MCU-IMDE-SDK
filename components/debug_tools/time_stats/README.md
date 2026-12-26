@@ -1,55 +1,50 @@
-# Timing statistics (time_stats)
+# 时间统计（time_stats）
 
-`time_stats` records the duration of named stages per module: sample count,
-total/min/max time, and how many samples fall below, between or above a pair of
-thresholds. It is independent of `mem_mgmt`; either can be enabled alone.
+[English](README.en.md) | 中文
 
-## Layout
+`time_stats` 按模块记录命名阶段的耗时：采样数、总耗时/最小/最大耗时，以及低于、介于或高于两个阈值的样本数量。它与 `mem_mgmt` 相互独立，可以单独启用。
+
+## 目录结构
 
 ```text
 time_stats/
-├── include/time_statistics.h   public API, structures and limits
-├── src/time_statistics.c       implementation
-└── examples/                   standalone demo application
+├── include/time_statistics.h   公共 API、结构和限制
+├── src/time_statistics.c       实现
+└── examples/                   独立演示应用
 ```
 
-## Module and stage
+## 模块与阶段
 
-A stage is addressed by a composite id returned from `im_time_stats_add_stage()`:
+阶段通过 `im_time_stats_add_stage()` 返回的复合 ID 访问：
 
 ```text
 composite_id = (module_index + 1) * 1000 + (stage_index + 1)
 ```
 
-The first stage of the first module is therefore `1001`.
+因此第一个模块的第一个阶段 ID 为 `1001`。
 
 ## API
 
-| Function | Description |
+| 函数 | 说明 |
 | --- | --- |
-| `im_time_stats_init()` | Clear all statistics, including registered modules. Call once at startup. |
-| `im_time_stats_register_module(name)` | Register a module, returns its index (-1 on failure). Name is copied. |
-| `im_time_stats_add_stage(index, name)` | Add a stage, returns its composite id (0 on failure). |
-| `im_time_stats_set_stage_thresholds(id, low, high)` | Set the thresholds of a stage, in milliseconds. |
-| `im_time_stats_start(id)` / `im_time_stats_end(id)` | Bracket a stage. |
-| `im_time_stats_clean_module_count(name)` | Clear the counters of a module, keep the registration. |
-| `im_time_stats_unregister_module(index)` | Release the module slot. |
-| `im_time_stats_module_exists(name)` | Returns 1 when registered, 0 otherwise. |
-| `im_time_stats_print_all()` | Print every registered module in the standard report layout. |
-| `im_time_stats_print_module(name)` | Print one module by name; 0 on success, -1 when unknown. |
+| `im_time_stats_init()` | 清空所有统计，包括已注册模块。启动时调用一次。 |
+| `im_time_stats_register_module(name)` | 注册模块，返回模块索引（失败返回 -1）。名称会被复制。 |
+| `im_time_stats_add_stage(index, name)` | 添加阶段，返回复合 ID（失败返回 0）。 |
+| `im_time_stats_set_stage_thresholds(id, low, high)` | 设置阶段阈值，单位为毫秒。 |
+| `im_time_stats_start(id)` / `im_time_stats_end(id)` | 标记阶段的开始和结束。 |
+| `im_time_stats_clean_module_count(name)` | 清空模块计数，保留注册信息。 |
+| `im_time_stats_unregister_module(index)` | 释放模块槽位。 |
+| `im_time_stats_module_exists(name)` | 已注册时返回 1，否则返回 0。 |
+| `im_time_stats_print_all()` | 按标准报告布局打印所有已注册模块。 |
+| `im_time_stats_print_module(name)` | 按名称打印单个模块；成功返回 0，未知模块返回 -1。 |
 
-The print functions use `printf` and produce the standard report layout
-(ms, fps, threshold percentages). They take no lock, so a
-concurrent `end()` may change a value between two printed lines. Raw values are
-also available in `g_im_time_stats.modules[index]` if you want your own format.
+打印函数使用 `printf`，输出标准报告布局（ms、fps、阈值百分比）。它们不加锁，因此并发的 `end()` 可能在两行打印之间改变数值。如需自定义格式，也可直接读取 `g_im_time_stats.modules[index]` 中的原始值。
 
-## Thresholds
+## 阈值
 
-`low` and `high` are in **milliseconds**. `low` must be greater than 0 and
-`high` must be greater than `low`; otherwise the call is rejected with a log
-line and the three bucket counters stay zero.
+`low` 和 `high` 的单位为**毫秒**。`low` 必须大于 0，且 `high` 必须大于 `low`；否则调用会被拒绝并打印日志，三个分桶计数保持为 0。
 
-In `im_time_stats_end()` every sample is classified as:
+在 `im_time_stats_end()` 中，每个样本按以下规则分类：
 
 ```text
 duration < low      -> count_below_low
@@ -57,19 +52,15 @@ duration < high     -> count_between
 otherwise           -> count_above_high
 ```
 
-The counters are fixed-size, so the cost does not grow with the sample count.
+计数器大小固定，因此开销不会随采样数量增长。
 
-## Threading
+## 线程注意事项
 
-- A stage has its own start-time slot, so different stages can be timed
-  concurrently from different tasks.
-- Do not time the **same** stage from two tasks at once: the start time is
-  overwritten and the resulting durations are meaningless. Give each task its
-  own stage when measuring concurrent work.
-- `im_time_stats_start()` does not take the internal lock; the case above is the
-  only unsafe one.
+- 每个阶段都有自己的开始时间槽位，因此不同阶段可以从不同任务并发计时。
+- 不要从两个任务同时计时**同一个**阶段：开始时间会被覆盖，得到的耗时没有意义。并发测量时应为每个任务分配独立阶段。
+- `im_time_stats_start()` 不获取内部锁；上述情况是唯一不安全的用法。
 
-## Example
+## 示例
 
 ```text
 tools/imde/bin/imde use-defconfig components/debug_tools/time_stats/examples/defconfigs/time_stats_sample_defconfig
@@ -79,10 +70,7 @@ tools/imde/bin/imde -D SDK_APP_DIR=components/debug_tools/time_stats/examples co
 tools/imde/bin/imde build
 ```
 
-The example times three stages (init / work / clean) for five rounds, sets the
-thresholds of the work stage to 1 ms and 4 ms, and prints the report in the same
-layout of the standard report (durations in ms,
-threshold buckets as percentages, plus fps):
+示例对三个阶段（init / work / clean）计时五轮，将 work 阶段的阈值设为 1 ms 和 4 ms，并按标准报告布局打印结果（耗时单位 ms，阈值分桶为百分比，另含 fps）：
 
 ```text
 ======================================== Time Statistics Summary ========================================
@@ -99,33 +87,25 @@ clean      ---------------------------------------------------------------------
 =========================================================================================================
 ```
 
-(Values depend on the run.) The example calls `im_time_stats_print_module()`;
-the report is written with `printf`, like the old shell command, so it has no
-log prefix and the columns stay aligned. Only the work stage sets thresholds,
-so the other two report no bucket columns.
+（数值取决于实际运行结果。）示例调用 `im_time_stats_print_module()`；报告通过 `printf` 输出，与旧 shell 命令一样不带日志前缀，以保持列对齐。只有 work 阶段设置阈值，因此另外两个阶段不显示分桶列。
 
-## Shell command (optional)
+## Shell 命令（可选）
 
-The `time_stats` command is built together with the module: `CONFIG_DEBUG_TOOLS_TIME_STATS`
-selects `CONFIG_MIDDLEWARE_SHELL` in Kconfig. The SDK calls `im_shell_cmd_time_stats_register()` during shell
-initialisation, so nothing has to be registered from the application.
+`time_stats` 命令随模块一起构建：`CONFIG_DEBUG_TOOLS_TIME_STATS` 会在 Kconfig 中选择 `CONFIG_MIDDLEWARE_SHELL`。SDK 在 shell 初始化期间调用 `im_shell_cmd_time_stats_register()`，应用不需要再次注册。
 
-Commands:
+命令如下：
 
-| Command | Action |
+| 命令 | 操作 |
 | --- | --- |
-| `time_stats` | print every registered module |
-| `time_stats <module>` | print one module |
-| `time_stats clean <module>` | clear the counters of one module |
-| `time_stats help` | print usage |
+| `time_stats` | 打印所有已注册模块 |
+| `time_stats <module>` | 打印单个模块 |
+| `time_stats clean <module>` | 清空单个模块的计数 |
+| `time_stats help` | 打印用法 |
 
-Do not register the command a second time from
-`im_shell_custom_commands_register()`: the shell rejects a duplicate name with
-`IM_ERR_BUSY` and the whole shell initialisation fails.
+不要在 `im_shell_custom_commands_register()` 中再次注册该命令：shell 会以 `IM_ERR_BUSY` 拒绝重复名称，导致整个 shell 初始化失败。
 
-## Limits
+## 限制
 
-- 12 modules, 8 stages per module.
-- Module and stage names are 16 bytes including the terminator.
-- `total_count` is a 32-bit counter; clear the module periodically when a stage
-  may exceed 4.29 billion samples.
+- 最多 12 个模块，每个模块 8 个阶段。
+- 模块名和阶段名各 16 字节，包含结束符。
+- `total_count` 是 32 位计数器；当某阶段的采样数可能超过 42.9 亿时，应定期清空模块计数。

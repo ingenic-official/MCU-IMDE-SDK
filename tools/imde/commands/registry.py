@@ -18,5 +18,6 @@ USER_COMMANDS = [
     "artifacts",
     "disasm",
     "fs",
+    "edit-spl",
     "setup-toolchain",
 ]

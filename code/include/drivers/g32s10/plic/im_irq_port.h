@@ -31,6 +31,21 @@ extern "C" {
 error_code_t im_irq_port_init(void);
 
 /**
+ * @brief Suspend restorable PLIC configuration.
+ *
+ * Pending and claim state are runtime events and are not saved.
+ *
+ * @return IM_OK on success, otherwise an error code.
+ */
+error_code_t im_irq_port_suspend(void);
+
+/**
+ * @brief Resume the last suspended PLIC configuration.
+ * @return IM_OK on success, otherwise an error code.
+ */
+error_code_t im_irq_port_resume(void);
+
+/**
  * @brief Claim an IRQ for priority-nested dispatch.
  * @param irq_id_out Claimed software IRQ number. 0 means no pending IRQ.
  * @param threshold_out Previous PLIC threshold saved for completion.

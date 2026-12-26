@@ -1,0 +1,7 @@
+config DEVICE_LCD_FL7707N
+    bool "FL7707N 432x1920 (600-column transport), 2-lane DSI"
+    depends on DRIVER_DSI
+    default n
+    help
+      Send 84 black columns, 432 content columns and 84 black columns per row.
+      Native scan is 600x1920 including padding; rotate application content separately.

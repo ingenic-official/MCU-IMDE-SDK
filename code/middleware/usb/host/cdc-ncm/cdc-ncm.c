@@ -821,6 +821,67 @@ static void cdc_ncm_free_ctx(struct cdc_ncm_ctx *ctx)
     free(ctx);
 }
 
+/* URB completion cannot wait for the lwIP core lock. */
+static void cdc_ncm_link_update(struct cdc_ncm_ctx *ctx, bool carrier_on)
+{
+    unsigned long flags;
+    bool wake;
+
+    usb_spin_lock_irqsave(&ctx->link_lock, flags);
+    wake = ctx->link_worker_running;
+    if (wake) {
+        ctx->carrier_on = carrier_on;
+        ctx->link_pending = true;
+        ctx->link_down_pending |= !carrier_on;
+    }
+    usb_spin_unlock_irqrestore(&ctx->link_lock, flags);
+
+    if (wake)
+        os_thread_waiter_wakeup(&ctx->link_waiter);
+}
+
+static void cdc_ncm_link_worker(void *arg)
+{
+    struct cdc_ncm_ctx *ctx = arg;
+    unsigned long flags;
+    bool running, pending, carrier_on, down;
+    err_t ret;
+
+    for (;;) {
+        usb_spin_lock_irqsave(&ctx->link_lock, flags);
+        running = ctx->link_worker_running;
+        pending = ctx->link_pending;
+        carrier_on = ctx->carrier_on;
+        down = ctx->link_down_pending;
+        ctx->link_pending = false;
+        ctx->link_down_pending = false;
+        usb_spin_unlock_irqrestore(&ctx->link_lock, flags);
+
+        if (!running)
+            break;
+        if (!pending) {
+            /* Recheck pending work if a notification raced the waiter. */
+            os_thread_waiter_wait_timeout(&ctx->link_waiter, 100);
+            continue;
+        }
+
+        /* Keep the down transition when a down/up pair arrives together. */
+        ret = ERR_OK;
+        if (down)
+            ret = netifapi_netif_set_link_down(&ctx->netif);
+        if (ret == ERR_OK && carrier_on)
+            ret = netifapi_netif_set_link_up(&ctx->netif);
+        if (ret != ERR_OK) {
+            printf("cdc_ncm: link update failed: %d\n", (int)ret);
+            usb_spin_lock_irqsave(&ctx->link_lock, flags);
+            ctx->link_pending = true;
+            ctx->link_down_pending |= down;
+            usb_spin_unlock_irqrestore(&ctx->link_lock, flags);
+            os_msleep(100);
+        }
+    }
+}
+
 static void cdc_ncm_status_complete(struct urb *urb)
 {
     struct cdc_ncm_ctx *ctx = urb->context;
@@ -851,13 +912,7 @@ static void cdc_ncm_status_complete(struct urb *urb)
 
     switch (notify->bNotificationType) {
     case USB_CDC_NOTIFY_NETWORK_CONNECTION:
-        if (value) {
-            ctx->carrier_on = true;
-            netifapi_netif_set_link_up(&ctx->netif);
-        } else {
-            ctx->carrier_on = false;
-            netifapi_netif_set_link_down(&ctx->netif);
-        }
+        cdc_ncm_link_update(ctx, value != 0);
         break;
 
     case USB_CDC_NOTIFY_SPEED_CHANGE:
@@ -885,6 +940,8 @@ resubmit_or_stop:
 
 static int cdc_ncm_status_init(struct cdc_ncm_ctx *ctx, struct usb_host_endpoint *ep)
 {
+    spin_lock_init(&ctx->link_lock);
+    os_thread_waiter_init(&ctx->link_waiter);
     ctx->status_buf_len = max(usb_endpoint_maxp(ep), 16);
 
     ctx->status_buf = usb_alloc_coherent(ctx->udev, ctx->status_buf_len, &ctx->status_dma);
@@ -892,12 +949,8 @@ static int cdc_ncm_status_init(struct cdc_ncm_ctx *ctx, struct usb_host_endpoint
         return -ENOMEM;
 
     ctx->status_urb = usb_alloc_urb(0);
-    if (!ctx->status_urb) {
-        usb_free_coherent(ctx->udev, ctx->status_buf_len, ctx->status_buf);
-        ctx->status_buf = NULL;
-        ctx->status_buf_len = 0;
+    if (!ctx->status_urb)
         return -ENOMEM;
-    }
 
     usb_fill_int_urb(ctx->status_urb, ctx->udev, ctx->intr_in_pipe, ctx->status_buf, ctx->status_buf_len,
                      cdc_ncm_status_complete, ctx, ep->desc.bInterval);
@@ -905,16 +958,36 @@ static int cdc_ncm_status_init(struct cdc_ncm_ctx *ctx, struct usb_host_endpoint
     ctx->status_urb->transfer_flags |= URB_NO_TRANSFER_DMA_MAP;
     ctx->status_urb->transfer_dma = ctx->status_dma;
 
+    ctx->link_worker_running = true;
+    ctx->link_worker = os_thread_create("cdc_ncm_link", 4096,
+                                        cdc_ncm_link_worker, ctx);
+    if (!ctx->link_worker)
+        return -ENOMEM;
+
     return 0;
 }
 
 static void cdc_ncm_status_cleanup(struct cdc_ncm_ctx *ctx)
 {
+    unsigned long flags;
+
+    usb_spin_lock_irqsave(&ctx->link_lock, flags);
+    ctx->link_worker_running = false;
+    usb_spin_unlock_irqrestore(&ctx->link_lock, flags);
+
     if (ctx->status_urb) {
         usb_kill_urb(ctx->status_urb);
         usb_free_urb(ctx->status_urb);
         ctx->status_urb = NULL;
     }
+
+    /* Drain callbacks before destroying the waiter and join before netif removal. */
+    if (ctx->link_worker) {
+        os_thread_waiter_wakeup(&ctx->link_waiter);
+        os_thread_join(ctx->link_worker, NULL);
+        ctx->link_worker = NULL;
+    }
+    os_thread_waiter_uninit(&ctx->link_waiter);
 
     if (ctx->status_buf) {
         usb_free_coherent(ctx->udev, ctx->status_buf_len, ctx->status_buf);
@@ -1004,7 +1077,7 @@ static int cdc_ncm_probe(struct usb_interface *intf, const struct usb_device_id 
 
     ret = cdc_ncm_status_init(ctx, ctx->status_ep);
     if (ret)
-        goto err_claimed;
+        goto err_status;
 
     ctx->running = true;
 

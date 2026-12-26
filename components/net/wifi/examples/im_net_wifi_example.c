@@ -58,13 +58,17 @@ static int im_net_example_set_network(const char *ssid, const char *password)
     return 0;
 }
 
-/* One notification per join attempt: this is the text a user interface would
- * put next to the network name. It runs on the service thread. */
+/* One notification per join attempt, plus one when the join gets an IPv4
+ * address: this is the text a user interface would put next to the network
+ * name. It runs on the service thread. */
 static void im_net_example_result_cb(im_net_wifi_connect_result_t result)
 {
     switch (result) {
     case IM_NET_WIFI_CONNECT_RESULT_CONNECTED:
         IM_LOGI("example: join result: connected");
+        break;
+    case IM_NET_WIFI_CONNECT_RESULT_GOT_IP:
+        IM_LOGI("example: join result: got an IP address");
         break;
     case IM_NET_WIFI_CONNECT_RESULT_FAILED:
         IM_LOGW("example: join result: failed (the network rejected the join; "

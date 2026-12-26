@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+/**
+ * @file app_module_test_hal.c
+ * @brief Diagnostic checks for the SDK hardware abstraction layer.
+ */
+
 #include "c_utils.h"
 
 static uint8_t _log_level = UTIL_LOG_LV_DEFAULT;
@@ -21,6 +26,12 @@ static uint8_t _log_level = UTIL_LOG_LV_DEFAULT;
 #define STORAGE_TEST_SIZE   (512)
 #define STORAGE_TEST_OFFSET (256)
 
+/**
+ * @brief Run the SDK memory, clock, storage, random-number, and mutex checks.
+ * @return UTIL_SUCCESS when the checks complete, or a utility error code on failure.
+ * @note Some checks report failures only in the log. The storage check can rebuild
+ *       its test data when the expected pattern is missing.
+ */
 int32_t qwen_sdk_test(void)
 {
     UTIL_LOG_I("********************* Hal Test Start *********************");
@@ -53,7 +64,7 @@ int32_t qwen_sdk_test(void)
         return UTIL_ERR_FAIL;
     }
     time1 = util_get_timestamp();
-    // 2025-1-1 00:00:00
+    /* Reject a clock value earlier than 2025-1-1 00:00:00 (UTC+08:00). */
     if (time1 < 1735660800000) {
         UTIL_LOG_E("time test fail, time is %" PRId64, time1);
         return UTIL_ERR_FAIL;

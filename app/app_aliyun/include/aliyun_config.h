@@ -1,5 +1,5 @@
 /** @file
- * @brief Loading and applying private Aliyun configuration.
+ * @brief Load and apply the device configuration for Aliyun.
  */
 #ifndef IM_ALIYUN_CONFIG_H
 #define IM_ALIYUN_CONFIG_H
@@ -14,7 +14,7 @@
 
 /** @brief Aliyun application identifiers and credentials loaded from JSON. */
 typedef struct {
-    bool valid; /**< Whether the configuration passed validation. */
+    bool valid; /**< True after validation succeeds; false otherwise. */
     char app_id[C_MMI_APP_ID_STR_LEN + 1]; /**< Null-terminated application identifier. */
     char workspace_id[C_MMI_WORKSPACE_ID_LEN + 1]; /**< Null-terminated workspace identifier. */
     char api_key[C_MMI_API_KEY_LEN + 1]; /**< Null-terminated API key. */

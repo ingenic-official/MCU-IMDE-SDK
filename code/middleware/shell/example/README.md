@@ -1,20 +1,17 @@
-# Shell Middleware Example
+# Shell 中间件示例
 
-This in-tree application demonstrates the public `im_shell_*` API and the
-custom command hook. The SDK startup code (`main/core_v1/init.c`) initializes
-and starts the shell before the application runs; this example only registers
-two extra commands through the strong `im_shell_custom_commands_register()`
-override of the weak hook in `im_shell_cmd.c`:
+[English](README.en.md) | 中文
 
-- `example_hello [name]` - print a greeting.
-- `example_add <left> <right>` - add two integer values.
+本树内应用演示公共 `im_shell_*` API 和自定义命令钩子。SDK 启动代码（`main/core_v1/init.c`）在应用运行前初始化和启动 shell；本示例只通过覆盖 `im_shell_cmd.c` 弱钩子的强符号 `im_shell_custom_commands_register()` 注册两个额外命令：
 
-The commands appear together with the built-in commands (`help`, `history`,
-`echo`, `devmem`) on the console shell.
+- `example_hello [name]`：打印问候语。
+- `example_add <left> <right>`：计算两个整数值之和。
 
-## Build
+命令会与内置命令（`help`、`history`、`echo`、`devmem`）一起出现在控制台 shell 中。
 
-Run from the SDK project root:
+## 构建
+
+在 SDK 工程根目录执行：
 
 ```sh
 tools/imde/bin/imde use-defconfig code/middleware/shell/example/shell_example_defconfig
@@ -24,25 +21,15 @@ tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/shell/example configure
 tools/imde/bin/imde build
 ```
 
-`SDK_APP_DIR` selects this example's `main/main.c`; platform startup remains in
-`main/core_v1/init.c`. The example defconfig keeps the console on UART1 at
-750000 bps on the FPGA `image10` board and sets `CONFIG_CPM_ENABLE_STUB=y`, so
-the clock/power HAL never touches CPM/AON registers that are absent on the FPGA
-images; without the stub the startup code hangs before the console is brought
-up and no log is printed. Use `menuconfig` to change the board, the console
-routing or baud rate, or to enable more shell commands.
+`SDK_APP_DIR` 选择本示例的 `main/main.c`；平台启动仍位于 `main/core_v1/init.c`。示例 defconfig 在 FPGA `image10` 板卡上将控制台保持在 UART1、750000 bps，并设置 `CONFIG_CPM_ENABLE_STUB=y`，使时钟/电源 HAL 不访问 FPGA 镜像中不存在的 CPM/AON 寄存器；没有 stub 时启动代码会在控制台启动前挂起，不打印任何日志。使用 `menuconfig` 修改板卡、控制台路由或波特率，或启用更多 shell 命令。
 
-## Use The Same Hook In Your Application
+## 在应用中使用同一钩子
 
-When the shell middleware is already enabled for your application, define your
-own strong `im_shell_custom_commands_register()` and register the command
-descriptors there. `code/examples/middleware/shell_custom_command_example.c`
-shows the same pattern as a single drop-in file.
+当应用已启用 shell 中间件时，定义自己的强符号 `im_shell_custom_commands_register()` 并在其中注册命令描述符。`code/examples/middleware/shell_custom_command_example.c` 以单个可放置文件展示相同模式。
 
-## Return To The Default Application
+## 返回默认应用
 
-The build directory caches `SDK_APP_DIR`. Clear it before returning to the
-normal application:
+构建目录会缓存 `SDK_APP_DIR`。返回正常应用前请清除：
 
 ```sh
 tools/imde/bin/imde -D SDK_APP_DIR= configure

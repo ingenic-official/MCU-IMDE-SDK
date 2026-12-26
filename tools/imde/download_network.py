@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import socket
 import urllib.parse
@@ -10,6 +11,66 @@ from typing import Any
 
 DEFAULT_FTP_HOST = "ftp.ingenic.com.cn"
 DEFAULT_FTP_ADDRESS = "60.173.195.78"
+
+_REACHABILITY_ERRNOS = frozenset(
+    code
+    for code in (
+        getattr(errno, name, None)
+        for name in (
+            "ECONNREFUSED",
+            "ETIMEDOUT",
+            "ENETUNREACH",
+            "EHOSTUNREACH",
+            "ENETDOWN",
+            "EHOSTDOWN",
+        )
+    )
+    if code is not None
+)
+_WINDOWS_REACHABILITY_CODES = frozenset(
+    {
+        10050,  # WSAENETDOWN
+        10051,  # WSAENETUNREACH
+        10060,  # WSAETIMEDOUT
+        10061,  # WSAECONNREFUSED
+        10064,  # WSAEHOSTDOWN
+        10065,  # WSAEHOSTUNREACH
+        11001,  # WSAHOST_NOT_FOUND
+        11002,  # WSATRY_AGAIN
+        11003,  # WSANO_RECOVERY
+        11004,  # WSANO_DATA
+    }
+)
+_REACHABILITY_CODES = _REACHABILITY_ERRNOS | _WINDOWS_REACHABILITY_CODES
+_REACHABILITY_MARKERS = (
+    "name or service not known",
+    "nodename nor servname",
+    "temporary failure in name resolution",
+    "no address associated with hostname",
+    "getaddrinfo failed",
+    "no such host",
+    "host not found",
+    "could not resolve",
+    "unable to resolve",
+    "connection refused",
+    "no connection could be made",
+    "actively refused",
+    "connection reset",
+    "connection aborted",
+    "connection closed",
+    "broken pipe",
+    "sendall",
+    "forcibly closed",
+    "software caused connection abort",
+    "timed out",
+    "connection attempt failed",
+    "failed to respond",
+    "network is unreachable",
+    "network is down",
+    "host is unreachable",
+    "unreachable host",
+    "no route to host",
+)
 
 
 def download_setting(manifest: Any, key: str, default: str) -> str:
@@ -66,22 +127,37 @@ def ftp_url_candidates(url: str, manifest: Any) -> list[str]:
     return [primary, _replace_ftp_host(primary, address)]
 
 
+def _iter_error_chain(error: BaseException) -> list[BaseException]:
+    """Return the exception and wrapped socket/urllib causes without cycles."""
+    pending = [error]
+    seen: set[int] = set()
+    result: list[BaseException] = []
+    while pending:
+        current = pending.pop()
+        if not isinstance(current, BaseException) or id(current) in seen:
+            continue
+        seen.add(id(current))
+        result.append(current)
+        for attribute in ("reason", "__cause__", "__context__"):
+            nested = getattr(current, attribute, None)
+            if isinstance(nested, BaseException):
+                pending.append(nested)
+    return result
+
+
 def is_fallback_worthy(error: BaseException) -> bool:
     """Only switch addresses for failures that indicate host reachability."""
-    if isinstance(error, socket.gaierror):
-        return True
-    message = str(error).lower()
-    markers = (
-        "name or service not known",
-        "nodename nor servname",
-        "temporary failure in name resolution",
-        "no address associated with hostname",
-        "getaddrinfo failed",
-        "connection refused",
-        "timed out",
-        "network is unreachable",
-    )
-    return any(marker in message for marker in markers)
+    for current in _iter_error_chain(error):
+        if isinstance(current, socket.gaierror):
+            return True
+        if getattr(current, "winerror", None) in _REACHABILITY_CODES:
+            return True
+        if getattr(current, "errno", None) in _REACHABILITY_CODES:
+            return True
+        message = str(current).lower()
+        if any(marker in message for marker in _REACHABILITY_MARKERS):
+            return True
+    return False
 
 
 def ftp_fallback_hint(manifest: Any) -> str:

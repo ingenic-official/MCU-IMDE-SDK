@@ -329,7 +329,7 @@ int32_t c_mm_cmd_register(char *domain_name, char *cmd, c_mmi_cmd_func func)
         return UTIL_ERR_UNEXPECT;
     }
 
-    UTIL_LOG_D("domain [%s] add [%s]", domain_name, cmd);
+    //UTIL_LOG_D("domain [%s] add [%s]", domain_name, cmd);
     return UTIL_SUCCESS;
 }
 

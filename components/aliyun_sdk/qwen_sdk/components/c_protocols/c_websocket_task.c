@@ -591,7 +591,10 @@ static void _websocket_task_recv(void *param)
         }
 
         if (err && err != MBEDTLS_ERR_SSL_TIMEOUT) {
-            UTIL_LOG_E("[%s]recv err -0x%x", wss->tag, -err);
+            /* TLS already logs the peer's close notification. */
+            if (err != MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
+                UTIL_LOG_E("[%s]recv err -0x%x", wss->tag, -err);
+            }
             // c_websocket_disconnect(wss);
         } else {
             if (delay_time) {

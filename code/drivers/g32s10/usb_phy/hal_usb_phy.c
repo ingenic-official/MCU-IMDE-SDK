@@ -5,12 +5,14 @@
 #include "im_log.h"
 #include "im_time.h"
 #include "ll_usb_phy.h"
+#include "os/thread.h"
 
 #define USB_PHY_LOG_PREFIX                 "USB PHY HAL: "
 #define USB_PHY_POWER_DETECT_DELAY_MS      20U
 #define USB_PHY_POR_DELAY_US               10U
 #define USB_PHY_UTMI_RESET_DELAY_US        550U
 #define USB_PHY_RESET_STABLE_DELAY_MS      550U
+#define USB_PHY_HOST_MODE_DELAY_MS          20U
 
 #if (CONFIG_SDK_ENABLE_DEBUG_HELPERS) && (CONFIG_USB_PHY_ENABLE_DEBUG_HELPERS)
 static void hal_usb_phy_dump_reg(uint32_t offset, const char *reg_name, uint32_t value)
@@ -28,6 +30,7 @@ static error_code_t hal_usb_phy_set_mode_internal(enum otg_phy_mode mode)
     case OTG_PHY_MODE_PERIPHERAL:
         return hal_cpm_usb_phy_force_iddig(true);
     case OTG_PHY_MODE_HOST:
+        os_msleep(USB_PHY_HOST_MODE_DELAY_MS);
         return hal_cpm_usb_phy_force_iddig(false);
     case OTG_PHY_MODE_OTG:
         return hal_cpm_usb_phy_release_iddig();
@@ -47,6 +50,25 @@ static error_code_t hal_usb_phy_apply_default_mode(void)
 #endif
 
     return hal_usb_phy_set_mode_internal(mode);
+}
+
+static void hal_usb_phy_apply_board_parameters(void)
+{
+    /* Configure HS transmit pre-emphasis and eye height. */
+    ll_usb_phy_set_tx_pre_emphasis(USB_PHY, USB_PHY_TX_PRE_EMPHASIS_ALWAYS);
+    ll_usb_phy_set_tx_hs_pre_emphasis_strength(
+        USB_PHY, USB_PHY_TX_HS_PRE_EMPHASIS_STRENGTH_6);
+    ll_usb_phy_set_hs_eye_height(USB_PHY, USB_PHY_HS_EYE_HEIGHT_475MV);
+
+    /* Force valid VBUS/session signals and power down voltage detection. */
+    ll_usb_phy_force_vbus_valid(USB_PHY);
+    ll_usb_phy_force_a_b_session_valid(USB_PHY);
+    ll_usb_phy_enable_vbus_detect_power_down(USB_PHY);
+
+    /* Filter host disconnect indications and select the 675 mV threshold. */
+    ll_usb_phy_enable_host_disconnect_debounce(USB_PHY);
+    ll_usb_phy_set_host_disconnect_trigger(USB_PHY,
+                                           USB_PHY_DISCONNECT_TRIGGER_675MV);
 }
 
 enum usb_device_power hal_usb_phy_power_detect(void)
@@ -85,9 +107,6 @@ void hal_usb_phy_suspend(int suspend, int wakeup)
     (void)wakeup;
 
     if (suspend != 0) {
-#ifndef CONFIG_USB_DISABLE_VBUS
-        ll_usb_phy_enable_vbus_detect_power_down(USB_PHY);
-#endif
         ll_usb_phy_disable_legacy_receiver_driver(USB_PHY);
         ret = hal_cpm_usb_phy_set_suspend(true);
         if (ret != IM_OK) {
@@ -109,9 +128,6 @@ void hal_usb_phy_suspend(int suspend, int wakeup)
     }
 
     ll_usb_phy_enable_legacy_receiver_driver(USB_PHY);
-#ifndef CONFIG_USB_DISABLE_VBUS
-    ll_usb_phy_disable_vbus_detect_power_down(USB_PHY);
-#endif
 }
 
 int hal_usb_phy_resume_status(void)
@@ -285,13 +301,11 @@ void hal_usb_phy_init(void)
 
     sys_time_delay_us(USB_PHY_POR_DELAY_US);
 
-    ll_usb_phy_set_rx_squelch_trigger(USB_PHY, USB_PHY_RX_SQUELCH_TRIGGER_125MV);
+    ll_usb_phy_set_rx_squelch_trigger(USB_PHY,
+                                    USB_PHY_RX_SQUELCH_TRIGGER_112_5MV);
     ll_usb_phy_enable_io_high_z(USB_PHY);
     ll_usb_phy_clear_legacy_detect_config(USB_PHY);
-
-#ifdef CONFIG_USB_DISABLE_VBUS
-    ll_usb_phy_enable_vbus_detect_power_down(USB_PHY);
-#endif
+    hal_usb_phy_apply_board_parameters();
 
     return;
 }

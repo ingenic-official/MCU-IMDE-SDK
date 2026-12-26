@@ -1,5 +1,6 @@
 # IM DMA memcpy 服务示例
 
+[English](README.en.md) | 中文
 在 V1 核上验证阻塞式、线程安全的 `im_dmacpy` 服务：
 
 - 对 4 KiB cache-line 对齐缓冲区做多轮拷贝并逐字节校验；
@@ -19,7 +20,7 @@
 使用 DMA memcpy 示例配置并选择本应用：
 
 ```sh
-tools/imde/bin/imde use-defconfig config/g32s10/g32s10_v1_v0_dma_memcpy_example_defconfig
+tools/imde/bin/imde use-defconfig code/middleware/dma/example_config/g32s10_v1_v0_dma_memcpy_example_defconfig
 tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/dma/example_dmacpy configure
 tools/imde/bin/imde build
 ```

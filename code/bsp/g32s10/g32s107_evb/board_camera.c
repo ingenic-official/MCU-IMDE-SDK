@@ -1,9 +1,9 @@
 /**
  * @file board_camera.c
- * @brief G32S107 EVB dual GC0308 DVP camera board resources.
+ * @brief G32S107 EVB DVP camera board resources.
  *
  * CIM0 is controlled over I2C1 (PB24/PB25) and CIM1 over I2C2 (PA14/PA15).
- * Both sensors sit at 7-bit address 0x21, so they need one bus each. CAM_PWR
+ * GC0308 uses 7-bit address 0x21; TC6036 uses 0x60 on either socket. CAM_PWR
  * (PD05) is a single rail switch shared by both sockets and is asserted once
  * here; per-sensor power_enable_signal is left invalid so one sensor's
  * power_off() cannot cut the other one off.
@@ -12,6 +12,14 @@
 
 #include "board_pins.h"
 
+#include "im_config.h"
+#if defined(CONFIG_DEVICE_SENSOR_TC6036_DVP)
+#include "sensor_tc6036.h"
+#elif defined(CONFIG_DEVICE_SENSOR_GC0308_DVP)
+#include "sensor_gc0308.h"
+#endif
+
+#include "drivers/g32s10/cpm/hal_cpm.h"
 #include "drivers/g32s10/csi/hal_csi.h"
 #include "drivers/g32s10/csi/hal_dphy_rx.h"
 #include "im_gpio.h"
@@ -25,7 +33,11 @@
 #define BOARD_CAM_I2C_BITRATE_HZ     50000U
 
 #define BOARD_GC0308_I2C_ADDRESS 0x21U
+#define BOARD_TC6036_I2C_ADDRESS 0x60U
+/* 85 PCLK cycles; 850 ns at 100 MHz, 858 ns at the board's actual 99 MHz. */
+#define BOARD_TC6036_I2C_SDA_HOLD 0x55U
 #define BOARD_GC0308_MCLK_HZ     24000000U
+#define BOARD_TC6036_MCLK_HZ     24000000U
 
 typedef struct {
     const char *name;
@@ -33,31 +45,81 @@ typedef struct {
     uint8_t bus_id;
     im_gpio_signal_t reset_signal;
     im_gpio_signal_t standby_signal;
-    uint32_t mclk_hz;
     uint32_t mclk_index;
 } board_camera_resource_t;
 
-/* Index order matches BOARD_CAMERA_INDEX_CIM0/CIM1 and camera_register_device(). */
+/* Index order matches BOARD_CAMERA_INDEX_CIM0/CIM1 and camera_register_device().
+ * The bus name describes the board socket, not the fitted sensor: the same CIM
+ * and I2C pair serves whichever DVP sensor the profile selects, and the name is
+ * only an identifier (lookup is by bus_id, never by name). */
 static const board_camera_resource_t s_camera_resources[BOARD_CAMERA_COUNT] = {
     {
-        .name = "gc0308-cim0",
+        .name = "camera-cim0",
         .i2cx = I2C1,
         .bus_id = 1U,
         .reset_signal = BOARD_CIM0_RST,
         .standby_signal = BOARD_CIM0_PWDN,
-        .mclk_hz = BOARD_GC0308_MCLK_HZ,
         .mclk_index = BOARD_CAMERA_INDEX_CIM0,
     },
     {
-        .name = "gc0308-cim1",
+        .name = "camera-cim1",
         .i2cx = I2C2,
         .bus_id = 2U,
         .reset_signal = BOARD_CIM1_RST,
         .standby_signal = BOARD_CIM1_PWDN,
-        .mclk_hz = BOARD_GC0308_MCLK_HZ,
         .mclk_index = BOARD_CAMERA_INDEX_CIM1,
     },
 };
+
+typedef struct {
+    uint8_t i2c_address;
+    uint32_t i2c_input_clock_hz;
+    uint16_t i2c_sda_hold_count;
+    uint32_t mclk_hz;
+    bool i2c_clock_from_pclk;
+    bool pwdn_active_level;
+    bool disable_mclk_before_power;
+    bool hold_controls_before_power;
+    const char *device_names[BOARD_CAMERA_COUNT];
+} board_camera_sensor_profile_t;
+
+#if defined(CONFIG_DEVICE_SENSOR_GC0308_DVP) && \
+    defined(CONFIG_DEVICE_SENSOR_TC6036_DVP)
+#error "Select one DVP sensor profile for the G32S107 EVB camera board"
+#elif defined(CONFIG_DEVICE_SENSOR_TC6036_DVP)
+/* The TC6036 needs MCLK stopped and RESET/PWDN asserted before CAM_PWR rises;
+ * the driver repeats both in power_on(), but that runs after the rail is up.
+ * Its I2C SDA hold is counted in PCLK cycles, so the bus timing must be derived
+ * from the live PCLK rate instead of a fixed input clock. */
+static const board_camera_sensor_profile_t s_camera_sensor_profile = {
+    .i2c_address = BOARD_TC6036_I2C_ADDRESS,
+    .i2c_sda_hold_count = BOARD_TC6036_I2C_SDA_HOLD,
+    .mclk_hz = BOARD_TC6036_MCLK_HZ,
+    .i2c_clock_from_pclk = true,
+    .pwdn_active_level = BOARD_CAMERA_PWDN_ACTIVE_LEVEL,
+    .disable_mclk_before_power = true,
+    .hold_controls_before_power = true,
+    .device_names = { "tc6036-cim0", "tc6036-cim1" },
+};
+#elif defined(CONFIG_DEVICE_SENSOR_GC0308_DVP)
+/* The GC0308 tolerates MCLK running before power and releases RESET/PWDN only
+ * after the rail is stable, so the board leaves the pre-power gating to the
+ * driver and feeds I2C from the fixed input clock. */
+static const board_camera_sensor_profile_t s_camera_sensor_profile = {
+    .i2c_address = BOARD_GC0308_I2C_ADDRESS,
+    .i2c_input_clock_hz = BOARD_CAM_I2C_INPUT_CLOCK_HZ,
+    /* Same as hal_i2c_struct_init() default; explicit for profile comparison. */
+    .i2c_sda_hold_count = 1U,
+    .mclk_hz = BOARD_GC0308_MCLK_HZ,
+    .i2c_clock_from_pclk = false,
+    .pwdn_active_level = BOARD_CAMERA_PWDN_ACTIVE_LEVEL,
+    .disable_mclk_before_power = false,
+    .hold_controls_before_power = false,
+    .device_names = { "gc0308-cim0", "gc0308-cim1" },
+};
+#else
+#error "A DVP sensor profile must be selected for the G32S107 EVB camera board"
+#endif
 
 typedef struct {
     hal_i2c_init_t init;
@@ -95,11 +157,16 @@ error_code_t board_camera_power_enable(void)
     return IM_OK;
 }
 
-static error_code_t board_camera_i2c_register(uint32_t camera_index)
+static error_code_t board_camera_i2c_register(uint32_t camera_index,
+                                              uint32_t input_clock_hz,
+                                              uint16_t sda_hold_count)
 {
     board_camera_i2c_t *i2c = &s_camera_i2c[camera_index];
     const board_camera_resource_t *resource = &s_camera_resources[camera_index];
 
+    /* The bus timing is captured once at first registration and reused from
+     * then on, so a late PCLK change cannot make an already running bus
+     * unreachable. */
     if (i2c->bus.is_registered) {
         return IM_OK;
     }
@@ -109,7 +176,8 @@ static error_code_t board_camera_i2c_register(uint32_t camera_index)
     i2c->init.role = HAL_I2C_ROLE_MASTER;
     i2c->init.address_mode = HAL_I2C_ADDRESS_MODE_7BIT;
     i2c->init.speed = HAL_I2C_SPEED_STANDARD;
-    i2c->init.input_clock_hz = BOARD_CAM_I2C_INPUT_CLOCK_HZ;
+    i2c->init.input_clock_hz = input_clock_hz;
+    i2c->init.sda_hold_count = sda_hold_count;
     i2c->init.bitrate_hz = BOARD_CAM_I2C_BITRATE_HZ;
     i2c->init.restart_enable = true;
 
@@ -124,6 +192,7 @@ error_code_t board_camera_get_i2c_device(uint32_t camera_index,
 {
     board_camera_i2c_t *i2c;
     const board_camera_resource_t *resource;
+    uint32_t input_clock_hz;
     error_code_t ret;
 
     if (!board_camera_index_is_valid(camera_index) || (device_out == NULL)) {
@@ -133,7 +202,24 @@ error_code_t board_camera_get_i2c_device(uint32_t camera_index,
     i2c = &s_camera_i2c[camera_index];
     resource = &s_camera_resources[camera_index];
 
-    ret = board_camera_i2c_register(camera_index);
+    /* PCLK feeds the I2C SDA hold timing, which is fixed when the bus is
+     * registered. The board assumes PCLK stays constant for the camera
+     * lifetime; a later rate change keeps the old timing rather than
+     * rejecting the bus. Only the first registration samples the clock. */
+    input_clock_hz = s_camera_sensor_profile.i2c_input_clock_hz;
+    if (s_camera_sensor_profile.i2c_clock_from_pclk && !i2c->bus.is_registered) {
+        ret = hal_cpm_clk_get_rate_hz(HAL_CPM_ID_CLK_PCLK, &input_clock_hz);
+        if (ret != IM_OK) {
+            return ret;
+        }
+        if (input_clock_hz == 0U) {
+            return IM_ERR_NOT_READY;
+        }
+    }
+
+    ret = board_camera_i2c_register(camera_index,
+                                    input_clock_hz,
+                                    s_camera_sensor_profile.i2c_sda_hold_count);
     if (ret != IM_OK) {
         return ret;
     }
@@ -141,8 +227,8 @@ error_code_t board_camera_get_i2c_device(uint32_t camera_index,
     if (i2c->device == NULL) {
         ret = im_i2c_device_register(&i2c->device,
                                      resource->bus_id,
-                                     BOARD_GC0308_I2C_ADDRESS,
-                                     resource->name);
+                                     s_camera_sensor_profile.i2c_address,
+                                     s_camera_sensor_profile.device_names[camera_index]);
         if (ret != IM_OK) {
             return ret;
         }
@@ -199,11 +285,12 @@ static error_code_t board_camera_cim0_dvp_pads_enable(void)
     return IM_OK;
 }
 
-error_code_t board_camera_gc0308_configure(uint32_t camera_index,
-                                           camera_sensor_port_config_t *config_out)
+error_code_t board_camera_configure(uint32_t camera_index,
+                                    camera_sensor_port_config_t *config_out)
 {
     const board_camera_resource_t *resource;
     im_i2c_device_t *device;
+    camera_sensor_port_config_t config;
     error_code_t ret;
 
     if (!board_camera_index_is_valid(camera_index) || (config_out == NULL)) {
@@ -212,7 +299,37 @@ error_code_t board_camera_gc0308_configure(uint32_t camera_index,
 
     resource = &s_camera_resources[camera_index];
 
-    /* The sensor's I2C device must be registered after CAM_PWR is up: the
+    /* Start from a fully zeroed port config: i2c_bus stays NULL because the
+     * sensor driver borrows it from the caller; i2c_device is filled in below
+     * once the bus is registered. */
+    config = (camera_sensor_port_config_t){0};
+
+    config.power_enable_signal =
+        (im_gpio_signal_t)IM_GPIO_SIGNAL(IM_GPIO_PORT_INVALID, 0U, false);
+    config.reset_signal = resource->reset_signal;
+    config.standby_signal = resource->standby_signal;
+    config.mclk_hz = s_camera_sensor_profile.mclk_hz;
+    config.mclk_index = resource->mclk_index;
+    config.standby_signal.active_level = s_camera_sensor_profile.pwdn_active_level;
+
+    if (s_camera_sensor_profile.disable_mclk_before_power) {
+        ret = camera_sensor_mclk_disable(&config);
+        if (ret != IM_OK) {
+            return ret;
+        }
+    }
+    if (s_camera_sensor_profile.hold_controls_before_power) {
+        ret = im_gpio_signal_enable(&config.reset_signal);
+        if (ret != IM_OK) {
+            return ret;
+        }
+        ret = im_gpio_signal_enable(&config.standby_signal);
+        if (ret != IM_OK) {
+            return ret;
+        }
+    }
+
+    /* The sensor's I2C device is registered after CAM_PWR is up because the
      * bus lines are pulled up to CAM_AVDD. */
     ret = board_camera_power_enable();
     if (ret != IM_OK) {
@@ -233,15 +350,24 @@ error_code_t board_camera_gc0308_configure(uint32_t camera_index,
         return ret;
     }
 
-    *config_out = (camera_sensor_port_config_t){
-        .i2c_device = device,
-        /* CAM_PWR is shared by both sockets; board_camera_power_enable()
-         * owns it for the whole camera domain. */
-        .power_enable_signal = IM_GPIO_SIGNAL(IM_GPIO_PORT_INVALID, 0U, false),
-        .reset_signal = resource->reset_signal,
-        .standby_signal = resource->standby_signal,
-        .mclk_hz = resource->mclk_hz,
-        .mclk_index = resource->mclk_index,
-    };
+    config.i2c_device = device;
+    *config_out = config;
     return IM_OK;
+}
+
+error_code_t board_camera_get_sensor_ops(uint32_t camera_index,
+                                        camera_sensor_ops_t *ops_out)
+{
+    if (!board_camera_index_is_valid(camera_index) || (ops_out == NULL)) {
+        return IM_ERR_INVALID_PARAM;
+    }
+
+    /* The fitted sensor is a build-time choice; callers never name a driver. */
+#if defined(CONFIG_DEVICE_SENSOR_TC6036_DVP)
+    return tc6036_dvp_get_sensor_ops(camera_index, ops_out);
+#elif defined(CONFIG_DEVICE_SENSOR_GC0308_DVP)
+    return gc0308_dvp_get_sensor_ops(camera_index, ops_out);
+#else
+    return IM_ERR_UNSUPPORTED;
+#endif
 }

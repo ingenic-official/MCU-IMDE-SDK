@@ -1,0 +1,6 @@
+config THIRD_PARTY_MEDIATEK_APEDEC
+    bool "Enable MediaTek APE decoder library"
+    default n
+    help
+      Build the MediaTek APE decoder core. This option alone does not add
+      APE file parsing or playback support to IMAF.

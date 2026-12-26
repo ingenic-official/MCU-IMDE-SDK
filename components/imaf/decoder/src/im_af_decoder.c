@@ -16,6 +16,8 @@ static const im_af_decoder_ops_t *im_af_decoder_find_ops(
         (void)im_af_mp3_decoder_get_ops(&ops);
     } else if (decoder_type == IM_AF_DECODER_TYPE_OPUS) {
         (void)im_af_opus_decoder_get_ops(&ops);
+    } else if (decoder_type == IM_AF_DECODER_TYPE_APE) {
+        (void)im_af_ape_decoder_get_ops(&ops);
     }
     if (ops != NULL && decoder_type == ops->decoder_type) {
         return ops;

@@ -435,6 +435,7 @@ error_code_t msc_power_cycle(struct msc_host *msc, uint32_t ocr)
 static error_code_t msc_rescan_try_freq(struct msc_host *msc, uint32_t freq)
 {
     error_code_t status;
+    bool is_sd = msc->expected_device_type == MSC_ATTACHMENT_SD;
 
     msc_set_card_low_power_enable(msc, 0);
 
@@ -442,11 +443,19 @@ static error_code_t msc_rescan_try_freq(struct msc_host *msc, uint32_t freq)
      * 发送命令 执行重新初始化序列
      */
     msc->clock = freq;
+    if (is_sd) {
+        msc->bus_width = MSC_BUS_WIDTH_1;
+        msc->timing = MSC_TIMING_LEGACY;
+    }
 
     MSC_CORE_DBG("%s: %s: trying to init card at %u Hz\n",
             msc->name, __FUNCTION__, msc->clock);
 
-    status = msc_power_on(msc, msc->voltages);
+    /* SD reinsert can leave the host powered; apply init IOS before CMD0. */
+    if (is_sd && msc->power_mode == MSC_POWER_ON)
+        status = msc_set_ios(msc);
+    else
+        status = msc_power_on(msc, msc->voltages);
     if (status != IM_OK)
         goto not_found;
 

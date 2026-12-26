@@ -36,4 +36,8 @@ if(CONFIG_IMAE)
         INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}/include"
         PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}/src"
         REQUIRES ${_imae_requires})
+
+    # Keep the per-frame AE result fields out of the affected AIE SLP pass.
+    set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/src/tuning/im_ae_tuning.c"
+        APPEND PROPERTY COMPILE_OPTIONS -fno-tree-slp-vectorize)
 endif()

@@ -9,7 +9,7 @@
  * Flow:
  *   audio_init
  *     example-owned board_audio_register()
- *     capture AIC+ES8311: open -> start -> read 20 s -> stop -> close
+ *     capture AIC+ES8311: open -> start -> read configured audio -> stop -> close
  *     wait 2 s
  *     playback AIC+ES8311: open -> write -> drain -> stop -> close
  *     wait 2 s
@@ -30,26 +30,51 @@
 
 #include <stdint.h>
 
-#define AUDIO_EXAMPLE_SAMPLE_RATE_HZ 16000U   /* sample rate 16 kHz */
-#define AUDIO_EXAMPLE_PERIOD_FRAMES  160U     /* 160 frames per period = 10 ms */
-#define AUDIO_EXAMPLE_PERIOD_COUNT   4U       /* 4 periods per ring = 40 ms */
-#define AUDIO_EXAMPLE_CAPTURE_MS     20000U   /* capture duration 20 s */
-#define AUDIO_EXAMPLE_STAGE_GAP_MS   2000U    /* pause between record/play stages */
+/* DAI sample rate in Hz. */
+#define AUDIO_EXAMPLE_SAMPLE_RATE_HZ      192000U
+/* Valid sample bits; 20/24-bit samples use a 32-bit memory container. */
+#define AUDIO_EXAMPLE_SAMPLE_WIDTH_BITS   24U
+/* Recording duration in milliseconds. */
+#define AUDIO_EXAMPLE_CAPTURE_MS          10000U
+/* DMA period duration in milliseconds. */
+#define AUDIO_EXAMPLE_PERIOD_MS           10U
+/* Number of periods in each Audio Core ring buffer. */
+#define AUDIO_EXAMPLE_PERIOD_COUNT        4U
+/* Delay between record and playback stages in milliseconds. */
+#define AUDIO_EXAMPLE_STAGE_GAP_MS        2000U
+/* Highest sample rate accepted by the current PWMA adapter. */
+#define AUDIO_EXAMPLE_PWMA_MAX_RATE_HZ    48000U
 
-/* 20-second mono PCM; one 4-period DMA ring per direction */
-static int16_t s_recording[AUDIO_EXAMPLE_SAMPLE_RATE_HZ * AUDIO_EXAMPLE_CAPTURE_MS / 1000U];
-static int16_t s_capture_ring[AUDIO_EXAMPLE_PERIOD_FRAMES * AUDIO_EXAMPLE_PERIOD_COUNT] __attribute__((aligned(IM_CACHE_MAX_LINE_SIZE_BYTES)));
-static int16_t s_playback_ring[AUDIO_EXAMPLE_PERIOD_FRAMES * AUDIO_EXAMPLE_PERIOD_COUNT] __attribute__((aligned(IM_CACHE_MAX_LINE_SIZE_BYTES)));
+#if (AUDIO_EXAMPLE_SAMPLE_WIDTH_BITS == 16U)
+typedef int16_t audio_example_sample_t;
+#elif (AUDIO_EXAMPLE_SAMPLE_WIDTH_BITS == 20U) || \
+      (AUDIO_EXAMPLE_SAMPLE_WIDTH_BITS == 24U)
+typedef uint32_t audio_example_sample_t;
+#else
+#error "AUDIO_EXAMPLE_SAMPLE_WIDTH_BITS must be 16, 20, or 24"
+#endif
 
-/* Build the open config: 16 kHz/16 bit/mono, 10 ms period, 4-period ring */
+/* Frames per DMA period derived from rate and period duration. */
+#define AUDIO_EXAMPLE_PERIOD_FRAMES \
+    ((AUDIO_EXAMPLE_SAMPLE_RATE_HZ * AUDIO_EXAMPLE_PERIOD_MS) / 1000U)
+/* Total recorded frames derived from rate and recording duration. */
+#define AUDIO_EXAMPLE_RECORDING_FRAMES \
+    ((AUDIO_EXAMPLE_SAMPLE_RATE_HZ * AUDIO_EXAMPLE_CAPTURE_MS) / 1000U)
+
+/* One recording owns the captured PCM; AIC and PWMA playback reuse it. */
+static audio_example_sample_t s_recording[AUDIO_EXAMPLE_RECORDING_FRAMES];
+static audio_example_sample_t s_capture_ring[AUDIO_EXAMPLE_PERIOD_FRAMES * AUDIO_EXAMPLE_PERIOD_COUNT]
+    __attribute__((aligned(IM_CACHE_MAX_LINE_SIZE_BYTES)));
+
+/* Build the open config from the compile-time format macros. */
 static audio_stream_open_config_t audio_example_open_config(void *ring,
                                                            uint32_t ring_bytes)
 {
     audio_stream_open_config_t config = {
         .stream = {
             .format = {
-                .sample_rate = IM_AUDIO_SAMPLE_RATE_16000_HZ,
-                .sample_width = IM_AUDIO_SAMPLE_WIDTH_16_BITS,
+                .sample_rate = (im_audio_sample_rate_t)AUDIO_EXAMPLE_SAMPLE_RATE_HZ,
+                .sample_width = (im_audio_sample_width_t)AUDIO_EXAMPLE_SAMPLE_WIDTH_BITS,
                 .channels = 1U,
             },
             .period_frames = AUDIO_EXAMPLE_PERIOD_FRAMES,
@@ -86,10 +111,10 @@ static error_code_t audio_example_wait_period(audio_stream_t *stream)
     return IM_OK;
 }
 
-/* Capture: loop wait/read after start until the full 20 s is recorded */
+/* Capture: loop wait/read after start until the configured duration is recorded. */
 static error_code_t audio_example_record(audio_stream_t *capture)
 {
-    uint32_t recording_frames = (uint32_t)(sizeof(s_recording) / sizeof(s_recording[0]));
+    uint32_t recording_frames = AUDIO_EXAMPLE_RECORDING_FRAMES;
     uint32_t captured = 0U;
     error_code_t ret;
 
@@ -131,7 +156,7 @@ static error_code_t audio_example_record(audio_stream_t *capture)
 /* Playback: prefill 2 periods, start, keep writing; drain before stop */
 static error_code_t audio_example_playback(audio_stream_t *playback)
 {
-    uint32_t recording_frames = (uint32_t)(sizeof(s_recording) / sizeof(s_recording[0]));
+    uint32_t recording_frames = AUDIO_EXAMPLE_RECORDING_FRAMES;
     uint32_t written = 0U;
     error_code_t ret;
 
@@ -220,21 +245,25 @@ int main(void)
     /* 1. Framework init: the example board hook registers its resources. */
     ret = audio_init();
     if (ret != IM_OK) {
+        IM_LOGE("Audio example: audio_init failed ret=%d", (int)ret);
         goto done;
     }
     ret = audio_device_get("es8311-capture",
                            &capture_device);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example: capture device lookup failed ret=%d", (int)ret);
         goto done;
     }
     ret = audio_device_get("es8311-playback",
                            &playback_device);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example: playback device lookup failed ret=%d", (int)ret);
         goto done;
     }
     ret = audio_device_get("pwma-playback",
                            &pwma_device);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example: PWMA device lookup failed ret=%d", (int)ret);
         goto done;
     }
 
@@ -243,6 +272,7 @@ int main(void)
                                                sizeof(s_capture_ring));
     ret = audio_stream_open(capture_device, &capture_config, &capture);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example: capture open failed ret=%d", (int)ret);
         goto done;
     }
 
@@ -259,13 +289,14 @@ int main(void)
         goto done;
     }
     capture = NULL;
-    im_time_delay_ms(AUDIO_EXAMPLE_STAGE_GAP_MS);
+    sys_time_delay_ms(AUDIO_EXAMPLE_STAGE_GAP_MS);
 
     /* 3. Playback through AIC + ES8311. */
-    playback_config = audio_example_open_config(s_playback_ring,
-                                                sizeof(s_playback_ring));
+    playback_config = audio_example_open_config(s_capture_ring,
+                                                sizeof(s_capture_ring));
     ret = audio_stream_open(playback_device, &playback_config, &playback);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example: ES8311 playback open failed ret=%d", (int)ret);
         goto done;
     }
     IM_LOGI("Audio example: replaying captured audio through ES8311");
@@ -279,13 +310,24 @@ int main(void)
     }
     playback = NULL;
 
-    im_time_delay_ms(AUDIO_EXAMPLE_STAGE_GAP_MS);
+    sys_time_delay_ms(AUDIO_EXAMPLE_STAGE_GAP_MS);
 
     /* 4. Playback through PWMA using the same captured PCM. */
-    playback_config = audio_example_open_config(s_playback_ring,
-                                                sizeof(s_playback_ring));
+    if ((AUDIO_EXAMPLE_SAMPLE_RATE_HZ > AUDIO_EXAMPLE_PWMA_MAX_RATE_HZ) ||
+        ((AUDIO_EXAMPLE_SAMPLE_WIDTH_BITS != 8U) &&
+         (AUDIO_EXAMPLE_SAMPLE_WIDTH_BITS != 16U))) {
+        IM_LOGI("Audio example: PWMA does not support %u Hz/%u-bit; "
+                "skipping PWMA playback",
+                (unsigned int)AUDIO_EXAMPLE_SAMPLE_RATE_HZ,
+                (unsigned int)AUDIO_EXAMPLE_SAMPLE_WIDTH_BITS);
+        ret = IM_OK;
+        goto done;
+    }
+    playback_config = audio_example_open_config(s_capture_ring,
+                                                sizeof(s_capture_ring));
     ret = audio_stream_open(pwma_device, &playback_config, &playback);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example: PWMA playback open failed ret=%d", (int)ret);
         goto done;
     }
     IM_LOGI("Audio example: replaying captured audio through PWMA");

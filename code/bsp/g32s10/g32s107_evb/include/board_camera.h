@@ -2,7 +2,7 @@
  * @file board_camera.h
  * @brief G32S107 EVB dual DVP camera board resources.
  *
- * The EVB carries two GC0308 DVP sockets on separate capture controllers:
+ * The EVB carries two DVP sockets on separate capture controllers:
  *
  *   - camera index 0: CIM0/ISP0, data D0-D3 on PB16-PB19 plus D4-D7 on the
  *     shared MIPI RX pads (switched to D-PHY TTL mode by this board layer),
@@ -17,9 +17,11 @@
  * power_enable_signal invalid and board_camera_power_enable() asserts PD05
  * once for the whole camera domain.
  *
- * Each socket has its own hardware I2C bus (both sensors respond at 7-bit
- * address 0x21) and its own CIM MCLK output, so the two GC0308 drivers can be
- * used at the same time.
+ * Each socket has its own hardware I2C bus and CIM MCLK output. The selected
+ * DVP sensor profile supplies the I2C address, clock timing, MCLK and PWDN
+ * polarity. Exactly one of CONFIG_DEVICE_SENSOR_GC0308_DVP and
+ * CONFIG_DEVICE_SENSOR_TC6036_DVP must be enabled for this board build.
+ * Configure calls are serialized and a socket cannot serve both sensors.
  */
 #ifndef BOARD_G32S107_EVB_CAMERA_H
 #define BOARD_G32S107_EVB_CAMERA_H
@@ -42,7 +44,7 @@ extern "C" {
 /**
  * @brief Enable the shared CAM_PWR rail and wait for it to settle.
  * @return IM_OK on success; otherwise the GPIO error.
- * @note Idempotent. Called by board_camera_gc0308_configure().
+ * @note Idempotent. Called by board_camera_configure().
  * @note PD05 powers both sockets and stays enabled for the firmware lifetime.
  * @note Call from task context after board pinmux initialization.
  *       The call is not safe for concurrent use.
@@ -50,7 +52,7 @@ extern "C" {
 error_code_t board_camera_power_enable(void);
 
 /**
- * @brief Get the registered I2C control device of one camera socket.
+ * @brief Get the registered I2C control device for the selected sensor profile.
  * @param camera_index BOARD_CAMERA_INDEX_CIM0 or BOARD_CAMERA_INDEX_CIM1.
  * @param device_out Non-NULL output pointer receiving the device handle.
  * @return IM_OK on success; IM_ERR_INVALID_PARAM for invalid arguments;
@@ -59,16 +61,30 @@ error_code_t board_camera_power_enable(void);
  *       unregister it. The output is unchanged on failure.
  * @note Call from task context after board_camera_power_enable().
  *       The call is not safe for concurrent use.
+ * @note The bus timing is sampled from PCLK on the first call and reused
+ *       afterwards, so PCLK must stay constant for the camera lifetime.
  */
 error_code_t board_camera_get_i2c_device(uint32_t camera_index,
                                         im_i2c_device_t **device_out);
 
 /**
- * @brief Prepare board resources and fill a GC0308 port configuration.
+ * @brief Fetch the sensor ops of the fitted DVP sensor.
+ * @param camera_index BOARD_CAMERA_INDEX_CIM0 or BOARD_CAMERA_INDEX_CIM1.
+ * @param ops_out Non-NULL output; unchanged on failure.
+ * @return IM_OK on success; IM_ERR_INVALID_PARAM for invalid arguments;
+ *         IM_ERR_UNSUPPORTED when no DVP sensor is built in.
+ * @note The BSP owns the sensor selection, so callers never name a driver.
+ *       Adding a sensor changes this file only.
+ */
+error_code_t board_camera_get_sensor_ops(uint32_t camera_index,
+                                        camera_sensor_ops_t *ops_out);
+
+/**
+ * @brief Prepare board resources and fill the selected DVP sensor configuration.
  * @param camera_index BOARD_CAMERA_INDEX_CIM0 or BOARD_CAMERA_INDEX_CIM1.
  * @param config_out Non-NULL output configuration; unchanged on failure.
  * @return IM_OK on success; IM_ERR_INVALID_PARAM for invalid arguments;
- *         otherwise the power, CSI/D-PHY or I2C setup error.
+ *         otherwise the power, clock, GPIO, CSI/D-PHY or I2C setup error.
  * @note Enables shared CAM_PWR; power_enable_signal stays invalid. The I2C
  *       handle is BSP-owned and must not be freed or unregistered.
  * @note CIM0 switches the shared D-PHY RX pads to TTL mode. Call before
@@ -76,8 +92,8 @@ error_code_t board_camera_get_i2c_device(uint32_t camera_index,
  * @note Call from task context after board pinmux initialization.
  *       The call is not safe for concurrent use.
  */
-error_code_t board_camera_gc0308_configure(uint32_t camera_index,
-                                          camera_sensor_port_config_t *config_out);
+error_code_t board_camera_configure(uint32_t camera_index,
+                                    camera_sensor_port_config_t *config_out);
 
 #ifdef __cplusplus
 }

@@ -1,3 +1,8 @@
+/**
+ * @file url_audio_transport_http.c
+ * @brief Stream audio response bodies over HTTP and HTTPS.
+ */
+
 #include <ctype.h>
 #include <limits.h>
 #include <stdio.h>
@@ -11,6 +16,7 @@
 #include "mbedtls/error.h"
 
 #include "internal/url_audio_transport_http.h"
+#include "internal/url_audio_ca_r46.h"
 
 static void url_audio_http_client_reset(url_audio_http_client_t *client)
 {
@@ -36,7 +42,7 @@ void url_audio_http_client_init(url_audio_http_client_t *client)
     memset(client, 0, sizeof(*client));
     client->socket_fd = -1;
     client->content_length = -1;
-    client->ca_data = g_ca_global_sign_root_ca_r3;
+    client->ca_data = url_audio_ca_r46;
 }
 
 void url_audio_http_client_bind_default(url_audio_http_client_t *client,
@@ -720,7 +726,7 @@ static int url_audio_http_connect_transport(url_audio_http_client_t *client)
     client->last_transport_error = 0;
 
     if (client->use_tls) {
-        const char *ca_data = client->ca_data ? client->ca_data : g_ca_global_sign_root_ca_r3;
+        const char *ca_data = client->ca_data ? client->ca_data : url_audio_ca_r46;
 
         if (url_audio_tls_client_init(&client->tls, client->url.host, ca_data) != 0) {
             return -1;
@@ -1165,7 +1171,7 @@ int url_audio_http_open(void *handle, const char *url)
 
     ca_data = client->ca_data;
     url_audio_http_client_reset(client);
-    client->ca_data = ca_data ? ca_data : g_ca_global_sign_root_ca_r3;
+    client->ca_data = ca_data ? ca_data : url_audio_ca_r46;
     return url_audio_http_open_internal(client, url);
 }
 

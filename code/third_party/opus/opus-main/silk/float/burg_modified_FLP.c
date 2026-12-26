@@ -47,24 +47,24 @@ silk_float silk_burg_modified_FLP(          /* O    returns residual energy     
 )
 {
     opus_int         k, n, s, reached_max_gain;
-    double           C0, invGain, num, nrg_f, nrg_b, rc, Atmp, tmp1, tmp2;
+    silk_accum       C0, invGain, num, nrg_f, nrg_b, rc, Atmp, tmp1, tmp2;
     const silk_float *x_ptr;
-    double           C_first_row[ SILK_MAX_ORDER_LPC ], C_last_row[ SILK_MAX_ORDER_LPC ];
-    double           CAf[ SILK_MAX_ORDER_LPC + 1 ], CAb[ SILK_MAX_ORDER_LPC + 1 ];
-    double           Af[ SILK_MAX_ORDER_LPC ];
+    silk_accum       C_first_row[ SILK_MAX_ORDER_LPC ], C_last_row[ SILK_MAX_ORDER_LPC ];
+    silk_accum       CAf[ SILK_MAX_ORDER_LPC + 1 ], CAb[ SILK_MAX_ORDER_LPC + 1 ];
+    silk_accum       Af[ SILK_MAX_ORDER_LPC ];
 
     celt_assert( subfr_length * nb_subfr <= MAX_FRAME_SIZE );
 
     /* Compute autocorrelations, added over subframes */
     C0 = silk_energy_FLP( x, nb_subfr * subfr_length );
-    silk_memset( C_first_row, 0, SILK_MAX_ORDER_LPC * sizeof( double ) );
+    silk_memset( C_first_row, 0, sizeof C_first_row );
     for( s = 0; s < nb_subfr; s++ ) {
         x_ptr = x + s * subfr_length;
         for( n = 1; n < D + 1; n++ ) {
             C_first_row[ n - 1 ] += silk_inner_product_FLP( x_ptr, x_ptr + n, subfr_length - n, arch );
         }
     }
-    silk_memcpy( C_last_row, C_first_row, SILK_MAX_ORDER_LPC * sizeof( double ) );
+    silk_memcpy( C_last_row, C_first_row, sizeof C_first_row );
 
     /* Initialize */
     CAb[ 0 ] = CAf[ 0 ] = C0 + FIND_LPC_COND_FAC * C0 + 1e-9f;
@@ -111,18 +111,18 @@ silk_float silk_burg_modified_FLP(          /* O    returns residual energy     
             nrg_b += CAb[ k + 1 ] * Atmp;
             nrg_f += CAf[ k + 1 ] * Atmp;
         }
-        silk_assert( nrg_f > 0.0 );
-        silk_assert( nrg_b > 0.0 );
+        silk_assert( nrg_f > SILK_ACCUM_CONST(0.0) );
+        silk_assert( nrg_b > SILK_ACCUM_CONST(0.0) );
 
         /* Calculate the next order reflection (parcor) coefficient */
-        rc = -2.0 * num / ( nrg_f + nrg_b );
-        silk_assert( rc > -1.0 && rc < 1.0 );
+        rc = -SILK_ACCUM_CONST(2.0) * num / ( nrg_f + nrg_b );
+        silk_assert( rc > -SILK_ACCUM_CONST(1.0) && rc < SILK_ACCUM_CONST(1.0) );
 
         /* Update inverse prediction gain */
-        tmp1 = invGain * ( 1.0 - rc * rc );
+        tmp1 = invGain * ( SILK_ACCUM_CONST(1.0) - rc * rc );
         if( tmp1 <= minInvGain ) {
             /* Max prediction gain exceeded; set reflection coefficient such that max prediction gain is exactly hit */
-            rc = sqrt( 1.0 - minInvGain / invGain );
+            rc = silk_accum_sqrt( SILK_ACCUM_CONST(1.0) - minInvGain / invGain );
             if( num > 0 ) {
                 /* Ensure adjusted reflection coefficients has the original sign */
                 rc = -rc;
@@ -145,7 +145,7 @@ silk_float silk_burg_modified_FLP(          /* O    returns residual energy     
         if( reached_max_gain ) {
             /* Reached max prediction gain; set remaining coefficients to zero and exit loop */
             for( k = n + 1; k < D; k++ ) {
-                Af[ k ] = 0.0;
+                Af[ k ] = SILK_ACCUM_CONST(0.0);
             }
             break;
         }
@@ -172,7 +172,7 @@ silk_float silk_burg_modified_FLP(          /* O    returns residual energy     
     } else {
         /* Compute residual energy and store coefficients as silk_float */
         nrg_f = CAf[ 0 ];
-        tmp1 = 1.0;
+        tmp1 = SILK_ACCUM_CONST(1.0);
         for( k = 0; k < D; k++ ) {
             Atmp = Af[ k ];
             nrg_f += CAf[ k + 1 ] * Atmp;

@@ -1,5 +1,6 @@
 # 统一步进电机 MID
 
+[English](README.en.md) | 中文
 公共入口为 include/im_step_motor.h，板级资源入口为
 board_motor_get_port_config()。应用不再区分两套驱动：
 

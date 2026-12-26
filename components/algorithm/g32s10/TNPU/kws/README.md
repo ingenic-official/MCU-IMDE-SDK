@@ -1,5 +1,6 @@
 # KWS G32S10 TNPU 发布包（20261128，UraNUS 0.0.12）
 
+[English](README.en.md) | 中文
 本目录包含 KWS 运行时、UraNUS 0.0.12、950136 B 模型，以及 G32S107 EVB
 实时麦克风识别固件和同结构样例源码。
 

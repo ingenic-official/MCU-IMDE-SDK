@@ -108,7 +108,12 @@ uint32_t util_ringbuffer_put(util_ringbuffer_t *rb, uint8_t *data, uint32_t size
             rb->offset_read -= rb->size;
         }
         rb->remain_size = 0;
-        UTIL_LOG_W("overwrite[%p] offset:%d, size:%d", rb, rb->offset_read, size - rb->remain_size);
+
+        /* Warn on the first overwrite and every 250 overwrites thereafter. */
+        static uint32_t overwrite_count;
+        if (__atomic_fetch_add(&overwrite_count, 1U, __ATOMIC_RELAXED) % 250U == 0U) {
+            UTIL_LOG_W("overwrite[%p] offset:%d, size:%d", rb, rb->offset_read, size - rb->remain_size);
+        }
     } else {
         rb->remain_size -= size;
     }

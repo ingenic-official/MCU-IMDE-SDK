@@ -10,10 +10,35 @@
 #define UI_LCD_WIDTH 480
 #define UI_LCD_HEIGHT 854
 #define UI_VIDEO_HEIGHT 640
+#elif defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12)
+/* Use the panel's native dimensions for both display and touch. */
+#define UI_LCD_WIDTH 1024
+#define UI_LCD_HEIGHT 600
+#define UI_VIDEO_HEIGHT 600
 #else
 #define UI_LCD_WIDTH 320
 #define UI_LCD_HEIGHT 480
 #define UI_VIDEO_HEIGHT 480
+#endif
+
+/* UI_SCREEN_ORIENTATION_LANDSCAPE is a screen geometry value, not a UI
+ * feature flag. UI_SCREEN_ORIENTATION is derived from the LCD dimensions. */
+#define UI_SCREEN_ORIENTATION_PORTRAIT  0
+#define UI_SCREEN_ORIENTATION_LANDSCAPE 1
+
+#if UI_LCD_WIDTH > UI_LCD_HEIGHT
+#define UI_SCREEN_ORIENTATION UI_SCREEN_ORIENTATION_LANDSCAPE
+#else
+#define UI_SCREEN_ORIENTATION UI_SCREEN_ORIENTATION_PORTRAIT
+#endif
+
+/* UI_LANDSCAPE_PANEL_UI selects the landscape panel layout (1) or the
+ * default layout (0). It currently follows the screen orientation.
+ * Use this flag for layout branches instead of testing the orientation. */
+#if UI_SCREEN_ORIENTATION == UI_SCREEN_ORIENTATION_LANDSCAPE
+#define UI_LANDSCAPE_PANEL_UI 1
+#else
+#define UI_LANDSCAPE_PANEL_UI 0
 #endif
 
 #define UI_SHOW_WIFI_ICON 1
@@ -23,7 +48,10 @@
 #define UI_MAIN_BG_PATH "S:/home/pic/desktop_480x854.png"
 #define UI_MAIN_BG_COLOR 0xDDEFF3
 
-#if defined(CONFIG_DEVICE_LCD_TFT050_V30A05T)
+#if UI_LANDSCAPE_PANEL_UI
+#define UI_MAIN_GRID_ROWS 2
+#define UI_MAIN_GRID_COLUMNS 4
+#elif defined(CONFIG_DEVICE_LCD_TFT050_V30A05T)
 #define UI_MAIN_GRID_ROWS 4
 #define UI_MAIN_GRID_COLUMNS 3
 #else

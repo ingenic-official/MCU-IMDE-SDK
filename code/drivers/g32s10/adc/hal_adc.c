@@ -1227,6 +1227,9 @@ error_code_t hal_adc_sequence_config(hal_adc_handle_t *hadc,
     if ((hadc->active_sequence_mask & hal_adc_sequence_to_mask(adc_sequence)) != 0U) {
         return IM_ERR_BUSY;
     }
+    if (config->trigger != HAL_ADC_TRIGGER_SOFTWARE) {
+        return IM_ERR_UNSUPPORTED;
+    }
     if ((config->sequence != HAL_ADC_SEQUENCE_0) &&
         hal_adc_dma_is_active(hadc, adc_sequence)) {
         return IM_ERR_BUSY;

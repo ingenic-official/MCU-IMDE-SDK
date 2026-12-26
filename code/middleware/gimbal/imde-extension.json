@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "kconfig": "code/middleware/gimbal/example/Kconfig",
+  "defconfigRoots": [
+    "code/middleware/gimbal/example/config"
+  ]
+}

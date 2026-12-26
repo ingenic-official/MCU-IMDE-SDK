@@ -1,3 +1,8 @@
+/**
+ * @file url_audio_sample.c
+ * @brief Example of streaming MP3 audio after Wi-Fi connects.
+ */
+
 #include <stdio.h>
 #include "im_config.h"
 

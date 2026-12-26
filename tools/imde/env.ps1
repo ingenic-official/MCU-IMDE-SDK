@@ -1,20 +1,358 @@
-# Source this file to add the 'imde' function to the current PowerShell session.
-# Usage: . ./tools/imde/env.ps1
+# Source this file to validate/repair the host tools for this SDK and activate
+# the SDK-managed environment in the current PowerShell session. Each new
+# terminal needs to run it again; it never writes registry or user environment
+# values.
+# Usage (from SDK root):
+#   . .\tools\imde\env.ps1
+# If script execution is blocked by policy, run tools\imde\env.cmd instead.
 
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
+$Global:_imdePreviousErrorActionPreference = $ErrorActionPreference
+$ErrorActionPreference = 'Stop'
+
+$ScriptDir = if ($PSScriptRoot) {
+    $PSScriptRoot
+} else {
+    Split-Path -Parent $MyInvocation.MyCommand.Definition
+}
 $ProjectRoot = (Resolve-Path "$ScriptDir/../..").Path
-$ToolchainEnvPs1 = Join-Path $ProjectRoot 'tools/imde/.toolchain_env.ps1'
-$NinjaEnvPs1 = Join-Path $ProjectRoot 'tools/imde/.ninja_env.ps1'
-$CmakeEnvPs1 = Join-Path $ProjectRoot 'tools/imde/.cmake_env.ps1'
 
-if (Test-Path $ToolchainEnvPs1) {
-    . $ToolchainEnvPs1
+function Test-ImdePython {
+    param(
+        [string] $Executable,
+        [string[]] $PrefixArgs = @()
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Executable) -or -not (Test-Path -LiteralPath $Executable)) {
+        return $false
+    }
+    try {
+        $probeArgs = @($PrefixArgs) + @(
+            '-c',
+            'import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)'
+        )
+        & $Executable @probeArgs 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    }
 }
-if (Test-Path $NinjaEnvPs1) {
-    . $NinjaEnvPs1
+
+function Get-ImdeSha256 {
+    param([string] $Path)
+
+    if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) {
+        return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    $sha = Get-Command certutil.exe -ErrorAction SilentlyContinue
+    if (-not $sha) {
+        throw 'Neither Get-FileHash nor certutil.exe is available for SHA-256 verification.'
+    }
+    $output = & $sha.Source -hashfile $Path SHA256
+    if ($LASTEXITCODE -ne 0) {
+        throw "certutil.exe failed with exit code $LASTEXITCODE"
+    }
+    $match = [regex]::Match(($output -join "`n"), '[0-9a-fA-F]{64}')
+    if (-not $match.Success) {
+        throw 'certutil.exe did not return a SHA-256 digest.'
+    }
+    return $match.Value.ToLowerInvariant()
 }
-if (Test-Path $CmakeEnvPs1) {
-    . $CmakeEnvPs1
+
+function Test-ImdePythonLayout {
+    param(
+        [string] $Directory,
+        [bool] $WindowsLayout
+    )
+
+    $candidate = if ($WindowsLayout) {
+        Join-Path $Directory 'python.exe'
+    } else {
+        Join-Path $Directory 'bin/python3'
+    }
+    if (Test-ImdePython -Executable $candidate) {
+        $Global:_imdePythonArgs = @()
+        return $true
+    }
+    if (-not $WindowsLayout -and (Test-ImdePython -Executable (Join-Path $Directory 'python.exe'))) {
+        $Global:_imdePythonArgs = @()
+        return $true
+    }
+    return $false
+}
+
+function Install-ImdePythonArchive {
+    param(
+        [string] $ArchivePath,
+        [string] $PythonPath,
+        [string] $PythonDir,
+        [string] $TarCommand
+    )
+
+    $pythonParent = Split-Path -Parent $PythonDir
+    $installId = [Guid]::NewGuid().ToString('N')
+    $stagingDir = Join-Path $pythonParent ".imde-staging-python-$installId"
+    $backupDir = Join-Path $pythonParent ".imde-backup-python-$installId"
+    New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
+
+    try {
+        & $TarCommand -xzf $ArchivePath -C $stagingDir --strip-components=1
+        if ($LASTEXITCODE -ne 0) {
+            throw "tar failed with exit code $LASTEXITCODE"
+        }
+
+        $stagedPython = if ($IsWindows -or $env:OS -eq 'Windows_NT') {
+            Join-Path $stagingDir 'python.exe'
+        } else {
+            Join-Path $stagingDir 'bin/python3'
+        }
+        $windowsLayout = $IsWindows -or $env:OS -eq 'Windows_NT'
+        $stagedPythonUsable = Test-ImdePythonLayout `
+            -Directory $stagingDir `
+            -WindowsLayout $windowsLayout
+        if (-not $stagedPythonUsable) {
+            throw "Extracted Python is missing or older than 3.10: $stagedPython"
+        }
+
+        # Another extraction interrupted before its final rename may leave a
+        # directory here without a usable interpreter. Never let that stale
+        # directory collide with the atomic replacement.
+        if (Test-Path -LiteralPath $PythonDir) {
+            Move-Item -LiteralPath $PythonDir -Destination $backupDir -Force
+        }
+        try {
+            Move-Item -LiteralPath $stagingDir -Destination $PythonDir -Force
+            if (-not (Test-ImdePythonLayout `
+                -Directory $PythonDir `
+                -WindowsLayout $windowsLayout)) {
+                throw "Installed Python is not usable: $PythonPath"
+            }
+        } catch {
+            if (Test-Path -LiteralPath $PythonDir) {
+                Remove-Item -LiteralPath $PythonDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            if ((Test-Path -LiteralPath $backupDir) -and -not (Test-Path -LiteralPath $PythonDir)) {
+                Move-Item -LiteralPath $backupDir -Destination $PythonDir -Force
+            }
+            throw
+        }
+        if (Test-Path -LiteralPath $backupDir) {
+            Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    } finally {
+        if (Test-Path -LiteralPath $stagingDir) {
+            Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if ((Test-Path -LiteralPath $backupDir) -and -not (Test-Path -LiteralPath $PythonDir)) {
+            Move-Item -LiteralPath $backupDir -Destination $PythonDir -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Install-ImdePython {
+    param(
+        [string] $Platform,
+        [string] $BundledPython,
+        [string] $BundledPythonDir
+    )
+
+    switch ($Platform) {
+        'windows' { $archive = 'cpython-3.10.15+20241016-x86_64-pc-windows-msvc-install_only.tar.gz' }
+        'linux'   { $archive = 'cpython-3.10.15+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz' }
+        'macos'   { $archive = 'cpython-3.10.15+20241016-x86_64-apple-darwin-install_only.tar.gz' }
+        'macos-arm64' { $archive = 'cpython-3.10.20+20260510-aarch64-apple-darwin-install_only.tar.gz' }
+        default {
+            throw "unsupported platform '$Platform'"
+        }
+    }
+
+    if ($Platform -eq 'windows') {
+        $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+        if (-not $tar) {
+            throw 'tar.exe not found. Windows 10 1803+ or Windows 11 is required.'
+        }
+    } else {
+        $tar = Get-Command tar -ErrorAction SilentlyContinue
+        if (-not $tar) {
+            throw 'tar not found.'
+        }
+    }
+
+    $ftpHost = if ($env:IMDE_FTP_HOST) { $env:IMDE_FTP_HOST } else { 'ftp.ingenic.com.cn' }
+    $ftpFallback = if ($env:IMDE_FTP_ADDRESS) { $env:IMDE_FTP_ADDRESS } else { '60.173.195.78' }
+    $url = "ftp://ingenic_mcu@$ftpHost/Ingenic-MCU/IMDE/python/$archive"
+    $urlFallback = "ftp://ingenic_mcu@$ftpFallback/Ingenic-MCU/IMDE/python/$archive"
+    $pythonParent = Split-Path -Parent $BundledPythonDir
+    New-Item -ItemType Directory -Force -Path $pythonParent | Out-Null
+    $tmpArchive = Join-Path ([IO.Path]::GetTempPath()) "imde-python-$([Guid]::NewGuid().ToString('N'))-$archive"
+    $lockPath = Join-Path $pythonParent '.imde-python-install.lock'
+    $lockStream = $null
+
+    $oldBundledPython = $Global:_imdePython
+    $oldBundledPythonArgs = @($Global:_imdePythonArgs)
+    $installedBundledPython = $false
+    $lockAcquired = $false
+    try {
+        $deadline = [DateTime]::UtcNow.AddMinutes(10)
+        while (-not $lockStream) {
+            try {
+                $lockStream = [IO.FileStream]::new(
+                    $lockPath,
+                    [IO.FileMode]::CreateNew,
+                    [IO.FileAccess]::Write,
+                    [IO.FileShare]::None
+                )
+                $lockStream.SetLength(0)
+                $bytes = [Text.Encoding]::ASCII.GetBytes("$PID`n")
+                $lockStream.Write($bytes, 0, $bytes.Length)
+                $lockStream.Flush()
+                $lockAcquired = $true
+            } catch {
+                if ($lockStream) {
+                    throw
+                }
+                if ([DateTime]::UtcNow -ge $deadline) {
+                    throw "Timed out waiting for another IMDE Python installation: $lockPath"
+                }
+                try {
+                    $age = [DateTime]::UtcNow - (
+                        Get-Item -LiteralPath $lockPath -ErrorAction Stop
+                    ).LastWriteTimeUtc
+                    if ($age.TotalMinutes -gt 30) {
+                        Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+                        continue
+                    }
+                } catch {
+                    continue
+                }
+                Start-Sleep -Seconds 2
+            }
+        }
+
+        # Another session may have completed the same installation while this
+        # process was waiting for the lock.
+        if (Test-ImdePython -Executable $BundledPython) {
+            $Global:_imdePython = $BundledPython
+            $Global:_imdePythonArgs = @()
+            # The caller sees a successful return while this function's finally
+            # block still runs, so the install lock is released.
+            return $true
+        }
+
+        Write-Host "  Downloading $url ..."
+        $ftpUser = if ($env:IMDE_FTP_USERNAME) { $env:IMDE_FTP_USERNAME } else { 'ingenic_mcu' }
+        $ftpPassword = if ($env:IMDE_FTP_PASSWORD) {
+            $env:IMDE_FTP_PASSWORD
+        } else {
+            [Text.Encoding]::ASCII.GetString(
+                [Convert]::FromBase64String('TWN1' + 'MTIz' + 'QGlu' + 'Z2VuaWM=')
+            )
+        }
+
+        $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+        if ($curl) {
+            # Keep the credential in a temporary config file instead of the process
+            # command line. The archive path is deliberately passed with --output:
+            # curl treats backslashes in config values as escapes, which truncated
+            # Windows paths such as D:\... to D:...
+            $curlConfig = [System.IO.Path]::GetTempFileName()
+            $curlLog = [System.IO.Path]::GetTempFileName()
+            try {
+                @(
+                    'user = "' + $ftpUser.Replace('"', '\"') + ':' + $ftpPassword.Replace('"', '\"') + '"'
+                    'ftp-pasv'
+                    'fail'
+                    'retry = 3'
+                    'retry-delay = 2'
+                    'url = "' + $url.Replace('"', '\"') + '"'
+                ) | Set-Content -LiteralPath $curlConfig -Encoding ASCII
+                & $curl.Source --config $curlConfig --output $tmpArchive --stderr $curlLog
+                $curlRc = $LASTEXITCODE
+                $curlError = if (Test-Path $curlLog) { Get-Content -Raw -LiteralPath $curlLog } else { '' }
+                if ($curlRc -ne 0 -and $curlError -match '(?i)resolve|name or service|getaddrinfo|connection refused|timed out|unreachable') {
+                    Write-Host "  FTP host unreachable; retrying via fallback address..."
+                    Remove-Item $tmpArchive -Force -ErrorAction SilentlyContinue
+                    (Get-Content -LiteralPath $curlConfig) -replace [regex]::Escape($url), $urlFallback |
+                        Set-Content -LiteralPath $curlConfig -Encoding ASCII
+                    & $curl.Source --config $curlConfig --output $tmpArchive --stderr $curlLog
+                    if ($LASTEXITCODE -ne 0) {
+                        $curlError = if (Test-Path $curlLog) { Get-Content -Raw -LiteralPath $curlLog } else { '' }
+                        throw $curlError.Trim()
+                    }
+                } elseif ($curlRc -ne 0) {
+                    throw $curlError.Trim()
+                }
+            } finally {
+                Remove-Item $curlConfig -Force -ErrorAction SilentlyContinue
+                Remove-Item $curlLog -Force -ErrorAction SilentlyContinue
+            }
+        } else {
+            $credential = New-Object System.Net.NetworkCredential($ftpUser, $ftpPassword)
+            $client = New-Object System.Net.WebClient
+            $client.Credentials = $credential
+            try {
+                $client.DownloadFile($url, $tmpArchive)
+            } catch {
+                $message = $_.Exception.ToString()
+                if ($message -match '(?i)resolve|name or service|getaddrinfo|connection refused|timed out|unreachable') {
+                    Write-Host "  FTP host unreachable; retrying via fallback address..."
+                    Remove-Item $tmpArchive -Force -ErrorAction SilentlyContinue
+                    $client.DownloadFile($urlFallback, $tmpArchive)
+                } else {
+                    throw
+                }
+            } finally {
+                $client.Dispose()
+            }
+        }
+
+        if (-not (Test-Path -LiteralPath $tmpArchive -PathType Leaf)) {
+            throw "Python archive was not downloaded: $tmpArchive"
+        }
+        $archiveSize = (Get-Item -LiteralPath $tmpArchive).Length
+        if ($archiveSize -le 0) {
+            throw "Python archive is empty: $tmpArchive"
+        }
+        $expectedSha256 = switch ($Platform) {
+            'windows' { 'e48952619796c66ec9719867b87be97edca791c2ef7fbf87d42c417c3331609e' }
+            'linux'   { '3db2171e03c1a7acdc599fba583c1b92306d3788b375c9323077367af1e9d9de' }
+            'macos'   { '90b46dfb1abd98d45663c7a2a8c45d3047a59391d8586d71b459cec7b75f662b' }
+            'macos-arm64' { '22f02aa2458efa28029f91800c3d85a270ae308a2d8450f3f6cef49f56abfa48' }
+        }
+        $actualSha256 = Get-ImdeSha256 -Path $tmpArchive
+        if ($actualSha256 -ne $expectedSha256) {
+            throw "Python archive SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
+        }
+
+        Write-Host "  Extracting ..."
+        Install-ImdePythonArchive -ArchivePath $tmpArchive -PythonPath $BundledPython `
+            -PythonDir $BundledPythonDir -TarCommand $tar.Source
+
+        Write-Host "IMDE: Python installed to $BundledPythonDir" -ForegroundColor Green
+        $Global:_imdePython = $BundledPython
+        $Global:_imdePythonArgs = @()
+        $installedBundledPython = $true
+    } catch {
+        Write-Warning "IMDE: failed to download or extract Python: $_"
+        if (-not $installedBundledPython) {
+            $Global:_imdePython = $oldBundledPython
+            $Global:_imdePythonArgs = $oldBundledPythonArgs
+        }
+        return $false
+    } finally {
+        Remove-Item $tmpArchive -Force -ErrorAction SilentlyContinue
+        if ($lockStream) {
+            try {
+                $lockStream.Dispose()
+            } catch {
+                # Ignore disposal errors during cleanup.
+            }
+            $lockStream = $null
+        }
+        if ($lockAcquired) {
+            Remove-Item $lockPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+    return $true
 }
 
 # Platform detection
@@ -23,9 +361,26 @@ if ($IsWindows -or $env:OS -eq 'Windows_NT') {
 } elseif ($IsLinux) {
     $_Platform = 'linux'
 } elseif ($IsMacOS) {
-    $_Platform = 'macos'
+    $machine = ''
+    try {
+        $machine = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+    } catch {
+        if ($env:PROCESSOR_ARCHITECTURE) {
+            $machine = $env:PROCESSOR_ARCHITECTURE.ToLowerInvariant()
+        }
+    }
+    if ($machine -in @('arm64', 'aarch64')) {
+        $_Platform = 'macos-arm64'
+    } else {
+        $_Platform = 'macos'
+    }
 } else {
     $_Platform = 'unknown'
+}
+
+if ($_Platform -eq 'unknown') {
+    Write-Error "error: unsupported platform. Install Python 3.10+ manually."
+    throw "Unsupported platform: $_Platform"
 }
 
 # Bundled Python
@@ -36,170 +391,294 @@ if ($_Platform -eq 'windows') {
     $_BundledPython = Join-Path $_BundledPythonDir 'bin/python3'
 }
 
-# Try bundled python first, then system python, then download
-if (Test-Path $_BundledPython) {
+# Prefer a usable bundled interpreter; otherwise use any working system
+# interpreter before considering a download.
+$Global:_imdePython = $null
+$Global:_imdePythonArgs = @()
+if (Test-ImdePython -Executable $_BundledPython) {
     $Global:_imdePython = $_BundledPython
-    if ($_Platform -eq 'windows') {
-        $env:PATH = "$_BundledPythonDir;$env:PATH"
-    } else {
-        $env:PATH = "$_BundledPythonDir/bin;$env:PATH"
-    }
 } else {
-    $Global:_imdePython = $null
     foreach ($candidate in @('python', 'python3')) {
-        try {
-            $versionCheck = & $candidate -c "import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)" 2>$null
-            if ($LASTEXITCODE -eq 0) {
-                $Global:_imdePython = $candidate
-                break
-            }
-        } catch {
-            continue
+        # Reloading env.ps1 must not resolve the python wrapper installed by a
+        # previous activation instead of the real interpreter on PATH.
+        $command = Get-Command $candidate -CommandType Application -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if (-not $command) { continue }
+        if (Test-ImdePython -Executable $command.Source) {
+            $Global:_imdePython = $command.Source
+            break
         }
     }
-
     if (-not $Global:_imdePython) {
-        Write-Host "IMDE: Python 3.10+ not found. Downloading bundled Python..." -ForegroundColor Yellow
-
-        # Python package names — sync with imde.json python.packagesByPlatform
-        switch ($_Platform) {
-            'windows' { $_Archive = 'cpython-3.10.15+20241016-x86_64-pc-windows-msvc-install_only.tar.gz' }
-            'linux'   { $_Archive = 'cpython-3.10.15+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz' }
-            'macos'   { $_Archive = 'cpython-3.10.15+20241016-x86_64-apple-darwin-install_only.tar.gz' }
-            default {
-                Write-Error "error: unsupported platform '$_Platform'. Install Python 3.10+ manually."
-                return
-            }
-        }
-
-        $_FtpHost = if ($env:IMDE_FTP_HOST) { $env:IMDE_FTP_HOST } else { 'ftp.ingenic.com.cn' }
-        $_FtpFallback = if ($env:IMDE_FTP_ADDRESS) { $env:IMDE_FTP_ADDRESS } else { '60.173.195.78' }
-        $_Url = "ftp://ingenic_mcu@$_FtpHost/Ingenic-MCU/IMDE/python/$($_Archive)"
-        $_UrlFallback = "ftp://ingenic_mcu@$_FtpFallback/Ingenic-MCU/IMDE/python/$($_Archive)"
-        $_TmpArchive = Join-Path $_BundledPythonDir $_Archive
-        New-Item -ItemType Directory -Force -Path $_BundledPythonDir | Out-Null
-
-        try {
-            Write-Host "  Downloading $_Url ..."
-            $ftpUser = if ($env:IMDE_FTP_USERNAME) { $env:IMDE_FTP_USERNAME } else { 'ingenic_mcu' }
-            $ftpPassword = if ($env:IMDE_FTP_PASSWORD) { $env:IMDE_FTP_PASSWORD ""
-            $credential = New-Object System.Net.NetworkCredential($ftpUser, $ftpPassword)
-            $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
-            if ($curl) {
-                # curl's FTP implementation is substantially faster on Windows than WebClient.
-                # Keep the credential in a temporary config file instead of the process command line.
-                $_CurlConfig = [System.IO.Path]::GetTempFileName()
-                $_CurlLog = [System.IO.Path]::GetTempFileName()
-                try {
-                    @(
-                        'user = "' + $ftpUser.Replace('\"', '\\"') + ':' + $ftpPassword.Replace('\"', '\\"') + '"'
-                        'ftp-pasv'
-                        'fail'
-                        'retry = 3'
-                        'retry-delay = 2'
-                        'output = "' + $_TmpArchive.Replace('\"', '\\"') + '"'
-                        'url = "' + $_Url.Replace('\"', '\\"') + '"'
-                    ) | Set-Content -LiteralPath $_CurlConfig -Encoding ASCII
-                    & $curl.Source --config $_CurlConfig --stderr $_CurlLog
-                    $_CurlRc = $LASTEXITCODE
-                    $_CurlError = if (Test-Path $_CurlLog) { Get-Content -Raw -LiteralPath $_CurlLog } else { '' }
-                    if ($_CurlRc -ne 0 -and $_CurlError -match '(?i)resolve|name or service|getaddrinfo|connection refused|timed out|unreachable') {
-                        Write-Host "  FTP host unreachable; retrying via fallback address..."
-                        Remove-Item $_TmpArchive -Force -ErrorAction SilentlyContinue
-                        (Get-Content -LiteralPath $_CurlConfig) -replace [regex]::Escape($_Url), $_UrlFallback |
-                            Set-Content -LiteralPath $_CurlConfig -Encoding ASCII
-                        & $curl.Source --config $_CurlConfig --stderr $_CurlLog
-                        if ($LASTEXITCODE -ne 0) {
-                            $_CurlError = if (Test-Path $_CurlLog) { Get-Content -Raw -LiteralPath $_CurlLog } else { '' }
-                            throw ($_CurlError.Trim())
-                        }
-                    } elseif ($_CurlRc -ne 0) {
-                        throw ($_CurlError.Trim())
-                    }
-                } finally {
-                    Remove-Item $_CurlConfig -Force -ErrorAction SilentlyContinue
-                    Remove-Item $_CurlLog -Force -ErrorAction SilentlyContinue
-                }
-            } else {
-                $client = New-Object System.Net.WebClient
-                $client.Credentials = $credential
-                try {
-                    $client.DownloadFile($_Url, $_TmpArchive)
-                } catch {
-                    $message = $_.Exception.ToString()
-                    if ($message -match '(?i)resolve|name or service|getaddrinfo|connection refused|timed out|unreachable') {
-                        Write-Host "  FTP host unreachable; retrying via fallback address..."
-                        Remove-Item $_TmpArchive -Force -ErrorAction SilentlyContinue
-                        $client.DownloadFile($_UrlFallback, $_TmpArchive)
-                    } else {
-                        throw
+        $pyLauncher = Get-Command py -CommandType Application -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($pyLauncher) {
+            try {
+                $resolvedPython = @(
+                    & $pyLauncher.Source -3 -c "import sys; print(sys.executable)" 2>$null
+                )
+                if ($LASTEXITCODE -eq 0 -and $resolvedPython.Count -gt 0) {
+                    $resolvedPath = ([string]$resolvedPython[-1]).Trim()
+                    if (Test-ImdePython -Executable $resolvedPath) {
+                        $Global:_imdePython = $resolvedPath
+                        $Global:_imdePythonArgs = @()
                     }
                 }
-                $client.Dispose()
+                if (-not $Global:_imdePython) {
+                    & $pyLauncher.Source -3 -c "import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)" 2>$null | Out-Null
+                    if ($LASTEXITCODE -eq 0) {
+                        $Global:_imdePython = $pyLauncher.Source
+                        $Global:_imdePythonArgs = @('-3')
+                    }
+                }
+            } catch {
+                $Global:_imdePython = $null
             }
-            Write-Host "  Extracting ..."
-            & tar.exe -xzf $_TmpArchive -C $_BundledPythonDir --strip-components=1
-            Remove-Item $_TmpArchive -Force
-        } catch {
-            Write-Error "error: failed to download or extract Python: $_"
-            return
-        }
-
-        if (-not (Test-Path $_BundledPython)) {
-            Write-Error "error: python extraction failed. Check $_BundledPythonDir"
-            return
-        }
-
-        Write-Host "IMDE: Python installed to $_BundledPythonDir" -ForegroundColor Green
-        $Global:_imdePython = $_BundledPython
-        if ($_Platform -eq 'windows') {
-            $env:PATH = "$_BundledPythonDir;$env:PATH"
-        } else {
-            $env:PATH = "$_BundledPythonDir/bin;$env:PATH"
         }
     }
+}
+
+function Global:python {
+    if (-not $Global:_imdePython) {
+        throw 'IMDE Python is not initialized. Reload tools/imde/env.ps1.'
+    }
+    $pythonArgs = @()
+    if ($Global:_imdePythonArgs.Count -gt 0) {
+        $pythonArgs += $Global:_imdePythonArgs
+    }
+    $pythonArgs += $args
+    & $Global:_imdePython @pythonArgs
+    $exitCode = $LASTEXITCODE
+    $global:LASTEXITCODE = $exitCode
 }
 
 if (-not $Global:_imdePython) {
-    Write-Error "error: python not found and auto-install failed"
-    return
+    Write-Host "IMDE: Python 3.10+ is missing. Downloading and validating the bundled interpreter; continuing automatically..." -ForegroundColor Yellow
+    if (-not (Install-ImdePython -Platform $_Platform -BundledPython $_BundledPython -BundledPythonDir $_BundledPythonDir)) {
+        throw "Python 3.10+ is missing and bundled Python installation failed"
+    }
 }
 
-if ((-not (Test-Path $ToolchainEnvPs1)) -or (-not (Test-Path $NinjaEnvPs1))) {
-    Write-Host "IMDE: run " -NoNewline
-    Write-Host "imde doctor" -ForegroundColor Green -NoNewline
-    Write-Host " to check and set up host tools."
+if ($_Platform -eq 'windows') {
+    try {
+        [Console]::OutputEncoding = [Text.Encoding]::UTF8
+        [Console]::InputEncoding = [Text.Encoding]::UTF8
+    } catch {
+        # Older hosts may not allow changing the console encoding.
+    }
+    $env:PYTHONUTF8 = '1'
+    $env:PYTHONIOENCODING = 'utf-8'
 }
 
 function Global:imde {
-    & $Global:_imdePython "$ProjectRoot/tools/imde/imde.py" --project-dir "$ProjectRoot" @args
-    $exitCode = $LASTEXITCODE
-    if (-not $script:_ImdeEnvSourced) {
-        if (Test-Path $ToolchainEnvPs1) {
-            . $ToolchainEnvPs1
-        }
-        if (Test-Path $NinjaEnvPs1) {
-            . $NinjaEnvPs1
-        }
-        if (Test-Path $CmakeEnvPs1) {
-            . $CmakeEnvPs1
-        }
-        $script:_ImdeEnvSourced = $true
+    $pythonArgs = @()
+    if ($Global:_imdePythonArgs.Count -gt 0) {
+        $pythonArgs += $Global:_imdePythonArgs
     }
-    if ($exitCode -ne 0) {
-        $global:LASTEXITCODE = $exitCode
+    $pythonArgs += @(
+        "$ProjectRoot/tools/imde/imde.py",
+        "--project-dir",
+        "$ProjectRoot"
+    )
+    $pythonArgs += $args
+    $previousImdePython = $env:IMDE_PYTHON
+    try {
+        # Child ``imde.cmd`` invocations must use the same verified interpreter
+        # as this function, not whichever bare ``python`` happens to be on PATH.
+        if ($Global:_imdePythonArgs.Count -eq 0) {
+            $env:IMDE_PYTHON = $Global:_imdePython
+        } else {
+            # A py-launcher fallback needs its `-3` prefix. imde.cmd only
+            # accepts an executable path in IMDE_PYTHON, so let its own
+            # discovery choose py -3 rather than calling py.exe without -3.
+            Remove-Item Env:IMDE_PYTHON -ErrorAction SilentlyContinue
+        }
+        & $Global:_imdePython @pythonArgs
+        $exitCode = $LASTEXITCODE
+    } finally {
+        if ($null -eq $previousImdePython) {
+            Remove-Item Env:IMDE_PYTHON -ErrorAction SilentlyContinue
+        } else {
+            $env:IMDE_PYTHON = $previousImdePython
+        }
     }
+    $global:LASTEXITCODE = $exitCode
 }
 
+function Global:Clear-ImdeCurrentProcessEnvironment {
+    param()
+
+    # Remove only the entries and variables that the previous IMDE activation
+    # added to this PowerShell process. Empty PATH segments are preserved, and
+    # variables changed by hand after activation keep the user's value.
+    $previousPaths = @($Global:__ImdeActivePathEntries)
+    if ($previousPaths.Count -gt 0) {
+        $previousPathSet = [System.Collections.Generic.HashSet[string]]::new(
+            [StringComparer]::OrdinalIgnoreCase
+        )
+        foreach ($path in $previousPaths) {
+            if ($null -ne $path) {
+                [void]$previousPathSet.Add(([string]$path).TrimEnd('\'))
+            }
+        }
+        $currentParts = @($env:PATH -split [IO.Path]::PathSeparator)
+        $remaining = @(
+            $currentParts | Where-Object {
+                if ($null -eq $_) { return $true }
+                $normalized = $_.TrimEnd('\')
+                if ($normalized -eq '') { return $true }
+                -not $previousPathSet.Contains($normalized)
+            }
+        )
+        $env:PATH = $remaining -join [IO.Path]::PathSeparator
+    }
+
+    if ($Global:__ImdeActiveVariableValues) {
+        foreach ($property in $Global:__ImdeActiveVariableValues.PSObject.Properties) {
+            $name = [string]$property.Name
+            $currentValue = [Environment]::GetEnvironmentVariable($name, 'Process')
+            $expectedValue = [string]$property.Value
+            if ($currentValue -eq $expectedValue) {
+                $previousWasSet = [Environment]::GetEnvironmentVariable(
+                    "__IMDE_ACTIVE_ENV_PREV_SET_$name",
+                    'Process'
+                )
+                if ($previousWasSet -eq '1') {
+                    $previousValue = [Environment]::GetEnvironmentVariable(
+                        "__IMDE_ACTIVE_ENV_PREV_VALUE_$name",
+                        'Process'
+                    )
+                    if ($null -eq $previousValue) { $previousValue = '' }
+                    Set-Item -Path ("Env:{0}" -f $name) -Value $previousValue
+                } else {
+                    Remove-Item -Path ("Env:{0}" -f $name) -ErrorAction SilentlyContinue
+                }
+            }
+            Remove-Item -Path ("Env:__IMDE_ACTIVE_ENV_PREV_SET_$name") -ErrorAction SilentlyContinue
+            Remove-Item -Path ("Env:__IMDE_ACTIVE_ENV_PREV_VALUE_$name") -ErrorAction SilentlyContinue
+        }
+    }
+
+    $Global:__ImdeActivePathEntries = @()
+    $Global:__ImdeActiveVariableValues = $null
+}
+
+function Global:Update-ImdeCurrentProcessEnvironment {
+    param()
+
+    $state = $bootstrapJson.sessionEnvironment
+    if (-not $state -or ((-not $state.pathEntries) -and (-not $state.variables))) {
+        throw 'IMDE doctor did not return a current-shell environment.'
+    }
+
+    Clear-ImdeCurrentProcessEnvironment
+
+    $managedPaths = [System.Collections.Generic.List[string]]::new()
+    foreach ($key in @('imde', 'cmake', 'ninja', 'toolchain', 'python')) {
+        $value = [string]$state.pathEntries.$key
+        if (-not [string]::IsNullOrWhiteSpace($value)) {
+            $managedPaths.Add($value.TrimEnd('\'))
+        }
+    }
+    if ($state.pathEntries) {
+        foreach ($property in $state.pathEntries.PSObject.Properties) {
+            $value = [string]$property.Value
+            if (-not [string]::IsNullOrWhiteSpace($value)) {
+                $managedPaths.Add($value.TrimEnd('\'))
+            }
+        }
+    }
+    $managedPaths = @($managedPaths | Select-Object -Unique)
+
+    $currentParts = @($env:PATH -split [IO.Path]::PathSeparator)
+    $managedSet = [System.Collections.Generic.HashSet[string]]::new(
+        [StringComparer]::OrdinalIgnoreCase
+    )
+    foreach ($path in $managedPaths) { [void]$managedSet.Add($path) }
+    $remaining = @(
+        $currentParts | Where-Object {
+            if ($null -eq $_) { return $true }
+            $normalized = $_.TrimEnd('\')
+            if ($normalized -eq '') { return $true }
+            -not $managedSet.Contains($normalized)
+        }
+    )
+
+    $activeVariableValues = @{}
+    $hasVariables = $false
+    if ($state.variables) {
+        foreach ($property in $state.variables.PSObject.Properties) {
+            $name = [string]$property.Name
+            $value = [string]$property.Value
+            $currentValue = [Environment]::GetEnvironmentVariable($name, 'Process')
+            if ($null -ne $currentValue) {
+                Set-Item -Path ("Env:__IMDE_ACTIVE_ENV_PREV_SET_$name") -Value '1'
+                Set-Item -Path ("Env:__IMDE_ACTIVE_ENV_PREV_VALUE_$name") -Value $currentValue
+            } else {
+                Set-Item -Path ("Env:__IMDE_ACTIVE_ENV_PREV_SET_$name") -Value '0'
+                Set-Item -Path ("Env:__IMDE_ACTIVE_ENV_PREV_VALUE_$name") -Value ''
+            }
+            Set-Item -Path ("Env:{0}" -f $name) -Value ([string]$value)
+            $activeVariableValues[$name] = [string]$value
+            $hasVariables = $true
+        }
+    }
+    $Global:__ImdeActivePathEntries = @($managedPaths)
+    if ($hasVariables) {
+        $activeVariableObject = New-Object psobject
+        foreach ($key in ($activeVariableValues.Keys | Sort-Object)) {
+            Add-Member -InputObject $activeVariableObject -MemberType NoteProperty -Name $key -Value ([string]$activeVariableValues[$key])
+        }
+        $Global:__ImdeActiveVariableValues = $activeVariableObject
+    } else {
+        $Global:__ImdeActiveVariableValues = $null
+    }
+    $env:PATH = (@($managedPaths) + $remaining) -join [IO.Path]::PathSeparator
+}
+
+Clear-ImdeCurrentProcessEnvironment
+$ErrorActionPreference = 'Continue'
+$doctorOutput = @(imde doctor --json)
+$doctorRc = $LASTEXITCODE
+$ErrorActionPreference = $Global:_imdePreviousErrorActionPreference
+if ($doctorRc -ne 0) {
+    Write-Warning "IMDE host validation reported incomplete tools (exit code $doctorRc); activating the usable environment anyway."
+}
+try {
+    $bootstrapJson = ($doctorOutput -join "`n") | ConvertFrom-Json
+} catch {
+    $ErrorActionPreference = $Global:_imdePreviousErrorActionPreference
+    if ($doctorRc -ne 0) {
+        throw "IMDE host validation failed with exit code $doctorRc"
+    }
+    throw "IMDE doctor did not return valid JSON: $_"
+}
+if (-not $bootstrapJson) {
+    $ErrorActionPreference = $Global:_imdePreviousErrorActionPreference
+    if ($doctorRc -ne 0) {
+        throw "IMDE host validation failed with exit code $doctorRc"
+    }
+    throw 'IMDE doctor did not return a JSON document.'
+}
+try {
+    Update-ImdeCurrentProcessEnvironment
+} finally {
+    $ErrorActionPreference = $Global:_imdePreviousErrorActionPreference
+}
+
+Remove-Variable -Name _imdePreviousErrorActionPreference -Scope Global -ErrorAction SilentlyContinue
+
+# Show the host validation summary after activation, as the previous env.ps1
+# did with a trailing `imde doctor`. The JSON call above only activates the
+# environment; this run reports the result to the user.
 imde doctor
 
 # --- Tab completion ---
 $script:ImdeCompletionBackend = Join-Path $ScriptDir 'completion/imde_complete.py'
 
 function Global:Get-ImdeCompletionPython {
-    foreach ($candidate in @('python', 'python3', 'py')) {
-        $command = Get-Command $candidate -ErrorAction SilentlyContinue
-        if ($command) { return $candidate }
+    if ($Global:_imdePython) {
+        return $Global:_imdePython
     }
     return $null
 }
@@ -216,7 +695,11 @@ function Global:Invoke-ImdeCompletionValues {
     if (-not $python) { return }
 
     try {
-        $arguments = @($script:ImdeCompletionBackend, 'kind', $Kind)
+        $arguments = @($Global:_imdePythonArgs) + @(
+            $script:ImdeCompletionBackend,
+            'kind',
+            $Kind
+        )
         if ($Source) {
             $arguments += $Source
             if ($Group) { $arguments += $Group }
@@ -286,6 +769,16 @@ $script:ImdeCompleter = {
         'properties' {
             if ($previous -eq '--prefix') {
                 Invoke-ImdeCompletionValues -Kind 'property' -Prefix $wordToComplete
+            }
+        }
+        'edit-spl' {
+            $editSplPrevious = if ($wordToComplete -eq '' -and $words.Count -gt ($subcommandIndex + 1)) { $words[-1] } else { $previous }
+            if ($editSplPrevious -in @('--input','-i','--output','-o')) {
+                [System.Management.Automation.CompletionCompleters]::CompleteFilename($wordToComplete)
+            } elseif ($editSplPrevious -notin @('--cpu-freq','--divider','--smp','--ce','--timing','--descriptor','--field')) {
+                foreach ($value in @('--input','-i','--output','-o','--cpu-freq','--divider','--smp','--ce','--timing','--descriptor','--field','--force','--json','--help','-h')) {
+                    if ($value.StartsWith($wordToComplete)) { $value }
+                }
             }
         }
         'fs' {

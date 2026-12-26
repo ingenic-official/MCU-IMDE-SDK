@@ -209,13 +209,10 @@ static void v1_systick_ost_irq_handler(uint32_t irq_id, void *user_ctx)
 }
 #endif
 
-error_code_t systick_init(void)
+static error_code_t v1_systick_hw_init(void)
 {
     error_code_t ret;
-
-    if (s_sdk_systick_state.is_initialized) {
-        return IM_OK;
-    }
+    uint32_t timeout = 1000000U;
 
     ret = hal_cpm_clk_enable(HAL_CPM_ID_GATE_TCU);
     if (ret != IM_OK) {
@@ -228,6 +225,18 @@ error_code_t systick_init(void)
         return ret;
     }
 
+    ll_ost_soft_reset(OST);
+    while ((ll_ost_soft_reset_status_get(OST) & OST_SOFT_RST_STATUS) == 0U &&
+           (timeout-- != 0U)) {
+        __asm__ volatile ("nop");
+    }
+    if ((ll_ost_soft_reset_status_get(OST) & OST_SOFT_RST_STATUS) == 0U) {
+        (void)hal_cpm_clk_disable(HAL_CPM_ID_GATE_OST);
+        (void)hal_cpm_clk_disable(HAL_CPM_ID_GATE_TCU);
+        return IM_ERR_TIMEOUT;
+    }
+    ll_ost_soft_reset_status_clear(OST);
+
     ll_ost_control_set(OST, 0U);
     ll_ost_clock_source_set(OST, (uint8_t)OST_CONTROL_EXT_EN);
     ll_ost_prescaler_set(OST, (uint8_t)OST_PRESCALER_DIV_1);
@@ -235,6 +244,22 @@ error_code_t systick_init(void)
     ll_ost_count_mode_set(OST, (uint8_t)OST_COUNT_MODE_COUNT_TO_PERIOD);
     ll_ost_count_set(OST, 0U);
     v1_systick_ost_stop();
+
+    return IM_OK;
+}
+
+error_code_t systick_init(void)
+{
+    error_code_t ret;
+
+    if (s_sdk_systick_state.is_initialized) {
+        return IM_OK;
+    }
+
+    ret = v1_systick_hw_init();
+    if (ret != IM_OK) {
+        return ret;
+    }
 
 #if IM_SYSTICK_USE_OST_IRQ
     ret = sys_irq_request(IRQ_TCU_OST,
@@ -260,6 +285,28 @@ error_code_t systick_init(void)
     s_sdk_systick_state.oneshot_is_armed = false;
 #endif
     s_sdk_systick_state.is_initialized = true;
+    return IM_OK;
+}
+
+error_code_t systick_resume(void)
+{
+    error_code_t ret;
+
+    if (!s_sdk_systick_state.is_initialized) {
+        return systick_init();
+    }
+
+    ret = v1_systick_hw_init();
+    if (ret != IM_OK) {
+        return ret;
+    }
+
+#if IM_SYSTICK_USE_OST_IRQ
+    s_sdk_systick_state.pending_deadline_us = 0ULL;
+    s_sdk_systick_state.oneshot_is_armed = false;
+    ll_ost_interrupt_status_clear(OST);
+    ll_ost_interrupt_enable(OST);
+#endif
     return IM_OK;
 }
 

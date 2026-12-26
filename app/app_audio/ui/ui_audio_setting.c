@@ -1,3 +1,8 @@
+/**
+ * @file ui_audio_setting.c
+ * @brief Audio settings popup for volume and keyword spotting.
+ */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,12 +131,11 @@ static void audio_cfg_save_cb(lv_event_t *e)
         config.kws_response_enabled = lv_obj_has_state(kws_response_switch, LV_STATE_CHECKED);
     }
 
-    /* Save the keyword detection threshold. */
     if (kws_threshold_input && lv_obj_is_valid(kws_threshold_input)) {
         const char *text = lv_textarea_get_text(kws_threshold_input);
         if (text && strlen(text) > 0) {
             float threshold = atof(text);
-            /* Clamp the threshold to the range 0.0 to 1.0. */
+            /** Limit the keyword detection threshold to the supported range of 0.0 to 1.0. */
             if (threshold < 0.0f) threshold = 0.0f;
             if (threshold > 1.0f) threshold = 1.0f;
             config.kws_threshold = threshold;
@@ -174,14 +178,12 @@ static void audio_cfg_restore_cb(lv_event_t *e)
         lv_event_send(capture_slider, LV_EVENT_VALUE_CHANGED, NULL);
     }
 
-    /* Refresh the KWS threshold field. */
     if (kws_threshold_input && lv_obj_is_valid(kws_threshold_input)) {
         char threshold_str[16];
         snprintf(threshold_str, sizeof(threshold_str), "%.2f", config.kws_threshold);
         lv_textarea_set_text(kws_threshold_input, threshold_str);
     }
 
-    /* Refresh the KWS response sound switch. */
     if (kws_response_switch && lv_obj_is_valid(kws_response_switch)) {
         if (config.kws_response_enabled) {
             lv_obj_add_state(kws_response_switch, LV_STATE_CHECKED);
@@ -211,7 +213,7 @@ static void kws_threshold_input_event_cb(lv_event_t *e)
     if (keyboard == NULL) {
         keyboard = lv_keyboard_create(lv_layer_top());
         lv_obj_set_size(keyboard, LV_HOR_RES, LV_VER_RES / 3);
-        lv_keyboard_set_mode(keyboard, LV_KEYBOARD_MODE_NUMBER); /* Use the numeric keyboard. */
+        lv_keyboard_set_mode(keyboard, LV_KEYBOARD_MODE_NUMBER); /**< Use a numeric keyboard for threshold entry. */
         lv_keyboard_set_textarea(keyboard, ta);
         lv_obj_add_event_cb(keyboard, keyboard_event_cb, LV_EVENT_ALL, NULL);
         lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -252,35 +254,29 @@ lv_obj_t *create_label_row(lv_obj_t *parent, const char *row_style, const char *
 
 lv_obj_t *create_audio_setting(lv_obj_t *parent)
 {
-    /* Create the settings popup. */
     lv_obj_t *popup = lv_obj_create(parent);
     lv_obj_set_pos(popup, 0, 0);
     lv_obj_clear_flag(popup, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_pad_left(popup, 0, 0);
     jz_lv_apply_style_by_name(popup, "POPUP", ui_audio_setting_style_d, JZ_LV_ARRAY_SIZE(ui_audio_setting_style_d));
 
-    /* Create the top bar. */
     lv_obj_t *top_bar = lv_obj_create(popup);
     lv_obj_clear_flag(top_bar, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_align(top_bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     jz_lv_apply_style_by_name(top_bar, "TOP_BAR", ui_audio_setting_style_d, JZ_LV_ARRAY_SIZE(ui_audio_setting_style_d));
 
-    /* Create the back button. */
     lv_obj_t *back_btn = lv_btn_create(top_bar);
     lv_obj_add_flag(back_btn, LV_OBJ_FLAG_FLEX_IN_NEW_TRACK);
     lv_obj_set_style_pad_left(back_btn, 10, 0);
     jz_lv_apply_style_by_name(back_btn, "BTN", ui_audio_setting_style_d, JZ_LV_ARRAY_SIZE(ui_audio_setting_style_d));
 
-    /* Set the back button icon. */
     lv_obj_t *back_icon = lv_label_create(back_btn);
     lv_label_set_text(back_icon, LV_SYMBOL_LEFT);
     lv_obj_set_style_text_color(back_icon, lv_color_hex(0xFFFFFF), 0);
     lv_obj_center(back_icon);
 
-    /* Register the back button callback. */
     lv_obj_add_event_cb(back_btn, back_btn_click_handler, LV_EVENT_CLICKED, popup);
 
-    /* Create the title label. */
     lv_obj_t *title_label = lv_label_create(top_bar);
     lv_label_set_text(title_label, UI_AUDIO_SETTING_TITLE);
     lv_obj_set_flex_grow(title_label, 1);
@@ -304,18 +300,14 @@ lv_obj_t *create_audio_setting(lv_obj_t *parent)
     lv_obj_t *capture_container = lv_obj_get_parent(capture_slider);
     lv_obj_set_width(capture_container, LV_PCT(AUDIO_SETTING_ROW_WIDTH_PCT));
 
-    /* Create the KWS response sound row. */
     lv_obj_t *kws_response_row = create_label_row(setting_cont, "KWS_RESPONSE_ROW", UI_AUDIO_KWS_RESPONSE, "KWS_RESPONSE_LABEL",
                                                    LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    /* Create the response sound switch. */
     kws_response_switch = lv_switch_create(kws_response_row);
 
-    /* Create the KWS detection threshold row. */
     lv_obj_t *kws_threshold_row = create_label_row(setting_cont, "KWS_THRESHOLD_ROW", UI_AUDIO_KWS_THRESHOLD, "KWS_THRESHOLD_LABEL",
                                                     LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    /* Create the threshold input field. */
     kws_threshold_input = lv_textarea_create(kws_threshold_row);
     lv_textarea_set_one_line(kws_threshold_input, true);
     lv_textarea_set_max_length(kws_threshold_input, 4);
@@ -325,7 +317,6 @@ lv_obj_t *create_audio_setting(lv_obj_t *parent)
     lv_obj_add_event_cb(kws_threshold_input, kws_threshold_input_event_cb, LV_EVENT_CLICKED, NULL);
     jz_lv_apply_style_by_name(kws_threshold_input, "KWS_THRESHOLD_INPUT", ui_audio_setting_style_d, JZ_LV_ARRAY_SIZE(ui_audio_setting_style_d));
 
-    /* Initialize the response sound switch. */
     if (config.kws_response_enabled) {
         lv_obj_add_state(kws_response_switch, LV_STATE_CHECKED);
     }

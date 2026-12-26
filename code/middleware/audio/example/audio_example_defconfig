@@ -1,4 +1,4 @@
-# CONFIG_BSP_BOARD is not set
+CONFIG_BSP_BOARD=y
 
 #
 # Common
@@ -96,7 +96,7 @@ CONFIG_G32S10_V1_MEM_SIZE=0x01000000
 # Firmware Packaging
 #
 CONFIG_FIRMWARE_PREPEND_SPL=y
-CONFIG_SPL_BIN_FILE="code/soc/g32s10/spl/g32s107ezqc-spl-sfcnand-800-250-uart0.bin"
+CONFIG_SPL_BIN_G32S10_SPL_SFCNAND_EFUSE_792_UART0=y
 # end of Firmware Packaging
 # end of SoC
 
@@ -621,8 +621,8 @@ CONFIG_MIDDLEWARE_SHELL_CMD_SLT_UART_TEST=y
 #
 # IMVF video framework
 #
-CONFIG_IMVF=y
-CONFIG_IMVF_ENABLE_IMG_CIRCULAR_BUFFER=y
+# CONFIG_IMVF is not set
+# CONFIG_IMVF_ENABLE_IMG_CIRCULAR_BUFFER is not set
 # CONFIG_IMVF_BUILD_EXAMPLES is not set
 # end of IMVF video framework
 # end of Components

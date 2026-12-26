@@ -7,6 +7,7 @@
 #include "im_gpio.h"
 #include "im_gpio_i2c.h"
 #include "im_gpio_i2c_bus.h"
+#include "im_log.h"
 #include "im_pwma_adapter.h"
 #include "im_utils.h"
 
@@ -121,8 +122,6 @@ static im_pwma_adapter_config_t s_pwma_config = {
     .prescaler = AUDIO_EXAMPLE_PWMA_PRESCALER,
     .period_threshold = AUDIO_EXAMPLE_PWMA_PERIOD_THRESHOLD,
     .module_clock_hz = AUDIO_EXAMPLE_PWMA_CLOCK_HZ,
-    .volume_gain = 10U,
-    .volume_down = false,
     .speaker_enable_set = audio_example_speaker_enable_set,
     .speaker_user_data = (void *)&s_pwma_speaker_enable,
 };
@@ -304,6 +303,27 @@ static error_code_t audio_example_transport_register(
     return IM_OK;
 }
 
+static error_code_t audio_example_apply_pinmux_shared(void)
+{
+    error_code_t ret;
+    uint32_t index;
+
+    for (index = 0U; index < IM_ARRAY_SIZE(s_audio_pinmux); index++) {
+        const im_gpio_pinmux_config_t *entry = &s_audio_pinmux[index];
+
+        ret = im_gpio_request_pin(entry->pin.port,
+                                  entry->pin.pin_index,
+                                  entry->owner);
+        if ((ret == IM_OK) || (ret == IM_ERR_BUSY)) {
+            ret = im_gpio_configure_pin(&entry->pin);
+        }
+        if (ret != IM_OK) {
+            return ret;
+        }
+    }
+    return IM_OK;
+}
+
 error_code_t board_audio_register(void)
 {
     static bool s_registered;
@@ -314,9 +334,9 @@ error_code_t board_audio_register(void)
         return IM_OK;
     }
 
-    ret = im_gpio_apply_pinmux(s_audio_pinmux,
-                               IM_ARRAY_SIZE(s_audio_pinmux));
+    ret = audio_example_apply_pinmux_shared();
     if (ret != IM_OK) {
+        IM_LOGE("Audio example board: pinmux failed ret=%d", (int)ret);
         return ret;
     }
 
@@ -324,11 +344,13 @@ error_code_t board_audio_register(void)
                                   IM_AIC_INSTANCE_0,
                                   &s_aic_config);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example board: AIC register failed ret=%d", (int)ret);
         goto fail;
     }
 
     ret = audio_example_es8311_register();
     if (ret != IM_OK) {
+        IM_LOGE("Audio example board: ES8311 register failed ret=%d", (int)ret);
         goto fail;
     }
     es8311_registered = true;
@@ -337,6 +359,7 @@ error_code_t board_audio_register(void)
                                    IM_PWMA_INSTANCE_0,
                                    &s_pwma_config);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example board: PWMA register failed ret=%d", (int)ret);
         goto fail;
     }
 
@@ -347,6 +370,7 @@ error_code_t board_audio_register(void)
                                            IM_AUDIO_STREAM_PLAYBACK,
                                            AUDIO_EXAMPLE_AIC_FIFO_THRESHOLD);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example board: AIC playback transport failed ret=%d", (int)ret);
         goto fail;
     }
     ret = audio_example_transport_register(&s_aic_cap_transport,
@@ -356,6 +380,7 @@ error_code_t board_audio_register(void)
                                            IM_AUDIO_STREAM_CAPTURE,
                                            AUDIO_EXAMPLE_AIC_FIFO_THRESHOLD);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example board: AIC capture transport failed ret=%d", (int)ret);
         goto fail;
     }
     ret = audio_example_transport_register(&s_pwma_play_transport,
@@ -365,6 +390,7 @@ error_code_t board_audio_register(void)
                                            IM_AUDIO_STREAM_PLAYBACK,
                                            AUDIO_EXAMPLE_PWMA_FIFO_THRESHOLD);
     if (ret != IM_OK) {
+        IM_LOGE("Audio example board: PWMA transport failed ret=%d", (int)ret);
         goto fail;
     }
 

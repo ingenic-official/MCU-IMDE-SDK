@@ -101,8 +101,7 @@ static bool hal_spi_slv_endian_is_valid(uint8_t endian)
 
 static bool hal_spi_slv_bitwidth_is_valid(uint8_t bitwidth)
 {
-    return (bitwidth >= HAL_SPI_SLV_BITWIDTH_MIN) &&
-           (bitwidth <= HAL_SPI_SLV_BITWIDTH_MAX);
+    return (bitwidth >= HAL_SPI_SLV_BITWIDTH_MIN) && (bitwidth <= HAL_SPI_SLV_BITWIDTH_MAX);
 }
 
 static bool hal_spi_slv_threshold_is_valid(uint8_t threshold)
@@ -614,6 +613,18 @@ error_code_t hal_spi_slv_threshold_config(hal_spi_slv_handle_t *hspi_slv,
     return IM_OK;
 }
 
+error_code_t hal_spi_slv_listen_threshold_get(uint32_t watermark_frames,
+                                              uint8_t *threshold_out)
+{
+    if ((threshold_out == NULL) || (watermark_frames == 0U) ||
+        (watermark_frames > HAL_SPI_SLV_FIFO_DEPTH)) {
+        return IM_ERR_INVALID_PARAM;
+    }
+    /* RX_RDFLAG asserts when the FIFO count exceeds the raw threshold. */
+    *threshold_out = (uint8_t)(watermark_frames - 1U);
+    return IM_OK;
+}
+
 error_code_t hal_spi_slv_transfer_count_set(hal_spi_slv_handle_t *hspi_slv,
                                             uint32_t rx_count,
                                             uint32_t tx_count)
@@ -643,6 +654,8 @@ error_code_t hal_spi_slv_irq_config(hal_spi_slv_handle_t *hspi_slv,
                                     uint32_t tx_irq_enable_mask,
                                     uint8_t aggregate_irq_enable)
 {
+    irq_flags_t irq_flags;
+
     IM_HAL_PARAM_CHECK_RETURN(hal_spi_slv_handle_is_valid(hspi_slv), IM_ERR_INVALID_PARAM);
     IM_HAL_PARAM_CHECK_RETURN(hal_spi_slv_rx_irq_mask_is_valid(rx_irq_enable_mask),
                               IM_ERR_INVALID_PARAM);
@@ -651,10 +664,12 @@ error_code_t hal_spi_slv_irq_config(hal_spi_slv_handle_t *hspi_slv,
     IM_HAL_PARAM_CHECK_RETURN(hal_spi_slv_u8_bool_is_valid(aggregate_irq_enable),
                               IM_ERR_INVALID_PARAM);
 
+    local_irq_save(irq_flags);
     hspi_slv->rx_irq_enable_mask = rx_irq_enable_mask;
     hspi_slv->tx_irq_enable_mask = tx_irq_enable_mask;
     hspi_slv->aggregate_irq_enabled = aggregate_irq_enable != 0U;
     hal_spi_slv_apply_irq_config(hspi_slv);
+    local_irq_restore(irq_flags);
     return IM_OK;
 }
 
@@ -705,6 +720,49 @@ error_code_t hal_spi_slv_rx_dma_address_get(const hal_spi_slv_handle_t *hspi_slv
     IM_HAL_PARAM_CHECK_RETURN(address_out != NULL, IM_ERR_INVALID_PARAM);
 
     *address_out = (uintptr_t)&hspi_slv->instance->sslvrxd;
+    return IM_OK;
+}
+
+error_code_t hal_spi_slv_dma_request_get(const hal_spi_slv_handle_t *hspi_slv,
+                                         uint32_t direction,
+                                         hal_dma_request_t *request_out)
+{
+    hal_dma_request_t request;
+
+    IM_HAL_PARAM_CHECK_RETURN(hal_spi_slv_handle_is_valid(hspi_slv),
+                              IM_ERR_INVALID_PARAM);
+    IM_HAL_PARAM_CHECK_RETURN(request_out != NULL, IM_ERR_INVALID_PARAM);
+    IM_HAL_PARAM_CHECK_RETURN((direction == (uint32_t)HAL_SPI_SLV_DIRECTION_TX) ||
+                              (direction == (uint32_t)HAL_SPI_SLV_DIRECTION_RX),
+                              IM_ERR_INVALID_PARAM);
+
+    if (hspi_slv->instance == SPI_SLV0) {
+        request = (direction == (uint32_t)HAL_SPI_SLV_DIRECTION_TX) ?
+                  HAL_DMA_REQUEST_SSI_SLV0_TX : HAL_DMA_REQUEST_SSI_SLV0_RX;
+    } else if (hspi_slv->instance == SPI_SLV1) {
+        request = (direction == (uint32_t)HAL_SPI_SLV_DIRECTION_TX) ?
+                  HAL_DMA_REQUEST_SSI_SLV1_TX : HAL_DMA_REQUEST_SSI_SLV1_RX;
+    } else {
+        return IM_ERR_UNSUPPORTED;
+    }
+
+    *request_out = request;
+    return IM_OK;
+}
+
+error_code_t hal_spi_slv_instance_get(uint32_t logical_instance,
+                                      spi_slv_regs_t **instance_out)
+{
+    IM_HAL_PARAM_CHECK_RETURN(instance_out != NULL, IM_ERR_INVALID_PARAM);
+
+    if (logical_instance == 0U) {
+        *instance_out = SPI_SLV0;
+    } else if (logical_instance == 1U) {
+        *instance_out = SPI_SLV1;
+    } else {
+        return IM_ERR_INVALID_PARAM;
+    }
+
     return IM_OK;
 }
 

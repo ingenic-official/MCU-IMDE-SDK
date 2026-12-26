@@ -449,6 +449,16 @@ static error_code_t im_net_wifi_process(im_net_wifi_t *wifi)
     IM_PARAM_CHECK(s_init_state.netif_added);
 
     events = im_net_wifi_event_pending_get(wifi);
+
+    /* Sample the netif even on an otherwise idle tick: a DHCP lease produces
+     * no driver event, so sampling only alongside a pending event would miss
+     * GOT_IPV4 until something else woke this thread. The work thread times
+     * out every IM_NET_WIFI_WORK_TIMEOUT_MS, which is what drives this. */
+    im_net_ip_event_update(wifi->netif,
+                           &s_init_state.has_ipv4_addr,
+                           &s_init_state.has_ipv6_addr,
+                           &events);
+
     if (events == IM_NET_EVENT_NONE) {
         return IM_OK;
     }
@@ -461,10 +471,6 @@ static error_code_t im_net_wifi_process(im_net_wifi_t *wifi)
         im_net_wifi_ip_stop(wifi);
     }
 
-    im_net_ip_event_update(wifi->netif,
-                           &s_init_state.has_ipv4_addr,
-                           &s_init_state.has_ipv6_addr,
-                           &events);
     if ((events & (IM_NET_EVENT_GOT_IPV4 | IM_NET_EVENT_GOT_IPV6)) != 0U) {
         IM_LOGI("wifi got ip");
     }
@@ -766,7 +772,11 @@ error_code_t im_net_wifi_mac_addr_get(uint8_t *addr_out, uint32_t addr_size)
         return IM_ERR_NOT_READY;
     }
 
-    (void)memcpy(addr_out, s_wifi.mac_addr, IM_NET_WIFI_MAC_ADDR_SIZE);
+    if (s_wifi.netif != NULL) {
+        (void)memcpy(addr_out, s_wifi.netif->hwaddr, IM_NET_WIFI_MAC_ADDR_SIZE);
+    } else {
+        (void)memcpy(addr_out, s_wifi.mac_addr, IM_NET_WIFI_MAC_ADDR_SIZE);
+    }
     return IM_OK;
 }
 
@@ -1299,13 +1309,13 @@ error_code_t im_net_wifi_stop(void)
     return IM_OK;
 }
 
-error_code_t im_net_wifi_ap_start(const char *ssid, const char *pwd,
-                                  int channel, int hidden)
+error_code_t im_net_wifi_ap_start(const im_wireless_ap_config_t *config)
 {
     const struct im_wireless_ops *ops;
     error_code_t ret;
 
-    IM_PARAM_CHECK(ssid != NULL);
+    IM_PARAM_CHECK(config != NULL);
+    IM_PARAM_CHECK(config->ssid != NULL);
     if (!s_init_state.all_initialized) {
         return IM_ERR_NOT_READY;
     }
@@ -1320,7 +1330,7 @@ error_code_t im_net_wifi_ap_start(const char *ssid, const char *pwd,
         return IM_ERR_UNSUPPORTED;
     }
 
-    ret = ops->start_ap(ssid, pwd, channel, hidden);
+    ret = ops->start_ap(config);
     if (ret != IM_OK) {
         return ret;
     }
@@ -1373,4 +1383,147 @@ error_code_t im_net_wifi_ap_stop(void)
     }
 
     return ret;
+}
+
+/* --------------------------------------------------------------------------
+ *  Public API — WiFi Direct (P2P) operations
+ * -------------------------------------------------------------------------- */
+
+error_code_t im_net_wifi_p2p_set_config(const im_wireless_p2p_config_t *config)
+{
+    const struct im_wireless_ops *ops;
+
+    IM_PARAM_CHECK(config != NULL);
+    if (!s_init_state.all_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+
+    ops = im_wireless_ops_get();
+    if ((ops == NULL) || (ops->p2p_set_config == NULL)) {
+        return IM_ERR_UNSUPPORTED;
+    }
+
+    return ops->p2p_set_config(config);
+}
+
+error_code_t im_net_wifi_p2p_find(int timeout_sec, int social_only)
+{
+    const struct im_wireless_ops *ops;
+
+    if (timeout_sec < 0) {
+        return IM_ERR_INVALID_PARAM;
+    }
+    if (!s_init_state.all_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+
+    ops = im_wireless_ops_get();
+    if ((ops == NULL) || (ops->p2p_find == NULL)) {
+        return IM_ERR_UNSUPPORTED;
+    }
+
+    return ops->p2p_find(timeout_sec, social_only);
+}
+
+error_code_t im_net_wifi_p2p_stop_find(void)
+{
+    const struct im_wireless_ops *ops;
+
+    if (!s_init_state.all_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+
+    ops = im_wireless_ops_get();
+    if ((ops == NULL) || (ops->p2p_stop_find == NULL)) {
+        return IM_ERR_UNSUPPORTED;
+    }
+
+    return ops->p2p_stop_find();
+}
+
+error_code_t im_net_wifi_p2p_listen(int timeout_sec)
+{
+    const struct im_wireless_ops *ops;
+
+    if (timeout_sec < 0) {
+        return IM_ERR_INVALID_PARAM;
+    }
+    if (!s_init_state.all_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+
+    ops = im_wireless_ops_get();
+    if ((ops == NULL) || (ops->p2p_listen == NULL)) {
+        return IM_ERR_UNSUPPORTED;
+    }
+
+    return ops->p2p_listen(timeout_sec);
+}
+
+error_code_t im_net_wifi_p2p_connect(
+        const im_wireless_p2p_connect_params_t *params)
+{
+    const struct im_wireless_ops *ops;
+
+    IM_PARAM_CHECK(params != NULL);
+    if (!s_init_state.all_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+
+    ops = im_wireless_ops_get();
+    if ((ops == NULL) || (ops->p2p_connect == NULL)) {
+        return IM_ERR_UNSUPPORTED;
+    }
+
+    return ops->p2p_connect(params);
+}
+
+error_code_t im_net_wifi_p2p_group_add(unsigned int freq_mhz)
+{
+    const struct im_wireless_ops *ops;
+
+    if (!s_init_state.all_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+
+    ops = im_wireless_ops_get();
+    if ((ops == NULL) || (ops->p2p_group_add == NULL)) {
+        return IM_ERR_UNSUPPORTED;
+    }
+
+    return ops->p2p_group_add(freq_mhz);
+}
+
+error_code_t im_net_wifi_p2p_group_remove(const char *group_ifname)
+{
+    const struct im_wireless_ops *ops;
+
+    IM_PARAM_CHECK(group_ifname != NULL);
+    if (!s_init_state.all_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+
+    ops = im_wireless_ops_get();
+    if ((ops == NULL) || (ops->p2p_group_remove == NULL)) {
+        return IM_ERR_UNSUPPORTED;
+    }
+
+    return ops->p2p_group_remove(group_ifname);
+}
+
+error_code_t im_net_wifi_p2p_remove_client(const uint8_t peer_addr[6])
+{
+    const struct im_wireless_ops *ops;
+
+    IM_PARAM_CHECK(peer_addr != NULL);
+    if (!s_init_state.all_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+
+    ops = im_wireless_ops_get();
+    if ((ops == NULL) || (ops->p2p_remove_client == NULL)) {
+        return IM_ERR_UNSUPPORTED;
+    }
+
+    return ops->p2p_remove_client(peer_addr);
 }

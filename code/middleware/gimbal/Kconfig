@@ -1,0 +1,5 @@
+config MIDDLEWARE_GIMBAL
+    bool "G32S10 gimbal control middleware"
+    depends on SOC_SERIES_G32S10 && BUILD_CORE_V1 && !BUILD_CORE_V0
+    depends on DRIVER_ADC && DRIVER_PWM && DRIVER_CPM
+    default n

@@ -264,21 +264,14 @@ config MIDDLEWARE_SHELL_CMD_PING
     help
       Enable an lwIP raw-socket ICMP echo command for network diagnostics.
 
-config MIDDLEWARE_SHELL_CMD_NET_INFO
-    bool "net_info command"
+config MIDDLEWARE_SHELL_CMD_IFCONFIG
+    bool "ifconfig command"
     depends on MIDDLEWARE_NET_LWIP
     default y
     help
-      Enable a command that lists lwIP network interfaces and their IP
-      configuration.
-
-config MIDDLEWARE_SHELL_CMD_NET_CONFIG
-    bool "net_config command"
-    depends on MIDDLEWARE_NET_LWIP
-    default y
-    help
-      Enable a command that configures lwIP network interfaces at runtime
-      (static IPv4 address, interface up/down, default route interface).
+      Enable an ifconfig command that lists lwIP network interfaces and their
+      IP configuration, and configures them at runtime (static IPv4 address,
+      interface up/down, default route interface).
 
 config MIDDLEWARE_SHELL_CMD_IPERF
     bool "iperf command"

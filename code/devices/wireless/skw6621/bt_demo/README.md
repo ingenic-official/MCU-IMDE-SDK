@@ -1,5 +1,6 @@
 # SWT 蓝牙 SDK 与 Demo 完整说明
 
+[English](README.en.md) | 中文
 本交付包提供蓝牙SDK、应用示例和测试流程。SDK与应用按以下目录部署：
 
 ```text
@@ -36,7 +37,7 @@ bt_demo/                                     完整交付根目录
 
 如果当前目录是 FreeRTOS 根目录，应用路径为 `vendor/bt_demo/bt_demo`，SDK 路径为 `vendor/bt_demo/swtbt_sdk`，可以直接使用下方指令进行编译。
 
-其中 vendor/vendor.c 
+其中 vendor/vendor.c
 ```
 #include <stdio.h>
 
@@ -64,7 +65,7 @@ void vendor_init(void *arg)
 ```
 
 
-` FreeRTOS根目录下执行: ` 
+` FreeRTOS根目录下执行: `
 
 ```sh
 export PATH="$(pwd)/../../tools/toolchains/riscv32-ingenic-g32s10-elf-tools-r1.0.5/bin:$PATH"

@@ -6,6 +6,9 @@ tools/make
 tools/python
 tools/cmake
 
+# C++ standard library archives prepared from the selected toolchain
+/code/third_party/cpp17/runtime/
+
 # Runtime-generated env snippets
 .vscode
 .toolchain_env.*

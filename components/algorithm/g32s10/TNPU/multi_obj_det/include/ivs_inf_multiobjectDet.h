@@ -63,7 +63,7 @@ extern "C"
 #include <stddef.h>
 #include "ivs_common.h"
 
-#define MULTIOBJECTDET_VERSION_NUM 0x01000001 /* v1.0.1: combined three-network MGK and G32S10 Uranus runtime. */
+#define MULTIOBJECTDET_VERSION_NUM 0x01000002 /* v1.0.2: LIKE gesture voting and output support. */
 #define NUM_OF_MULTIOBJECTS 16 /* Public output capacity; max_multiobject_box is 1..2*NUM_OF_MULTIOBJECTS (32). */
 #define NUM_OF_MOVE 100
 #define IVS_MULTIOBJECTDET_PERM_MAX_ROI  8

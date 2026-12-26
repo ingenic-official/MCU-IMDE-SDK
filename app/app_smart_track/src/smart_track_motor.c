@@ -2,24 +2,21 @@
 #include <string.h>
 #include <math.h>
 #include <stdbool.h>
+#include "im_config.h"
 #include "im_log.h"
 #include "smart_track_motor.h"
 #include "smart_track_motor_cfg.h"
 #include "im_step_motor.h"
+#if defined(CONFIG_BOARD_G32S103_GIMBAL)
+#include "board_motor.h"
+#endif
 
 #define MODEL_INPUT_WIDTH 640
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 
-/* PWM routes and the TCU channel consumed by one motor instance. On the carrier
- * board the four bridge inputs of the original driver, PC08..PC11, are wired to
- * PB11 (PWM9), PB10 (PWM8), PB08 (PWM7) and PB09 (PWM6); CONFIG_BOARD_G32S107_STEP_MOTOR
- * pinmuxes those pads to the PWM function. PB11/PB10 are the N/P halves of
- * group 4 (coil A) and PB08/PB09 the N/P halves of group 3 (coil B). In
- * edge-aligned mode the N output follows its own threshold, so the side only
- * selects the pad; flip left_direction in motor.ini if the motor turns the
- * wrong way. */
+#if !defined(CONFIG_BOARD_G32S103_GIMBAL)
 static const im_step_motor_port_config_t g_motor_port_config = {
     .phase_a = {
         .pwm_group = 4U,
@@ -41,13 +38,28 @@ static const im_step_motor_port_config_t g_motor_port_config = {
     .tcu_channel = 6U,
     .tcu_tick_hz = 1000000U,
 };
+#endif /* !CONFIG_BOARD_G32S103_GIMBAL */
 
 static im_step_motor_t g_motor;
+static uint64_t g_last_positive_steps;
+static uint64_t g_last_negative_steps;
+static error_code_t g_last_motor_error;
+
+static void jz_smart_track_motor_check(error_code_t ret)
+{
+    if (ret != IM_OK && ret != g_last_motor_error) {
+        IM_LOGE("motor error ret=%d\n", (int)ret);
+    }
+    g_last_motor_error = ret;
+}
 static bool g_motor_ready;
 static const motor_control_config_t *g_motor_control_config;
 static int8_t motor_left_dir;
 static int8_t motor_right_dir;
 static uint32_t g_motor_steps_per_rev[2];
+#if defined(CONFIG_SMART_TRACK_POWER)
+static uint32_t s_manual_period_us;
+#endif
 
 typedef struct {
     int track_id;                   /* 电机跟踪的目标id */
@@ -85,19 +97,6 @@ static float jz_smart_track_motor_pixels_to_angle(int pixels)
     return ((float)pixels * g_motor_control_config->sweep_angle_deg) / MODEL_INPUT_WIDTH;
 }
 
-static float jz_smart_track_motor_steps_to_angle(int64_t delta_steps)
-{
-    if (delta_steps > 0) {
-        return ((float)delta_steps * 360.0f) / g_motor_steps_per_rev[motor_left_dir];
-    }
-
-    if (delta_steps < 0) {
-        return ((float)delta_steps * 360.0f) / g_motor_steps_per_rev[motor_right_dir];
-    }
-
-    return 0.0f;
-}
-
 static int jz_smart_track_motor_angle_to_pixels(float delta_angle_deg)
 {
     return (int)lroundf((delta_angle_deg * MODEL_INPUT_WIDTH) / g_motor_control_config->sweep_angle_deg);
@@ -109,11 +108,15 @@ static void jz_smart_track_motor_reset_speed_control(void)
     motor_ctx.speed_period_valid = false;
 }
 
-static void jz_smart_track_motor_hw_stop(void)
+static error_code_t jz_smart_track_motor_hw_stop(void)
 {
+    error_code_t ret = IM_OK;
+
     if (g_motor_ready) {
-        (void)im_step_motor_stop(&g_motor, IM_STEP_MOTOR_STOP_DECELERATED);
+        ret = im_step_motor_stop(&g_motor, IM_STEP_MOTOR_STOP_DEFAULT);
+        jz_smart_track_motor_check(ret);
     }
+    return ret;
 }
 
 static void jz_smart_track_motor_hw_move(int8_t dir, float angle_deg, int speed_period_us)
@@ -124,8 +127,8 @@ static void jz_smart_track_motor_hw_move(int8_t dir, float angle_deg, int speed_
     if (speed_period_us <= 0) {
         speed_period_us = (int)MOTOR_CFG_TCU_PERIOD_MIN;
     }
-    (void)im_step_motor_move_angle(&g_motor, jz_smart_track_motor_direction(dir),
-                                   angle_deg, (uint32_t)speed_period_us);
+    jz_smart_track_motor_check(im_step_motor_move_angle(&g_motor,
+        jz_smart_track_motor_direction(dir), angle_deg, (uint32_t)speed_period_us));
 }
 
 static float jz_smart_track_motor_s_curve(float x)
@@ -254,8 +257,8 @@ static const control_level_config_t *jz_smart_track_motor_get_control_level_conf
     if (next_level != prev_level) {
         const char *prev_name = (prev_level >= CONTROL_LEVEL_NEAR && prev_level < CONTROL_LEVEL_MAX)
                                 ? g_motor_control_config->control_level_configs[prev_level].name : "none";
-        IM_LOGI(                    "motor control level change | width=%d | %s -> %s\n",
-                    obj_width, prev_name, g_motor_control_config->control_level_configs[next_level].name);
+        IM_LOGI("motor control level change | width=%d | %s -> %s\n",
+                obj_width, prev_name, g_motor_control_config->control_level_configs[next_level].name);
     }
 
     motor_ctx.control_level = next_level;
@@ -350,6 +353,9 @@ static void set_motor_control(IVSRect track_box)
     int center_enter_th;
     int center_exit_th;
 
+    if (!g_motor_ready) {
+        return;
+    }
     if (obj_width <= 0) {
         jz_smart_track_motor_reset_speed_control();
         jz_smart_track_motor_hw_stop();
@@ -424,11 +430,32 @@ void jz_smart_track_motor_update_step(void)
     int64_t delta_steps;
     float delta_angle_deg;
 
-    if (g_motor_ready) {
-        (void)im_step_motor_position_get(&g_motor, &total_steps);
+    if (!g_motor_ready) {
+        return;
     }
+
+    im_step_motor_status_t status;
+    error_code_t ret = im_step_motor_status_get(&g_motor, &status);
+    if (ret != IM_OK || status.error_code != IM_OK) {
+        jz_smart_track_motor_check(ret != IM_OK ? ret : status.error_code);
+        motor_ctx.frame_delta_pixels = 0;
+        return;
+    }
+    uint64_t positive = status.total_positive_steps - g_last_positive_steps;
+    uint64_t negative = status.total_negative_steps - g_last_negative_steps;
+    uint64_t left_steps = motor_left_dir != 0 ? positive : negative;
+    uint64_t right_steps = motor_right_dir != 0 ? positive : negative;
+
+    /* MID counters use common logical units for both backends and survive
+     * command replacement; keep both directions through intra-frame reversal. */
+    delta_angle_deg = (float)((double)left_steps * 360.0 /
+                             g_motor_steps_per_rev[motor_left_dir] -
+                             (double)right_steps * 360.0 /
+                             g_motor_steps_per_rev[motor_right_dir]);
+    total_steps = status.position_steps;
     delta_steps = total_steps - motor_ctx.last_total_steps;
-    delta_angle_deg = jz_smart_track_motor_steps_to_angle(delta_steps);
+    g_last_positive_steps = status.total_positive_steps;
+    g_last_negative_steps = status.total_negative_steps;
 
     motor_ctx.frame_delta_pixels = jz_smart_track_motor_angle_to_pixels(delta_angle_deg);
     motor_ctx.last_total_steps = total_steps;
@@ -458,6 +485,9 @@ void jz_smart_track_motor_on_target(int track_id, IVSRect track_box)
 
 void jz_smart_track_motor_on_target_lost(void)
 {
+    if (!g_motor_ready) {
+        return;
+    }
     if (motor_ctx.track_id == 0) {
         if (motor_ctx.lost_retrack_pending) {
             IM_LOGD("wait for largest person to retrack\n");
@@ -495,7 +525,8 @@ static uint16_t jz_smart_track_motor_duty_scale(float duty_percent)
 void jz_smart_track_motor_start(void)
 {
     const jz_smart_track_motor_config_t *motor_config;
-    im_step_motor_config_t driver_config;
+    im_step_motor_config_t driver_config = {0};
+    im_step_motor_caps_t caps;
     error_code_t ret;
 
     if (g_motor_ready) {
@@ -519,6 +550,11 @@ void jz_smart_track_motor_start(void)
     g_motor_steps_per_rev[motor_left_dir] = motor_config->motor_driver.left_steps_per_rev;
     g_motor_steps_per_rev[motor_right_dir] = motor_config->motor_driver.right_steps_per_rev;
 
+    ret = im_step_motor_caps_get(&caps);
+    if (ret != IM_OK) {
+        jz_smart_track_motor_check(ret);
+        return;
+    }
     driver_config.steps_per_revolution_positive =
         (motor_left_dir != 0) ? motor_config->motor_driver.left_steps_per_rev
                               : motor_config->motor_driver.right_steps_per_rev;
@@ -538,16 +574,42 @@ void jz_smart_track_motor_start(void)
     driver_config.stop_ramp_step_scale =
         jz_smart_track_motor_duty_scale(motor_config->motor_driver.stop_duty_step);
     driver_config.precharge_tick_count = motor_config->motor_driver.precharge_ticks;
-    driver_config.hold_after_init = true;
+    driver_config.hold_after_init = caps.supports_hold;
+    driver_config.allow_period_clamp = true; /* Explicit policy: retain INI speeds. */
 
     memset(&g_motor, 0, sizeof(g_motor));
+#if defined(CONFIG_BOARD_G32S103_GIMBAL)
+    im_step_motor_port_config_t port_config;
+    ret = board_motor_get_port_config(&port_config);
+    if (ret != IM_OK) {
+        IM_LOGE("board motor port config failed ret=%d\n", (int)ret);
+        return;
+    }
+
+    ret = im_step_motor_init(&g_motor, &driver_config, &port_config);
+    if (ret != IM_OK) {
+        IM_LOGE("step motor init failed ret=%d\n", (int)ret);
+        return;
+    }
+#else
     ret = im_step_motor_init(&g_motor, &driver_config, &g_motor_port_config);
     if (ret != IM_OK) {
         IM_LOGE("step motor init failed ret=%d\n", (int)ret);
         return;
     }
+#endif
 
+    g_last_positive_steps = 0U;
+    g_last_negative_steps = 0U;
+    g_last_motor_error = IM_OK;
     g_motor_control_config = &motor_config->motor_control;
+#if defined(CONFIG_SMART_TRACK_POWER)
+    s_manual_period_us = motor_config->motor_driver.manual_period_us;
+#endif
+    motor_ctx.last_total_steps = 0;
+    motor_ctx.frame_delta_pixels = 0;
+    motor_ctx.control_level = CONTROL_LEVEL_INVALID;
+    jz_smart_track_motor_reset_speed_control();
     g_motor_ready = true;
 }
 
@@ -558,7 +620,7 @@ void jz_smart_track_motor_hold(void)
     jz_smart_track_motor_hw_stop();
 }
 
-void jz_smart_track_motor_stop(void)
+static error_code_t jz_smart_track_motor_stop_internal(void)
 {
     motor_ctx.track_id = 0;
     motor_ctx.last_diff = 0;
@@ -567,14 +629,68 @@ void jz_smart_track_motor_stop(void)
     motor_ctx.lost_cnt = 0;
     motor_ctx.lost_retrack_pending = false;
     jz_smart_track_motor_reset_speed_control();
-    jz_smart_track_motor_hw_stop();
+    return jz_smart_track_motor_hw_stop();
 }
+
+void jz_smart_track_motor_stop(void)
+{
+    /* Legacy callers rely on the driver error being logged. */
+    jz_smart_track_motor_stop_internal();
+}
+
+#if defined(CONFIG_SMART_TRACK_POWER)
+error_code_t jz_smart_track_motor_stop_checked(void)
+{
+    return jz_smart_track_motor_stop_internal();
+}
+
+error_code_t jz_smart_track_motor_manual_start(bool turn_left, uint8_t turn_count)
+{
+    im_step_motor_direction_t direction;
+    error_code_t ret;
+
+    if (!g_motor_ready) {
+        return IM_ERR_NOT_READY;
+    }
+    direction = jz_smart_track_motor_direction(turn_left ? motor_left_dir : motor_right_dir);
+    if (turn_count == 0U) {
+        ret = im_step_motor_run(&g_motor, direction, s_manual_period_us);
+    } else {
+        ret = im_step_motor_move_angle(&g_motor, direction, 360.0f * turn_count,
+                                       s_manual_period_us);
+    }
+    jz_smart_track_motor_check(ret);
+    return ret;
+}
+
+error_code_t jz_smart_track_motor_is_busy(bool *is_busy)
+{
+    im_step_motor_status_t status;
+    error_code_t ret;
+
+    if (is_busy == NULL) {
+        return IM_ERR_INVALID_PARAM;
+    }
+    if (!g_motor_ready) {
+        return IM_ERR_NOT_READY;
+    }
+    ret = im_step_motor_status_get(&g_motor, &status);
+    if (ret != IM_OK) {
+        return ret;
+    }
+    if (status.error_code != IM_OK) {
+        return status.error_code;
+    }
+    *is_busy = status.busy;
+    return IM_OK;
+}
+#endif
 
 void jz_smart_track_motor_uninit(void)
 {
     if (!g_motor_ready) {
         return;
     }
-    (void)im_step_motor_deinit(&g_motor);
+    jz_smart_track_motor_check(im_step_motor_deinit(&g_motor));
     g_motor_ready = false;
 }

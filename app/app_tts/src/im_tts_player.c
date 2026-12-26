@@ -1,9 +1,9 @@
 /*
  * TTS PCM stream adapter for the shared IMAF player.
  *
- * IMAF is a process-wide service shared with the audio/face applications. Nothing initializes it at
- * boot, so this module brings it up in im_tts_player_init() (called from im_tts_app_init())
- * and keeps it resident for the page session; im_tts_player_deinit() tears it down on leave.
+ * IMAF is a process-wide service shared with other applications. This module
+ * owns one service reference for the TTS page session and releases only that
+ * reference when the page leaves.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -41,8 +41,9 @@ im_tts_player_ctx_t g_im_tts_player = {
 static im_af_player_stream_cfg_t g_im_tts_player_stream_cfg;
 static im_af_player_task_cfg_t g_im_tts_player_task_cfg;
 static bool g_im_tts_player_config_ready;
+static bool g_im_tts_player_service_held;
 
-/* 16 kHz/mono/16-bit output; shared by the one-time service init and every per-job stream. */
+/* 16 kHz/mono/16-bit input format used by every TTS stream. */
 static const im_af_pcm_format_t g_im_tts_player_format = {
     .sample_rate_hz = IM_TTS_PLAYER_SAMPLE_RATE,
     .channels = IM_TTS_PLAYER_CHANNELS,
@@ -127,6 +128,10 @@ int im_tts_player_init(void)
     im_af_player_cfg_t player_cfg;
     int ret;
 
+    if (g_im_tts_player_service_held) {
+        g_im_tts_player_config_ready = true;
+        return IM_TTS_ERR_NONE;
+    }
     g_im_tts_player_config_ready = false;
     ret = im_af_player_stream_cfg_set_default(&g_im_tts_player_stream_cfg);
     if (ret != IM_AF_OK) {
@@ -149,11 +154,6 @@ int im_tts_player_init(void)
     g_im_tts_player_task_cfg.event_cb = im_tts_player_event_cb;
     g_im_tts_player_task_cfg.user_data = &g_im_tts_player;
 
-    g_im_tts_player_config_ready = true;
-
-    if (im_af_player_is_initialized()) {
-        return IM_TTS_ERR_NONE;
-    }
     ret = im_af_player_cfg_default(&player_cfg);
     if (ret != IM_AF_OK) {
         return IM_TTS_ERR_PLAYER;
@@ -161,12 +161,15 @@ int im_tts_player_init(void)
     player_cfg.output_format = g_im_tts_player_format;
     player_cfg.stream_buffer_ms = IM_TTS_PLAYER_BUFFER_MS;
     player_cfg.stream_start_threshold_ms = IM_TTS_PLAYER_START_MS;
+
+    g_im_tts_player_config_ready = true;
     ret = im_af_player_init(&player_cfg);
     if (ret != IM_AF_OK) {
         IM_LOGE("tts_app: IMAF init failed ret=%d", ret);
+        g_im_tts_player_config_ready = false;
         return IM_TTS_ERR_PLAYER;
     }
-    IM_LOGI("tts_app: IMAF player initialized by tts");
+    g_im_tts_player_service_held = true;
     return IM_TTS_ERR_NONE;
 }
 
@@ -281,9 +284,8 @@ int im_tts_player_close(void)
 }
 
 /*
- * Release the shared player service when the page session ends. The stream task is already closed
- * by then, so this only tears the service down; the next page owner initializes it with its own
- * configuration, matching how the audio and face applications manage the same service.
+ * Release the page's player reference after its stream task is closed.
+ * IMAF only tears down the service when the last reference is released.
  */
 void im_tts_player_deinit(void)
 {
@@ -291,8 +293,13 @@ void im_tts_player_deinit(void)
 
     g_im_tts_player_config_ready = false;
 
+    if (!g_im_tts_player_service_held) {
+        return;
+    }
     ret = im_af_player_deinit();
     if (ret != IM_AF_OK) {
-        IM_LOGE("tts_app: IMAF deinit failed ret=%d", ret);
+        IM_LOGE("tts_app: IMAF release failed ret=%d", ret);
+    } else {
+        g_im_tts_player_service_held = false;
     }
 }

@@ -37,7 +37,6 @@
  * -------------------------------------------------------------------------- */
 
 #include "wifi_core_ctrl_client.h"
-#include "skw6621_lwip.h"
 #include "vendor/skw6621_sdio_compat.h"
 
 #ifdef CONFIG_WIRELESS_SKW6621_BLE
@@ -182,8 +181,7 @@ static void skw6621_result_copy(char *dst, size_t dst_size, const char *src)
 /** Mutex protecting all vendor control client calls.
  *  Lock order is s_control_lock -> LOCK_TCPIP_CORE(), never the reverse: the
  *  vendor and lwIP callbacks that run under the core lock must not call the
- *  control ops.  AP stop holds it across the shared-netif DHCP teardown so a
- *  concurrent AP start or STA connect cannot re-setup that netif in between. */
+ *  control ops. */
 static DEFINE_MUTEX(s_control_lock);
 
 /** Middleware callback registered via skw6621_register_callback(). */
@@ -1250,19 +1248,60 @@ static int skw6621_ap_channel_is_5ghz(unsigned int channel)
            ((channel >= 149U) && (channel <= 165U));
 }
 
+static int skw6621_ap_ie_is_valid(const uint8_t *elements, size_t len)
+{
+    size_t offset = 0U;
+
+    if (len > WIFI_CORE_CTRL_AP_MAX_VENDOR_IE_LEN) {
+        return 0;
+    }
+    if (len == 0U) {
+        return 1;
+    }
+    if (elements == NULL) {
+        return 0;
+    }
+
+    while (offset < len) {
+        uint8_t element_len;
+
+        if ((len - offset) < 2U) {
+            return 0;
+        }
+        element_len = elements[offset + 1U];
+        offset += 2U + element_len;
+        if (offset > len) {
+            return 0;
+        }
+    }
+    return (offset == len);
+}
+
 static int skw6621_ap_build_config(
-        const char *ssid, const char *pwd, int channel, int hidden,
+        const im_wireless_ap_config_t *ap,
         struct wifi_core_ctrl_ap_config *config)
 {
+    const char *ssid;
+    const char *pwd;
     size_t password_len;
     size_t ssid_len;
     unsigned int ap_channel;
+    int hidden;
     int is_5ghz;
 
-    if ((ssid == NULL) || (config == NULL)) {
+    if ((ap == NULL) || (ap->ssid == NULL) || (config == NULL)) {
         return WIFI_CORE_CTRL_AP_ERR_INVALID_PARAM;
     }
+    ssid = ap->ssid;
+    pwd = ap->pwd;
+    hidden = ap->hidden;
     if ((hidden != 0) && (hidden != 1)) {
+        return WIFI_CORE_CTRL_AP_ERR_INVALID_PARAM;
+    }
+    if (!skw6621_ap_ie_is_valid(ap->vendor_elements,
+                                ap->vendor_elements_len) ||
+        !skw6621_ap_ie_is_valid(ap->assocresp_elements,
+                                ap->assocresp_elements_len)) {
         return WIFI_CORE_CTRL_AP_ERR_INVALID_PARAM;
     }
 
@@ -1281,10 +1320,10 @@ static int skw6621_ap_build_config(
         return WIFI_CORE_CTRL_AP_ERR_INVALID_PSK;
     }
 
-    if (channel < 0) {
+    if (ap->channel < 0) {
         return WIFI_CORE_CTRL_AP_ERR_INVALID_CHANNEL;
     }
-    ap_channel = (unsigned int)channel;
+    ap_channel = (unsigned int)ap->channel;
     if ((ap_channel != 0U) &&
         !((ap_channel <= 14U) || skw6621_ap_channel_is_5ghz(ap_channel))) {
         return WIFI_CORE_CTRL_AP_ERR_INVALID_CHANNEL;
@@ -1297,6 +1336,17 @@ static int skw6621_ap_build_config(
         config->wireless.security = WIFI_CORE_CTRL_AP_SECURITY_WPA2_PSK;
     } else {
         config->wireless.security = WIFI_CORE_CTRL_AP_SECURITY_OPEN;
+    }
+
+    if (ap->vendor_elements_len > 0U) {
+        memcpy(config->wireless.vendor_elements, ap->vendor_elements,
+               ap->vendor_elements_len);
+        config->wireless.vendor_elements_len = ap->vendor_elements_len;
+    }
+    if (ap->assocresp_elements_len > 0U) {
+        memcpy(config->wireless.assocresp_elements, ap->assocresp_elements,
+               ap->assocresp_elements_len);
+        config->wireless.assocresp_elements_len = ap->assocresp_elements_len;
     }
 
     config->wireless.cipher = WIFI_CORE_CTRL_AP_CIPHER_CCMP;
@@ -1340,17 +1390,19 @@ static int skw6621_ap_build_config(
     return WIFI_CORE_CTRL_AP_OK;
 }
 
-static error_code_t skw6621_ap_start(const char *ssid, const char *pwd,
-                                     int channel, int hidden)
+static error_code_t skw6621_ap_start(const im_wireless_ap_config_t *ap)
 {
     struct wifi_core_ctrl_ap_config config;
     int ret;
 
+    if (ap == NULL) {
+        return IM_ERR_INVALID_PARAM;
+    }
     if (!s_initialized) {
         return IM_ERR_NOT_READY;
     }
 
-    ret = skw6621_ap_build_config(ssid, pwd, channel, hidden, &config);
+    ret = skw6621_ap_build_config(ap, &config);
     if (ret < 0) {
         IM_LOGE("[skw] AP configuration is invalid: %d", ret);
         return IM_ERR_INVALID_PARAM;
@@ -1373,8 +1425,6 @@ static error_code_t skw6621_ap_start(const char *ssid, const char *pwd,
 
 static error_code_t skw6621_ap_stop(void)
 {
-    struct netif *netif;
-    error_code_t status = IM_OK;
     int ret;
 
     if (!s_initialized) {
@@ -1383,30 +1433,359 @@ static error_code_t skw6621_ap_stop(void)
 
     os_mutex_lock(&s_control_lock);
     ret = wifi_core_ctrl_ap_stop(SKW6621_AP_VIF_INDEX);
-    if (ret >= 0) {
-        /* DISABLE_NETWORK can deinit the AP without reaching the vendor's
-         * skw_ops_ap_stop(), which owns DHCP server teardown. AP and STA
-         * share this netif: explicitly remove any remaining server before
-         * the middleware clears its address and allows STA DHCP to start.
-         * This is also safe when the vendor has already stopped DHCP. */
-        netif = skw6621_netif_get();
-        /* A missing netif means the vendor already removed the interface;
-         * that is not a failure of the AP stop itself. */
-        if (netif != NULL) {
-            status = skw6621_lwip_dhcpd_stop(netif);
-        }
-    }
     os_mutex_unlock(&s_control_lock);
 
     if (ret < 0) {
         IM_LOGE("[skw] AP stop failed: %d", ret);
         return IM_ERR_HARDWARE;
     }
-    if (status != IM_OK) {
-        IM_LOGE("[skw] AP DHCP server cleanup failed: %d", (int)status);
-        return status;
+
+    return IM_OK;
+}
+
+/* --------------------------------------------------------------------------
+ *  Ops: P2P
+ * -------------------------------------------------------------------------- */
+
+#define SKW6621_P2P_GROUP_IFNAME_MAX_LEN    32U
+#define SKW6621_P2P_MIN_FREQ_MHZ            2412U
+#define SKW6621_P2P_MAX_FREQ_MHZ            7125U
+
+/**
+ * @brief Validate a string that the vendor client formats into a text command.
+ *
+ * The vendor P2P client builds commands such as "SET device_name %s" and
+ * "P2P_SET ssid_postfix %s" without quoting.  Quotes, line breaks and
+ * whitespace would split or inject arguments, so reject them here before the
+ * string reaches the control channel.
+ *
+ * @param text       NUL-terminated string.
+ * @param max_len    Maximum accepted length excluding the terminator.
+ * @param allow_empty Non-zero to accept an empty string.
+ * @return 1 when the string is safe and fits, 0 otherwise.
+ */
+static int skw6621_p2p_text_is_valid(const char *text, size_t max_len,
+                                     int allow_empty)
+{
+    size_t index;
+
+    if (text == NULL) {
+        return 0;
     }
 
+    for (index = 0U; index <= max_len; index++) {
+        char value = text[index];
+
+        if (value == '\0') {
+            return (allow_empty != 0) || (index > 0U);
+        }
+        if ((value == '"') || (value == '\n') || (value == '\r') ||
+            (value == ' ') || (value == '\t')) {
+            return 0;
+        }
+    }
+
+    return 0;
+}
+
+static int skw6621_p2p_go_intent_is_valid(int go_intent)
+{
+    return (go_intent == -1) ||
+           ((go_intent >= 0) && (go_intent <= 15));
+}
+
+static int skw6621_p2p_pin_is_valid(const char *pin)
+{
+    size_t index;
+
+    if (pin == NULL) {
+        return 0;
+    }
+
+    for (index = 0U; index <= IM_WIRELESS_P2P_PIN_MAX_LEN; index++) {
+        char value = pin[index];
+
+        if (value == '\0') {
+            return (index == 4U) || (index == 8U);
+        }
+        if ((value < '0') || (value > '9')) {
+            return 0;
+        }
+    }
+
+    return 0;
+}
+
+static int skw6621_p2p_freq_is_valid(unsigned int freq_mhz)
+{
+    return (freq_mhz == 0U) ||
+           ((freq_mhz >= SKW6621_P2P_MIN_FREQ_MHZ) &&
+            (freq_mhz <= SKW6621_P2P_MAX_FREQ_MHZ));
+}
+
+static error_code_t skw6621_p2p_set_config(
+        const im_wireless_p2p_config_t *config)
+{
+    struct wifi_core_ctrl_p2p_config vendor_config;
+    int ret;
+
+    if (!s_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+    if (config == NULL) {
+        return IM_ERR_INVALID_PARAM;
+    }
+    if (!skw6621_p2p_go_intent_is_valid(config->go_intent)) {
+        IM_LOGE("[skw] p2p config invalid go_intent=%d", config->go_intent);
+        return IM_ERR_INVALID_PARAM;
+    }
+    if (!skw6621_p2p_text_is_valid(config->device_name,
+                                   IM_WIRELESS_P2P_DEV_NAME_MAX_LEN, 1) ||
+        !skw6621_p2p_text_is_valid(config->ssid_postfix,
+                                   IM_WIRELESS_P2P_SSID_POSTFIX_MAX_LEN, 1)) {
+        IM_LOGE("[skw] p2p config has invalid device name or SSID postfix");
+        return IM_ERR_INVALID_PARAM;
+    }
+    if ((config->listen_channel < 0) || (config->oper_channel < 0) ||
+        (config->oper_reg_class < 0)) {
+        IM_LOGE("[skw] p2p config invalid channel/class: listen=%d oper=%d "
+                "class=%d", config->listen_channel, config->oper_channel,
+                config->oper_reg_class);
+        return IM_ERR_INVALID_PARAM;
+    }
+
+    memset(&vendor_config, 0, sizeof(vendor_config));
+    memcpy(vendor_config.device_name, config->device_name,
+           sizeof(vendor_config.device_name));
+    memcpy(vendor_config.ssid_postfix, config->ssid_postfix,
+           sizeof(vendor_config.ssid_postfix));
+    vendor_config.go_intent = config->go_intent;
+    vendor_config.persistent = config->persistent;
+    vendor_config.listen_channel = config->listen_channel;
+    vendor_config.oper_channel = config->oper_channel;
+    vendor_config.oper_reg_class = config->oper_reg_class;
+
+    os_mutex_lock(&s_control_lock);
+    ret = wifi_core_ctrl_p2p_set_config(SKW6621_STA_VIF_INDEX,
+                                        &vendor_config);
+    os_mutex_unlock(&s_control_lock);
+
+    if (ret < 0) {
+        IM_LOGE("[skw] p2p set config failed: %d", ret);
+        return IM_ERR_HARDWARE;
+    }
+    IM_LOGI("[skw] p2p config applied");
+    return IM_OK;
+}
+
+static error_code_t skw6621_p2p_find(int timeout_sec, int social_only)
+{
+    int ret;
+
+    if (!s_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+    if (timeout_sec < 0) {
+        return IM_ERR_INVALID_PARAM;
+    }
+
+    os_mutex_lock(&s_control_lock);
+    ret = wifi_core_ctrl_p2p_find(SKW6621_STA_VIF_INDEX, timeout_sec,
+                                  (social_only != 0) ? 1 : 0);
+    os_mutex_unlock(&s_control_lock);
+
+    if (ret < 0) {
+        IM_LOGE("[skw] p2p find failed: %d", ret);
+        return IM_ERR_HARDWARE;
+    }
+    IM_LOGI("[skw] p2p find started timeout=%d social=%d",
+            timeout_sec, social_only);
+    return IM_OK;
+}
+
+static error_code_t skw6621_p2p_stop_find(void)
+{
+    int ret;
+
+    if (!s_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+
+    os_mutex_lock(&s_control_lock);
+    ret = wifi_core_ctrl_p2p_stop_find(SKW6621_STA_VIF_INDEX);
+    os_mutex_unlock(&s_control_lock);
+
+    if (ret < 0) {
+        IM_LOGE("[skw] p2p stop find failed: %d", ret);
+        return IM_ERR_HARDWARE;
+    }
+    IM_LOGI("[skw] p2p find stopped");
+    return IM_OK;
+}
+
+static error_code_t skw6621_p2p_listen(int timeout_sec)
+{
+    int ret;
+
+    if (!s_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+    if (timeout_sec < 0) {
+        return IM_ERR_INVALID_PARAM;
+    }
+
+    os_mutex_lock(&s_control_lock);
+    ret = wifi_core_ctrl_p2p_listen(SKW6621_STA_VIF_INDEX, timeout_sec);
+    os_mutex_unlock(&s_control_lock);
+
+    if (ret < 0) {
+        IM_LOGE("[skw] p2p listen failed: %d", ret);
+        return IM_ERR_HARDWARE;
+    }
+    IM_LOGI("[skw] p2p listen started timeout=%d", timeout_sec);
+    return IM_OK;
+}
+
+static error_code_t skw6621_p2p_connect(
+        const im_wireless_p2p_connect_params_t *params)
+{
+    struct wifi_core_ctrl_p2p_connect_params vendor_params;
+    int ret;
+
+    if (!s_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+    if (params == NULL) {
+        return IM_ERR_INVALID_PARAM;
+    }
+    if (!skw6621_p2p_go_intent_is_valid(params->go_intent)) {
+        IM_LOGE("[skw] p2p connect invalid go_intent=%d",
+                params->go_intent);
+        return IM_ERR_INVALID_PARAM;
+    }
+    if (((int)params->wps_method < (int)IM_WIRELESS_P2P_WPS_NONE) ||
+        ((int)params->wps_method > (int)IM_WIRELESS_P2P_WPS_PIN_KEYPAD)) {
+        IM_LOGE("[skw] p2p connect invalid wps method=%d",
+                (int)params->wps_method);
+        return IM_ERR_INVALID_PARAM;
+    }
+    if ((params->wps_method == IM_WIRELESS_P2P_WPS_PIN_KEYPAD) &&
+        !skw6621_p2p_pin_is_valid(params->pin)) {
+        IM_LOGE("[skw] p2p connect PIN must be 4 or 8 digits");
+        return IM_ERR_INVALID_PARAM;
+    }
+    if (!skw6621_p2p_freq_is_valid(params->freq_mhz)) {
+        IM_LOGE("[skw] p2p connect invalid frequency %u MHz",
+                params->freq_mhz);
+        return IM_ERR_INVALID_PARAM;
+    }
+
+    memset(&vendor_params, 0, sizeof(vendor_params));
+    memcpy(vendor_params.peer_addr, params->peer_addr,
+           sizeof(vendor_params.peer_addr));
+    vendor_params.go_intent = params->go_intent;
+    vendor_params.persistent = params->persistent;
+    vendor_params.join = params->join;
+    vendor_params.wps_method =
+            (enum wifi_core_ctrl_p2p_wps_method)params->wps_method;
+    if (params->wps_method == IM_WIRELESS_P2P_WPS_PIN_KEYPAD) {
+        memcpy(vendor_params.pin, params->pin, strlen(params->pin) + 1U);
+    }
+    vendor_params.freq_mhz = params->freq_mhz;
+
+    os_mutex_lock(&s_control_lock);
+    ret = wifi_core_ctrl_p2p_connect(SKW6621_STA_VIF_INDEX, &vendor_params);
+    os_mutex_unlock(&s_control_lock);
+
+    if (ret < 0) {
+        IM_LOGE("[skw] p2p connect failed: %d", ret);
+        return IM_ERR_HARDWARE;
+    }
+    IM_LOGI("[skw] p2p connect started peer=%02x:%02x:%02x:%02x:%02x:%02x",
+            (unsigned int)params->peer_addr[0],
+            (unsigned int)params->peer_addr[1],
+            (unsigned int)params->peer_addr[2],
+            (unsigned int)params->peer_addr[3],
+            (unsigned int)params->peer_addr[4],
+            (unsigned int)params->peer_addr[5]);
+    return IM_OK;
+}
+
+static error_code_t skw6621_p2p_group_add(unsigned int freq_mhz)
+{
+    int ret;
+
+    if (!s_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+    if (!skw6621_p2p_freq_is_valid(freq_mhz)) {
+        IM_LOGE("[skw] p2p group_add invalid frequency %u MHz", freq_mhz);
+        return IM_ERR_INVALID_PARAM;
+    }
+
+    os_mutex_lock(&s_control_lock);
+    ret = wifi_core_ctrl_p2p_group_add(SKW6621_STA_VIF_INDEX, freq_mhz);
+    os_mutex_unlock(&s_control_lock);
+
+    if (ret < 0) {
+        IM_LOGE("[skw] p2p group_add failed: %d", ret);
+        return IM_ERR_HARDWARE;
+    }
+    IM_LOGI("[skw] p2p group_add started freq=%u", freq_mhz);
+    return IM_OK;
+}
+
+static error_code_t skw6621_p2p_group_remove(const char *group_ifname)
+{
+    int ret;
+
+    if (!s_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+    if ((group_ifname == NULL) ||
+        !skw6621_p2p_text_is_valid(group_ifname,
+                                   SKW6621_P2P_GROUP_IFNAME_MAX_LEN, 0)) {
+        IM_LOGE("[skw] p2p group_remove invalid interface name");
+        return IM_ERR_INVALID_PARAM;
+    }
+
+    os_mutex_lock(&s_control_lock);
+    ret = wifi_core_ctrl_p2p_group_remove(SKW6621_STA_VIF_INDEX,
+                                          group_ifname);
+    os_mutex_unlock(&s_control_lock);
+
+    if (ret < 0) {
+        IM_LOGE("[skw] p2p group_remove failed: %d", ret);
+        return IM_ERR_HARDWARE;
+    }
+    IM_LOGI("[skw] p2p group_remove requested ifname=%s", group_ifname);
+    return IM_OK;
+}
+
+static error_code_t skw6621_p2p_remove_client(const uint8_t peer_addr[6])
+{
+    int ret;
+
+    if (!s_initialized) {
+        return IM_ERR_NOT_READY;
+    }
+    if (peer_addr == NULL) {
+        return IM_ERR_INVALID_PARAM;
+    }
+
+    os_mutex_lock(&s_control_lock);
+    ret = wifi_core_ctrl_p2p_remove_client(SKW6621_STA_VIF_INDEX,
+                                            peer_addr);
+    os_mutex_unlock(&s_control_lock);
+
+    if (ret < 0) {
+        IM_LOGE("[skw] p2p remove_client failed: %d", ret);
+        return IM_ERR_HARDWARE;
+    }
+    IM_LOGI("[skw] p2p remove_client peer=%02x:%02x:%02x:%02x:%02x:%02x",
+            (unsigned int)peer_addr[0], (unsigned int)peer_addr[1],
+            (unsigned int)peer_addr[2], (unsigned int)peer_addr[3],
+            (unsigned int)peer_addr[4], (unsigned int)peer_addr[5]);
     return IM_OK;
 }
 
@@ -1497,6 +1876,14 @@ static struct im_wireless_ops s_skw6621_wireless_ops = {
     .disconnect         = skw6621_disconnect,
     .start_ap           = skw6621_ap_start,
     .stop_ap            = skw6621_ap_stop,
+    .p2p_set_config     = skw6621_p2p_set_config,
+    .p2p_find           = skw6621_p2p_find,
+    .p2p_stop_find      = skw6621_p2p_stop_find,
+    .p2p_listen         = skw6621_p2p_listen,
+    .p2p_connect        = skw6621_p2p_connect,
+    .p2p_group_add      = skw6621_p2p_group_add,
+    .p2p_group_remove   = skw6621_p2p_group_remove,
+    .p2p_remove_client  = skw6621_p2p_remove_client,
     .register_callback  = skw6621_register_callback,
     .drv_init           = im_wifi_skw6621_drv_init,
     .drv_deinit         = skw6621_drv_deinit,

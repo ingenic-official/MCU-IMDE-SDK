@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "kconfig": "app/Kconfig",
   "defconfigRoots": [
-    "app/config"
+    "app/config",
+    "app/app_gimbal/config"
   ]
 }

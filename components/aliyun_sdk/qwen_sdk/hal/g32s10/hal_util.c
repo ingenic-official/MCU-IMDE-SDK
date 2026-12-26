@@ -64,7 +64,7 @@ int32_t util_storage_erase(void)
 
     err = unlink(SAVE_PATH);
     if (err) {
-        UTIL_LOG_E("Erase 11 failed: %s", strerror(errno));
+        UTIL_LOG_I("Erase 11 failed: %s", strerror(errno));
         return UTIL_ERR_FAIL;
     }
 
@@ -104,7 +104,7 @@ int32_t util_storage_load(uint8_t *data, uint32_t size)
 
     FILE *fp = fopen(SAVE_PATH, "rb");
     if (fp == NULL) {
-        UTIL_LOG_E("Open [%s] for read failed: %s", SAVE_PATH, strerror(errno));
+        UTIL_LOG_I("Open [%s] for read failed: %s", SAVE_PATH, strerror(errno));
         return UTIL_ERR_FAIL;
     }
 

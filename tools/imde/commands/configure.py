@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 
 from bootstrap import ensure_cmake, ensure_ninja
-from cmake import _cmake_env, _compose_configure_command, _run
+from cmake import _run_configure
 from context import CLIError, Context
 from generated_config import (
     remove_disabled_generation_artifacts,
@@ -29,8 +29,8 @@ def cmd_configure(ctx: Context, args: argparse.Namespace) -> int:
     remove_disabled_generation_artifacts(ctx)
     ensure_cmake(ctx)
     ensure_ninja(ctx)
-    cmd = _compose_configure_command(ctx)
-    if ctx.use_preset and getattr(args, "fresh", False):
-        cmd.append("--fresh")
-    _run(cmd, cwd=ctx.project_dir, verbose=ctx.verbose, env=_cmake_env(ctx))
+    _run_configure(
+        ctx,
+        fresh=bool(ctx.use_preset and getattr(args, "fresh", False)),
+    )
     return 0

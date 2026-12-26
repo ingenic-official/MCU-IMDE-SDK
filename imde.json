@@ -8,6 +8,7 @@
     "defconfigRoot": "config",
     "defconfigRoots": [
       "config",
+      "code/examples/dpu/defconfigs",
       "code/middleware"
     ]
   },
@@ -22,6 +23,11 @@
     "envVar": "RISCV32_UNKNOWN_ELF_TOOLCHAIN_ROOT",
     "compilerPrefix": "riscv32-unknown-elf",
     "sha256": "",
+    "sha256ByPlatform": {
+      "windows": "38044ef7600f86351a14ac05348800f1dbfd2b9c71b5971b6f911a5c6c6ee501",
+      "linux": "279bcedd261012715eb796f906b36cadc3c8fe6f9384796f84f60658346c381e",
+      "macos": "9e40dff0efc7d97feb3a9a0b1db392c75e4a33ce3555d3af2c5255c579d04c45"
+    },
     "defaultDestRoot": "tools/toolchains",
     "downloadUrlTemplate": "ftp://ingenic_mcu@ftp.ingenic.com.cn/Ingenic-MCU/IMDE/toolchains/{archive_name}",
     "packagesByPlatform": {
@@ -41,11 +47,17 @@
     }
   },
   "kconfig": {
-    "defaultDefconfig": "config/g32s10/g32s10_v1_mini_defconfig"
+    "defaultDefconfig": "config/g32s10/g32s107_evb_defconfig"
   },
   "python": {
     "defaultDestRoot": "tools/python",
     "downloadUrlTemplate": "ftp://ingenic_mcu@ftp.ingenic.com.cn/Ingenic-MCU/IMDE/python/{archive_name}",
+    "sha256ByPlatform": {
+      "windows": "e48952619796c66ec9719867b87be97edca791c2ef7fbf87d42c417c3331609e",
+      "linux": "3db2171e03c1a7acdc599fba583c1b92306d3788b375c9323077367af1e9d9de",
+      "macos": "90b46dfb1abd98d45663c7a2a8c45d3047a59391d8586d71b459cec7b75f662b",
+      "macos-arm64": "22f02aa2458efa28029f91800c3d85a270ae308a2d8450f3f6cef49f56abfa48"
+    },
     "packagesByPlatform": {
       "windows": "cpython-3.10.15+20241016-x86_64-pc-windows-msvc-install_only.tar.gz",
       "linux": "cpython-3.10.15+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz",
@@ -59,6 +71,12 @@
     }
   },
   "cmake": {
+    "minVersion": "3.24",
+    "sha256ByPlatform": {
+      "windows": "a8f2e684ead94a64fd3517a38857a5b3f7f8d68d15c49ca1143d18797eaf9cac",
+      "linux": "931e3c0d546ee03ca72bb147ccd9b49e3b6252f765f66bf21b9d165519940458",
+      "macos": "e992f382a98839aefc9292142699af5d43952e3087509d7671aef0dbeb33e852"
+    },
     "defaultDestRoot": "tools/cmake",
     "downloadUrlTemplate": "ftp://ingenic_mcu@ftp.ingenic.com.cn/Ingenic-MCU/IMDE/cmake/{archive_name}",
     "packagesByPlatform": {
@@ -75,7 +93,11 @@
   "ninja": {
     "defaultDestRoot": "tools/make",
     "downloadUrlTemplate": "ftp://ingenic_mcu@ftp.ingenic.com.cn/Ingenic-MCU/IMDE/ninja/{archive_name}",
-    "sha256": "",
+    "sha256ByPlatform": {
+      "windows": "07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65",
+      "linux": "5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6",
+      "macos": "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b"
+    },
     "packagesByPlatform": {
       "windows": "ninja-win.zip",
       "linux": "ninja-linux.zip",
@@ -115,13 +137,14 @@
     ],
     "messages": {
       "windows": [
-        "If the cross toolchain is missing, run `imde setup-toolchain`."
+        "Windows 10/11 is a first-class IMDE host: PowerShell 5.1/7 and Git Bash support the configure/build workflow.",
+        "IMDE validates and repairs host tools automatically. Run . .\\tools\\imde\\env.ps1 in each new PowerShell session; IMDE does not modify user/system environment variables or the registry."
       ],
       "linux": [
-        "IMDE will auto-download missing host tools (Python, CMake, Ninja) as needed."
+        "IMDE validates and repairs host tools automatically. Run source tools/imde/env.sh in each new terminal; IMDE does not modify shell profiles or user/system environment variables."
       ],
       "macos": [
-        "IMDE will auto-download missing host tools (Python, CMake, Ninja) as needed."
+        "IMDE validates and repairs host tools automatically. Run source tools/imde/env.sh in each new terminal; IMDE does not modify shell profiles or user/system environment variables."
       ]
     }
   },

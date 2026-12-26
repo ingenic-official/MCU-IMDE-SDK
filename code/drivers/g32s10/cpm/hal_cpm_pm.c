@@ -32,6 +32,7 @@ error_code_t hal_cpm_pm_set_idle_mode(bool stop_cpu_clock)
 
 error_code_t hal_cpm_pm_set_sleep_mode(void)
 {
+    ll_aon_clear_light_sleep_wakeup_request();
     ll_cpm_set_sleep_instruction_mode(CPM_SLEEP_INSTRUCTION_MODE_SLEEP);
     return IM_OK;
 }

@@ -1,0 +1,13 @@
+config APP_WEATHER_TIME
+    bool "Weather and time application"
+    depends on APPLICATION_LAUNCHER && APPLICATION_SERVICES_TIME
+    depends on APPLICATION_COMMON_UI && DFS
+    depends on MIDDLEWARE_NET_LWIP
+    depends on OS_BACKEND_FREERTOS
+    select OS_FREERTOS_USE_TIMERS
+    select THIRD_PARTY_CJSON
+    default n
+    help
+      Show local time, select a region from the offline China catalog,
+      and show current weather, hourly outlook and daily forecasts. Requests
+      use a temporary background task; refreshes use the RTOS timer service.

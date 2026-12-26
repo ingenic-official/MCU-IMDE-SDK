@@ -15,10 +15,12 @@
 #include "hal_dpu_clock.h"
 #include "ll_dpu.h"
 
-/** Maximum frame long edge in pixels. */
-#define DPU_MAX_MAJOR_SIZE 1280U
-/** Maximum frame short edge in pixels. */
-#define DPU_MAX_MINOR_SIZE 720U
+/** Frame width/height register field maximum (12-bit fields). */
+#define DPU_MAX_SIZE 0x0FFFU
+/** Datasheet frame limit: 1280x720 or 720x1280. Sizes above it are accepted
+ *  but logged once per size change. */
+#define DPU_DATASHEET_MAJOR_SIZE 1280U
+#define DPU_DATASHEET_MINOR_SIZE 720U
 /** Frame descriptor address alignment in bytes. */
 #define DPU_FRAME_DESC_ALIGN 8U
 /** NV12/NV21 Y buffer alignment in bytes. */
@@ -138,6 +140,7 @@ static uint32_t dpu_panel_pixel_clock_hz(const lcd_panel_t *panel)
             default:
                 break;
             }
+            mcu_cycles = (mcu_cycles != 0U) ? mcu_cycles * 2U + 1U : 0U;
         }
         if (mcu_cycles == 0U) {
             return 0U;
@@ -310,22 +313,32 @@ static uint32_t dpu_map_slcd_pix_fmt(lcd_panel_output_format_t fmt)
 
 static bool dpu_size_is_valid(const hal_dpu_size_t *size)
 {
-    uint16_t major;
-    uint16_t minor;
-
     if ((size == NULL) || (size->width == 0U) || (size->height == 0U)) {
         return false;
     }
+    return (size->width <= DPU_MAX_SIZE) && (size->height <= DPU_MAX_SIZE);
+}
 
-    if (size->width > size->height) {
-        major = size->width;
-        minor = size->height;
-    } else {
-        major = size->height;
-        minor = size->width;
+static void dpu_warn_size_over_datasheet(uint16_t width, uint16_t height)
+{
+    /* Frames are reconfigured on every pan, so warn once per size change. */
+    static uint16_t s_warned_width;
+    static uint16_t s_warned_height;
+    uint16_t major = (width > height) ? width : height;
+    uint16_t minor = (width > height) ? height : width;
+
+    if ((major <= DPU_DATASHEET_MAJOR_SIZE) && (minor <= DPU_DATASHEET_MINOR_SIZE)) {
+        return;
     }
-
-    return (major <= DPU_MAX_MAJOR_SIZE) && (minor <= DPU_MAX_MINOR_SIZE);
+    if ((s_warned_width == width) && (s_warned_height == height)) {
+        return;
+    }
+    s_warned_width  = width;
+    s_warned_height = height;
+    IM_LOGW("dpu frame size %ux%u exceeds datasheet maximum %ux%u\n",
+            (unsigned int)width, (unsigned int)height,
+            (unsigned int)DPU_DATASHEET_MAJOR_SIZE,
+            (unsigned int)DPU_DATASHEET_MINOR_SIZE);
 }
 
 static bool dpu_layer_fits_frame(const hal_dpu_size_t *frame_size, const fb_layer_config_t *layer)
@@ -687,6 +700,7 @@ error_code_t hal_dpu_config_frame(dpu_regs_t *dpux, const fb_layer_config_t *lay
         return ret;
     }
 
+    dpu_warn_size_over_datasheet(frame_width, frame_height);
     state->frame_size = frame_size;
 
     dpu_pack_layer_desc(s_back_layer_desc, layer, state->color_order);
@@ -1233,6 +1247,7 @@ error_code_t hal_dpu_config_direct_layer(dpu_regs_t *dpux,
     IM_HAL_PARAM_CHECK(bottom <= frame_size->height);
     IM_HAL_STATE_CHECK_RETURN(s_dpu_state.is_initialized, IM_ERR_NOT_READY);
 
+    dpu_warn_size_over_datasheet(frame_size->width, frame_size->height);
     ll_dpu_set_direct_frame_size(dpux, frame_size->width, frame_size->height);
     ll_dpu_set_direct_layer_size(dpux, layer_size->width, layer_size->height);
     ll_dpu_set_direct_layer_pos(dpux, layer_pos->x, layer_pos->y);

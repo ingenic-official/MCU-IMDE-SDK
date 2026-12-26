@@ -14,7 +14,7 @@
 #define IM_NET_WIFI_CONNECT_TIMEOUT_MS 8000
 #define IM_NET_WIFI_DISCONNECT_TIMEOUT_MS 2000
 #define IM_NET_WIFI_DRV_EVENT_DEPTH 8
-#define IM_NET_WIFI_RESULT_SUBS 3
+#define IM_NET_WIFI_RESULT_SUBS 6
 
 typedef enum {
     IM_NET_WIFI_CONNECT_REASON_NONE = 0,
@@ -36,6 +36,7 @@ typedef enum {
     IM_NET_WIFI_DRV_EVENT_CONNECT_SUCCESS,
     IM_NET_WIFI_DRV_EVENT_CONNECT_FAILED,
     IM_NET_WIFI_DRV_EVENT_DISCONNECTED,
+    IM_NET_WIFI_DRV_EVENT_GOT_IPV4,
 } im_net_wifi_drv_event_t;
 
 /* Why the last attempt of a request ended, kept apart from the published
@@ -59,6 +60,7 @@ static bool g_net_wifi_auto_reconnect_paused_by_scan;
 static uint8_t g_net_wifi_auto_profile_index;
 static bool g_net_wifi_auto_profile_index_valid;
 static bool g_net_wifi_initialized;
+static bool g_net_wifi_ip_reported;
 
 static im_net_wifi_result_cb_t g_net_wifi_result_subs[IM_NET_WIFI_RESULT_SUBS];
 
@@ -362,6 +364,19 @@ static void im_net_wifi_notify_result(im_net_wifi_connect_result_t result)
     }
 }
 
+static void im_net_wifi_publish_ip_state(void)
+{
+    bool available =
+        (im_net_wifi_service_get_status() == IM_NET_WIFI_STATUS_AVAILABLE);
+
+    if (available && !g_net_wifi_ip_reported) {
+        g_net_wifi_ip_reported = true;
+        im_net_wifi_notify_result(IM_NET_WIFI_CONNECT_RESULT_GOT_IP);
+    } else if (!available) {
+        g_net_wifi_ip_reported = false;
+    }
+}
+
 static void im_net_wifi_handle_connect_success(void)
 {
     os_mutex_lock(&g_net_wifi_connect_lock);
@@ -371,11 +386,13 @@ static void im_net_wifi_handle_connect_success(void)
     g_net_wifi_retry_count = 0;
     g_net_wifi_auto_reconnect_paused_by_scan = false;
     g_net_wifi_auto_profile_index_valid = false;
+    g_net_wifi_ip_reported = false;
     g_net_wifi_connect_generation++;
     os_thread_cond_broadcast(&g_net_wifi_connect_cond);
     os_mutex_unlock(&g_net_wifi_connect_lock);
 
     im_net_wifi_notify_result(IM_NET_WIFI_CONNECT_RESULT_CONNECTED);
+    im_net_wifi_publish_ip_state();
 }
 
 static void im_net_wifi_handle_connect_final_fail(im_net_wifi_attempt_end_t end)
@@ -473,6 +490,9 @@ static void im_net_wifi_driver_event_cb(im_net_wifi_t *wifi, uint32_t events,
     if ((events & IM_NET_WIFI_EVENT_DISCONNECTED) != 0U) {
         im_net_wifi_drv_event_push(IM_NET_WIFI_DRV_EVENT_DISCONNECTED);
     }
+    if ((events & IM_NET_EVENT_GOT_IPV4) != 0U) {
+        im_net_wifi_drv_event_push(IM_NET_WIFI_DRV_EVENT_GOT_IPV4);
+    }
     os_thread_cond_broadcast(&g_net_wifi_connect_cond);
     os_mutex_unlock(&g_net_wifi_connect_lock);
 }
@@ -504,10 +524,15 @@ static void im_net_wifi_drv_event_handle(uint8_t event)
         im_net_wifi_schedule_retry_or_fail(IM_NET_WIFI_ATTEMPT_END_FAILED);
         break;
 
+    case IM_NET_WIFI_DRV_EVENT_GOT_IPV4:
+        im_net_wifi_publish_ip_state();
+        break;
+
     case IM_NET_WIFI_DRV_EVENT_DISCONNECTED:
     {
         bool disconnect_request_pending;
 
+        g_net_wifi_ip_reported = false;
         os_mutex_lock(&g_net_wifi_connect_lock);
         disconnect_request_pending = g_net_wifi_disconnect_request_pending;
         g_net_wifi_disconnect_request_pending = false;
@@ -951,6 +976,7 @@ error_code_t im_net_wifi_service_init(void)
     g_net_wifi_auto_reconnect_paused_by_scan = false;
     g_net_wifi_auto_profile_index = 0;
     g_net_wifi_auto_profile_index_valid = false;
+    g_net_wifi_ip_reported = false;
     memset(g_net_wifi_result_subs, 0, sizeof(g_net_wifi_result_subs));
     g_net_wifi_drv_event_head = 0;
     g_net_wifi_drv_event_count = 0;

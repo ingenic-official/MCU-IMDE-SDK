@@ -25,6 +25,8 @@ int example_im_vf_external_i2d_lvgl_copy_start(void);
 void example_im_vf_external_i2d_lvgl_copy_stop(void);
 int example_im_vf_external_i2d_lvgl_cached_start(void);
 void example_im_vf_external_i2d_lvgl_cached_stop(void);
+int example_im_vf_h264_i2d_lvgl_start(void);
+void example_im_vf_h264_i2d_lvgl_stop(void);
 int example_im_vf_h264e_encode_normal_start(void);
 int example_im_vf_h264e_i_encode_optimize_start(void);
 

@@ -33,7 +33,9 @@ struct usb_phy_regs {
     __IO uint32_t otg_session;               /**< 0x078 OTG session/IO high-Z control. */
     uint32_t reserved_5[9];                  /**< 0x07C-0x09C Reserved. */
     __IO uint32_t bg_control;                /**< 0x0A0 Bandgap control. */
-    uint32_t reserved_6[23];                 /**< 0x0A4-0x0FC Reserved. */
+    uint32_t reserved_6[7];                  /**< 0x0A4-0x0BC Reserved. */
+    __IO uint32_t host_disconnect;           /**< 0x0C0 Host disconnect control. */
+    uint32_t reserved_10[15];                /**< 0x0C4-0x0FC Reserved. */
     __IO uint32_t pll_control0;              /**< 0x100 PLL control 0. */
     __IO uint32_t pll_control1;              /**< 0x104 PLL control 1. */
     __IO uint32_t vbus_control;              /**< 0x108 VBUS control. */
@@ -52,7 +54,7 @@ struct usb_phy_regs {
 };
 
 /** @brief USB PHY register block type. */
-typedef struct usb_phy_regs usb_phy_regs_t;
+typedef volatile struct usb_phy_regs usb_phy_regs_t;
 
 /** @brief USB PHY register block instance. */
 #define USB_PHY ((usb_phy_regs_t *)(uintptr_t)USB_PHY_IOBASE)
@@ -73,24 +75,35 @@ typedef struct usb_phy_regs usb_phy_regs_t;
 /**
  * @brief TX_PRE_EMPHASIS (0x030) TX pre-emphasis enable mask and values.
  * @note The field value selects which packet types use TX pre-emphasis.
+ * @note [7:3] is reserved with a documented default of 5'b01000. Preserve
+ *       reserved bit 3 when changing only the pre-emphasis selection.
  */
 #define USB_PHY_TX_PRE_EMPHASIS_SHIFT                    0U
 #define USB_PHY_TX_PRE_EMPHASIS_MASK                     USB_PHY_FIELD_MASK(3U, 0U)
+#define USB_PHY_TX_PRE_EMPHASIS_RESERVED_BIT             3U
+#define USB_PHY_TX_PRE_EMPHASIS_RESERVED_DEFAULT_BIT     ((uint32_t)1U << 3)
 #define USB_PHY_TX_PRE_EMPHASIS_DEFAULT                  0x1U
 #define USB_PHY_TX_PRE_EMPHASIS_SOF_EOP                  0x1U
 #define USB_PHY_TX_PRE_EMPHASIS_CHIRP                    0x2U
 #define USB_PHY_TX_PRE_EMPHASIS_NON_CHIRP                0x4U
 #define USB_PHY_TX_PRE_EMPHASIS_ALWAYS                   0x7U
+#define USB_PHY_TX_PRE_EMPHASIS_EYE_TUNING_VALUE         0xFU
 
 /**
  * @brief TX_HS_PRE_EMPHASIS (0x040) HS pre-emphasis strength masks.
  */
+#define USB_PHY_TX_HS_PRE_EMPHASIS_RESERVED_LOW_VALUE      0x1U
+#define USB_PHY_TX_HS_PRE_EMPHASIS_RESERVED_LOW_MASK       USB_PHY_FIELD_MASK(3U, 0U)
 #define USB_PHY_TX_HS_PRE_EMPHASIS_STRENGTH_SHIFT        3U
 #define USB_PHY_TX_HS_PRE_EMPHASIS_STRENGTH_MASK         USB_PHY_FIELD_MASK(3U, 3U)
 #define USB_PHY_TX_HS_PRE_EMPHASIS_STRENGTH_DEFAULT      0x1U
+#define USB_PHY_TX_HS_PRE_EMPHASIS_STRENGTH_6            0x6U
 #define USB_PHY_TX_HS_PRE_EMPHASIS_STRENGTH_WEAKEST      0x0U
 #define USB_PHY_TX_HS_PRE_EMPHASIS_STRENGTH_STRONGEST    0x7U
-#define USB_PHY_TX_HS_PRE_EMPHASIS_HALF_BIT              6U
+#define USB_PHY_TX_HS_PRE_EMPHASIS_HALF_BIT_ENABLE_BIT   6U
+#define USB_PHY_TX_HS_PRE_EMPHASIS_HALF_BIT_ENABLE       ((uint32_t)1U << 6)
+#define USB_PHY_TX_HS_PRE_EMPHASIS_RESERVED_HIGH_BIT     7U
+#define USB_PHY_TX_HS_PRE_EMPHASIS_EYE_TUNING_VALUE       0x79U
 
 /**
  * @brief RX_CLOCK_PHASE (0x044) RX clock phase tuning masks.
@@ -183,6 +196,17 @@ typedef struct usb_phy_regs usb_phy_regs_t;
 #define USB_PHY_BG_CONTROL_DEFAULT                       0xF0U
 
 /**
+ * @brief HOST_DISCONNECT (0x0C0) Host disconnect control.
+ * @note BYPASS and DEFAULT are whole-register programming values.
+ */
+#define USB_HOST_DISCONNECT_OFFSET                    0x0C0U
+#define USB_HOST_DISCONNECT_WIDTH                     3U
+#define USB_HOST_DISCONNECT_SHIFT                     1U
+#define USB_HOST_DISCONNECT_MASK                      USB_PHY_FIELD_MASK(USB_HOST_DISCONNECT_WIDTH, USB_HOST_DISCONNECT_SHIFT)
+#define USB_HOST_DISCONNECT_BYPASS                    0x0BU
+#define USB_HOST_DISCONNECT_DEFAULT                   0x07U
+
+/**
  * @brief PLL_CONTROL0 (0x100) PLL feedback and receiver-driver masks.
  */
 #define USB_PHY_PLL_FEEDBACK_DIVIDER_OPTION_BIT          5U
@@ -251,6 +275,9 @@ typedef struct usb_phy_regs usb_phy_regs_t;
  */
 #define USB_PHY_HS_ODT_FSLS_STRENGTH_SHIFT               0U
 #define USB_PHY_HS_ODT_FSLS_STRENGTH_MASK                USB_PHY_FIELD_MASK(5U, 0U)
+#define USB_PHY_HS_ODT_FSLS_STRENGTH_LOW4_SHIFT          0U
+#define USB_PHY_HS_ODT_FSLS_STRENGTH_LOW4_MASK           USB_PHY_FIELD_MASK(4U, 0U)
+#define USB_PHY_HS_ODT_FSLS_STRENGTH_LOW4_TUNING         0xEU
 #define USB_PHY_HS_ODT_FSLS_STRENGTH_DEFAULT             0x15U
 #define USB_PHY_HS_ODT_FSLS_STRENGTH_FASTEST             0x1FU
 #define USB_PHY_HS_ODT_FSLS_STRENGTH_SLOWEST             0x10U

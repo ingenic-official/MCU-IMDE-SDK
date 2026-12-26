@@ -1107,11 +1107,11 @@ static int hub_port_debounce(struct usb_hub *hub, int port1)
 	int timeout = HUB_DEBOUNCE_TIMEOUT;
 	int stable = HUB_DEBOUNCE_STABLE;
 
-	if (usb_host_fast_enum_enabled()) {
-		step = USB_HOST_FAST_DEBOUNCE_STEP_MS;
-		timeout = USB_HOST_FAST_DEBOUNCE_TIMEOUT_MS;
-		stable = USB_HOST_FAST_DEBOUNCE_STABLE_MS;
-	}
+	// if (usb_host_fast_enum_enabled()) {
+	// 	step = USB_HOST_FAST_DEBOUNCE_STEP_MS;
+	// 	timeout = USB_HOST_FAST_DEBOUNCE_TIMEOUT_MS;
+	// 	stable = USB_HOST_FAST_DEBOUNCE_STABLE_MS;
+	// }
 
 	for (total_time = 0; ; total_time += step) {
 		ret = hub_port_status(hub, port1, &portstatus, &portchange);
@@ -1197,8 +1197,7 @@ hub_port_init (struct usb_hub *hub, struct usb_device *udev, int port1,
 	 * (from USB 2.0 spec, section 7.1.7.5)
 	 */
 	if (!hdev->parent)
-		delay = usb_host_fast_enum_enabled() ?
-			USB_HOST_FAST_ROOT_RESET_TIME_MS : HUB_ROOT_RESET_TIME;
+		delay = HUB_ROOT_RESET_TIME;
 
 	/* Some low speed devices have problems with the quick delay, so */
 	/*  be a bit pessimistic with those devices. RHbug #23670 */

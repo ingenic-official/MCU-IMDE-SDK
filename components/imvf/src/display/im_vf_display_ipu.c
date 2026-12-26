@@ -2,6 +2,12 @@
 
 #include <im_ipu.h>
 
+/* IPU input geometry bounds: the width field supports up to 2560 pixels and the
+ * height field is 16-bit wide (IPU_IN_FM_GS 0x018). Kept local so the component
+ * depends only on the middleware contract instead of driver headers. */
+#define IM_VF_IPU_WIDTH_MAX  2560U
+#define IM_VF_IPU_HEIGHT_MAX 65535U
+
 typedef struct {
     im_ipu_t *handle;
     im_vf_image_t staging;
@@ -104,7 +110,8 @@ static int im_vf_ipu_normalize(const im_vf_display_layer_cfg_t *layer,
     uint32_t bpp;
 
     if (image == NULL || image->vaddr[0] == NULL || image->width == 0U ||
-        image->height == 0U || image->width > 1280U || image->height > 1280U) {
+        image->height == 0U || image->width > IM_VF_IPU_WIDTH_MAX ||
+        image->height > IM_VF_IPU_HEIGHT_MAX) {
         return IM_VF_ERR_INVALID_ARG;
     }
     crop = (im_vf_rect_t){0, 0, image->width, image->height};
@@ -168,7 +175,7 @@ static int im_vf_ipu_normalize(const im_vf_display_layer_cfg_t *layer,
 static bool im_vf_ipu_dma_valid(const im_vf_image_t *image)
 {
     if (image->width < 4U || image->height < 4U ||
-        image->width > 1280U || image->height > 1280U ||
+        image->width > IM_VF_IPU_WIDTH_MAX || image->height > IM_VF_IPU_HEIGHT_MAX ||
         ((uintptr_t)image->vaddr[0] & 7U) ||
         (image->stride[0] & 7U) || image->stride[0] <
         im_vf_img_default_stride(image->format, image->width)) {
@@ -262,7 +269,7 @@ static int im_vf_ipu_stage_video(im_vf_ipu_view_t *video,
         fmt != IM_VF_FMT_NV21 && fmt != IM_VF_FMT_ARGB8888)) {
         return IM_VF_ERR_NOT_SUPPORTED;
     }
-    if (bytes == 0U || width > 1280U || height > 1280U) {
+    if (bytes == 0U || width > IM_VF_IPU_WIDTH_MAX) {
         return IM_VF_ERR_INVALID_ARG;
     }
     if (target->vaddr[0] == NULL || target->data_size != bytes ||
@@ -351,7 +358,7 @@ static int try_prepare_nv12_region_plan(const im_vf_display_cfg_t *display_confi
     uint8_t layer_index;
     if (video_layer_index < 0 || display_config->grey_display ||
         !display_config->lcd_size.w || !display_config->lcd_size.h ||
-        display_config->lcd_size.w > 1280U || display_config->lcd_size.h > 1280U ||
+        display_config->lcd_size.w > IM_VF_IPU_WIDTH_MAX ||
         ((display_config->lcd_size.w | display_config->lcd_size.h) & 1U))
         return IM_VF_ERR_NOT_SUPPORTED;
     video_view = &layer_views[video_layer_index];

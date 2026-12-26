@@ -12,6 +12,7 @@
 #include "hal_cpm_pm.h"
 #include "im_check.h"
 #include "im_config.h"
+#include "im_log.h"
 #include "im_time.h"
 
 #if defined(CONFIG_BUILD_CORE_V0)
@@ -27,27 +28,7 @@
 #endif
 #define HAL_PM_HP_RESUME_DELAY_MS 10U
 #define HAL_PM_MEMCTRL_SETTLE_CYCLES 100U
-#define HAL_PM_LIGHT_SLEEP_WAKE_CYCLES 100000U
 #define HAL_PM_LIGHT_PD_CONTEXT_MAGIC 0x4C504443U /* 'LPDC' */
-
-/*
- * Selects how the LP-domain clocks (AON_ROSCC.LPCLKSEL / RTCLKSEL) are moved
- * to ROSC2 before entering LIGHT_SLEEP (LIGHT_NOR / LIGHT_SLEEP-PD).
- *
- * Applies to both V0- and V1-controlled LIGHT-NOR/LIGHT-PD entry and exit
- * flows. Both cores use the same selection; only the surrounding AON sleep
- * request and cross-core wake sequencing differ between the cores.
- *
- * Defined (default) -- hardware auto switch: set LPCLK_SEL_auto_en (bit28) and
- *     let the AON state machine move the clocks to ROSC2 when LIGHT_SLEEP is
- *     asserted and back on exit;
- *
- * Undefined (comment out the #define below) -- software switch: keep auto_en at
- *     its power-on default of 0 and have software write LPCLKSEL / RTCLKSEL to
- *     ROSC2 on entry and back to the CPM-divided source on exit.
- *
- */
-#define HAL_PM_LPCLK_SEL_AUTO_EN
 
 static bool s_hal_pm_initialized;
 
@@ -165,16 +146,18 @@ static error_code_t hal_pm_wait_active(uint32_t timeout_ms)
 
 #endif
 
-static error_code_t hal_pm_switch_lp_to_rosc2(void)
+/*
+ * All LPCLK/RTCLK changes go through these helpers. The V0 caller must park
+ * the peer core with only CCU host-notify and the systick timer able to wake
+ * it. The AON automatic source switch cannot provide this guarantee, and the
+ * PM/AON HAL deliberately leaves unrelated PLIC sources and pendings alone.
+ */
+error_code_t hal_pm_set_clk_source(bool to_cpm)
 {
-    return hal_aon_set_lp_rtclk_sources(AON_LPCLK_SRC_ROSC2,
-                                        AON_RTCLK_SRC_ROSC2_DIV512);
-}
-
-static error_code_t hal_pm_switch_lp_to_cpm(void)
-{
-    return hal_aon_set_lp_rtclk_sources(AON_LPCLK_SRC_CPM,
-                                        AON_RTCLK_SRC_EXCLK_DIV512);
+    return hal_aon_set_lp_rtclk_sources(
+        to_cpm ? AON_LPCLK_SRC_CPM : AON_LPCLK_SRC_ROSC2,
+        to_cpm ? AON_RTCLK_SRC_EXCLK_DIV512 :
+                 AON_RTCLK_SRC_ROSC2_DIV512);
 }
 
 static void hal_pm_save_instruction_state(hal_pm_instruction_context_t *context)
@@ -282,12 +265,12 @@ static error_code_t hal_pm_deep_enter(bool hibernate)
 
     ret = hal_aon_set_mode(hibernate ? HAL_AON_MODE_HIBERNATE :
                            HAL_AON_MODE_DEEP,
-                           HAL_AON_FLAG_CLOCK_SWITCH_TO_CPM);
+                           HAL_AON_FLAG_CLOCK_KEEP_CURRENT);
     if (ret != IM_OK) {
         return ret;
     }
 
-    ret = hal_pm_switch_lp_to_rosc2();
+    ret = hal_pm_set_clk_source(false);
     if (ret != IM_OK) {
         goto fail;
     }
@@ -316,7 +299,7 @@ fail_isolation:
         (void)hal_aon_disable_hp_lp_isolation();
     }
 fail_clock:
-    (void)hal_pm_switch_lp_to_cpm();
+    (void)hal_pm_set_clk_source(true);
 fail:
     (void)hal_aon_set_mode(HAL_AON_MODE_ACTIVE,
                            HAL_AON_FLAG_CLOCK_SWITCH_TO_CPM);
@@ -337,6 +320,10 @@ static error_code_t hal_pm_deep_exit(void)
         return ret;
     }
     ret = hal_aon_deassert_hp_reset();
+    if (ret != IM_OK) {
+        return ret;
+    }
+    ret = hal_pm_set_clk_source(true);
     if (ret != IM_OK) {
         return ret;
     }
@@ -403,6 +390,7 @@ error_code_t hal_pm_get_capabilities(hal_pm_capabilities_t *capabilities_out)
      * powered-down HP domain cannot fetch instructions or metadata from
      * PSRAM. */
     capabilities_out->supported_mode_mask =
+        HAL_PM_MODE_MASK_IDLE |
         HAL_PM_MODE_MASK_LIGHT_NOR |
         HAL_PM_MODE_MASK_LIGHT_PD |
         HAL_PM_MODE_MASK_RETENTION |
@@ -426,7 +414,7 @@ static error_code_t hal_pm_enter_idle(const hal_pm_request_config_t *cfg)
         return IM_ERR_NOT_READY;
     }
 
-#if defined(CONFIG_BUILD_CORE_V1)
+#if defined(CONFIG_BUILD_CORE_V1) || defined(CONFIG_BUILD_CORE_V0)
     error_code_t ret;
 
     hal_pm_save_instruction_state(&s_idle_context);
@@ -454,7 +442,7 @@ static error_code_t hal_pm_exit_idle(const hal_pm_request_config_t *cfg)
         return IM_ERR_NOT_READY;
     }
 
-#if defined(CONFIG_BUILD_CORE_V1)
+#if defined(CONFIG_BUILD_CORE_V1) || defined(CONFIG_BUILD_CORE_V0)
     if (s_idle_context.valid) {
         error_code_t ret = hal_pm_restore_instruction_state(&s_idle_context);
 
@@ -502,11 +490,7 @@ static error_code_t hal_pm_enter_light_nor(const hal_pm_request_config_t *cfg)
     if (ret != IM_OK) {
         return ret;
     }
-#ifdef HAL_PM_LPCLK_SEL_AUTO_EN
-    ret = hal_aon_set_lpclk_auto_select(true);
-#else
-    ret = hal_pm_switch_lp_to_rosc2();
-#endif
+    ret = hal_pm_set_clk_source(false);
     if (ret != IM_OK) {
         return ret;
     }
@@ -534,11 +518,7 @@ static error_code_t hal_pm_exit_light_nor(const hal_pm_request_config_t *cfg)
     }
     sys_time_delay_ms(3U);
 #endif
-#ifdef HAL_PM_LPCLK_SEL_AUTO_EN
-    ret = hal_aon_set_lpclk_auto_select(false);
-#else
-    ret = hal_pm_switch_lp_to_cpm();
-#endif
+    ret = hal_pm_set_clk_source(true);
     if (ret != IM_OK) {
         return ret;
     }
@@ -593,14 +573,6 @@ static error_code_t hal_pm_enter_light_pd(const hal_pm_request_config_t *cfg)
         return ret;
     }
     hal_pm_power_down_light_pd_memory();
-#ifdef HAL_PM_LPCLK_SEL_AUTO_EN
-    /* Configure automatic LP-clock switching before powering down TNPU.
-     * The actual switch is triggered by the LIGHT_SLEEP-PD state machine. */
-    ret = hal_aon_set_lpclk_auto_select(true);
-    if (ret != IM_OK) {
-        return ret;
-    }
-#endif
     ret = hal_cpm_pm_enable_tnpu_power_down();
     if (ret != IM_OK) {
         return ret;
@@ -609,14 +581,11 @@ static error_code_t hal_pm_enter_light_pd(const hal_pm_request_config_t *cfg)
     if (ret != IM_OK) {
         return ret;
     }
-#ifndef HAL_PM_LPCLK_SEL_AUTO_EN
-    /* In software mode, switch LP/RT clocks only after TNPU has
-     * entered power-down. */
-    ret = hal_pm_switch_lp_to_rosc2();
+    /* Switch LP/RT clocks only after TNPU has powered down. */
+    ret = hal_pm_set_clk_source(false);
     if (ret != IM_OK) {
         return ret;
     }
-#endif
 #if defined(CONFIG_BUILD_CORE_V0)
     return hal_aon_enter_light_sleep();
 #else
@@ -648,15 +617,9 @@ static error_code_t hal_pm_exit_light_pd(const hal_pm_request_config_t *cfg)
     if (ret != IM_OK) {
         return ret;
     }
-    hal_pm_delay_cycles(HAL_PM_LIGHT_SLEEP_WAKE_CYCLES);
+    sys_time_delay_ms(3U);
 #endif
-    /* Undo the LP/RT clock switch made on entry: clear auto_en in hardware
-     * mode, or put the CPM source back in software mode. */
-#ifdef HAL_PM_LPCLK_SEL_AUTO_EN
-    ret = hal_aon_set_lpclk_auto_select(false);
-#else
-    ret = hal_pm_switch_lp_to_cpm();
-#endif
+    ret = hal_pm_set_clk_source(true);
     if (ret != IM_OK) {
         return ret;
     }
@@ -717,12 +680,14 @@ static error_code_t hal_pm_enter_retention(const hal_pm_request_config_t *cfg)
 
 #if defined(CONFIG_BUILD_CORE_V0)
     error_code_t ret;
-    bool retention_enabled = false;
-    bool psram_half_sleep = false;
-    bool isolation_enabled = false;
-    bool hp_reset_asserted = false;
 
     v1_retention_ctx_save();
+    ret = hal_aon_set_software_control(
+        HAL_AON_RESUME_ENTRY_RETENTION,
+        (uint32_t)(uintptr_t)v1_retention_psram_enter_half_sleep);
+    if (ret != IM_OK) {
+        return ret;
+    }
     {
         uint32_t timeout = 1000000U;
 
@@ -736,72 +701,52 @@ static error_code_t hal_pm_enter_retention(const hal_pm_request_config_t *cfg)
             return IM_ERR_TIMEOUT;
         }
     }
-
-    /* 3.4.7 step (2): the PSRAM controller and particle must already be in
-     * Half-sleep before AON_RETENTION removes HP power. */
-    if (!v1_retention_psram_enter_half_sleep()) {
-        (void)hal_aon_set_mode(HAL_AON_MODE_ACTIVE,
-                               HAL_AON_FLAG_CLOCK_SWITCH_TO_CPM);
-        return IM_ERR_TIMEOUT;
-    }
-    psram_half_sleep = true;
-
-    ret = hal_aon_set_mode(HAL_AON_MODE_RETENTION,
-                           HAL_AON_FLAG_CLOCK_SWITCH_TO_CPM);
+    /* V1 switches LP/RT clocks while V0 is parked, then consumes the helper
+     * pointer in SWC1 and clears it after requesting PSRAM half-sleep. */
+    ret = hal_pm_set_clk_source(false);
     if (ret != IM_OK) {
-        goto fail;
+        return ret;
     }
+    {
+        uint32_t helper = 1U;
+        uint32_t timeout = 1000000U;
+
+        while ((timeout-- != 0U) &&
+               ((hal_aon_get_software_control(
+                     HAL_AON_RESUME_ENTRY_RETENTION, &helper) != IM_OK) ||
+                (helper != 0U))) {
+            __asm__ volatile ("nop");
+        }
+        if (helper != 0U) {
+            return IM_ERR_TIMEOUT;
+        }
+    }
+    ret = hal_aon_set_resume_entry(
+        HAL_AON_RESUME_ENTRY_RETENTION,
+        (uint32_t)(uintptr_t)v1_retention_stub_entry);
+    if (ret != IM_OK) {
+        return ret;
+    }
+    hal_aon_set_mode(HAL_AON_MODE_RETENTION,
+                     HAL_AON_FLAG_CLOCK_SWITCH_TO_CPM);
+
     ret = hal_aon_enter_retention();
     if (ret != IM_OK) {
-        goto fail;
-    }
-    retention_enabled = true;
-    ret = hal_aon_set_resume_entry(HAL_AON_RESUME_ENTRY_RETENTION,
-                                   (uint32_t)(uintptr_t)v1_retention_stub_entry);
-    if (ret != IM_OK) {
-        goto fail_retention;
-    }
-    ret = hal_pm_switch_lp_to_rosc2();
-    if (ret != IM_OK) {
-        goto fail_retention;
+        return ret;
     }
     ret = hal_aon_enable_hp_lp_isolation();
     if (ret != IM_OK) {
-        goto fail_clock;
+        return ret;
     }
-    isolation_enabled = true;
     ret = hal_aon_assert_hp_reset();
     if (ret != IM_OK) {
-        goto fail_isolation;
+        return ret;
     }
-    hp_reset_asserted = true;
     ret = hal_aon_request_hp_power_down();
     if (ret != IM_OK) {
-        goto fail_reset;
+        return ret;
     }
     return IM_OK;
-
-fail_reset:
-    if (hp_reset_asserted) {
-        (void)hal_aon_deassert_hp_reset();
-    }
-fail_isolation:
-    if (isolation_enabled) {
-        (void)hal_aon_disable_hp_lp_isolation();
-    }
-fail_clock:
-    (void)hal_pm_switch_lp_to_cpm();
-fail_retention:
-    if (retention_enabled) {
-        (void)hal_aon_exit_retention();
-    }
-fail:
-    if (psram_half_sleep) {
-        (void)v1_retention_psram_exit_half_sleep();
-    }
-    (void)hal_aon_set_mode(HAL_AON_MODE_ACTIVE,
-                           HAL_AON_FLAG_CLOCK_SWITCH_TO_CPM);
-    return ret;
 #else
     return IM_ERR_UNSUPPORTED;
 #endif
@@ -831,8 +776,15 @@ static error_code_t hal_pm_exit_retention(const hal_pm_request_config_t *cfg)
     if (ret != IM_OK) {
         return ret;
     }
-    /* The retained stub publishes RESUME after PSRAM restoration and waits
-     * for the controller to acknowledge ACTIVE before restoring V1 context. */
+
+    /*
+     * V1 has restored PSRAM and is running from its saved context. V0 parks
+     * in WFI while V1 performs the ROSCC write back to CPM.
+     */
+    ret = hal_pm_set_clk_source(true);
+    if (ret != IM_OK) {
+        return ret;
+    }
     ret = hal_pm_wait_handshake(HAL_AON_PM_HANDSHAKE_RESUME, 5000U);
     if (ret != IM_OK) {
         return ret;

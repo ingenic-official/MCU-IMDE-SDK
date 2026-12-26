@@ -1,5 +1,6 @@
 # 独立蓝牙测试 Demo
 
+[English](README.en.md) | 中文
 本目录是完整交付包中的纯应用部分，包含统一音频建链、扫描、Classic 配对、A2DP/AVRCP、GATT 示例和 shell/日志存储应用代码。默认使用旁边 `../swtbt_sdk` 中的配套SDK，也可通过 `BTSTACK_SDK_ROOT` 指定其他位置；SDK 的 `lib/libbtstack_swt.a` 和头文件保持配套使用。
 
 ## 运行流程与接口文档

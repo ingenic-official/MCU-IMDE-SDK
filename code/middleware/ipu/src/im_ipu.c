@@ -25,8 +25,6 @@ typedef struct {
 } im_ipu_dbuf_addr_t;
 
 typedef struct {
-    uint8_t *storage;
-    uint32_t slot_size;
     im_ipu_dbuf_addr_t slot[2];
 } im_ipu_dbuf_image_t;
 
@@ -47,8 +45,7 @@ struct im_ipu {
     uint32_t bound_uv_stride;
     uint32_t bound_ch0_y_stride;
     uint32_t bound_ch0_uv_stride;
-    /* Continuous mode alternates two logical slots for each input image.
-     * storage is used only when the input is copied instead of caller-owned. */
+    /* Continuous mode alternates two input banks holding caller addresses. */
     struct im_ipu_continuous_dbuf_state {
         bool active;
         uint32_t current_slot;
@@ -65,8 +62,6 @@ static error_code_t im_ipu_irq_open(void);
 static void im_ipu_dbuf_slot_addr(const struct im_ipu *ipu, uint32_t slot, uint32_t *bg_y,
                                   uint32_t *bg_uv, uint32_t *ch0_y, uint32_t *ch0_uv);
 static void im_ipu_dbuf_fill_slot(struct im_ipu *ipu, uint32_t slot);
-static error_code_t im_ipu_dbuf_point(struct im_ipu *ipu, uint32_t slot);
-static error_code_t im_ipu_dbuf_publish_caller(struct im_ipu *ipu, uint32_t slot);
 
 static struct im_ipu *im_ipu_resolve(const im_ipu_t *handle)
 {
@@ -737,37 +732,20 @@ static error_code_t im_ipu_irq_open(void)
     return ret;
 }
 
-/* Continuous-mode double buffer to avoid tearing: a single free-running
- * buffer makes the IPU re-read the same memory every frame, so a write
- * spanning a read period tears. Each image gets two middleware-owned slots;
- * submits fill the idle one and re-point the address, which the hardware
- * samples at the next frame boundary (xx_RY already enabled).
- */
-
 static bool im_ipu_dbuf_supported(const struct im_ipu *ipu)
 {
     return ipu->config.refresh == IM_IPU_REFRESH_CONTINUOUS;
 }
 
-/* Compute the total size of one filled slot from the caller strides. */
-static void im_ipu_dbuf_sizes(const struct im_ipu *ipu, const im_ipu_frame_t *frame,
-                              uint32_t *bg_slot, uint32_t *ch0_slot)
+static uint32_t im_ipu_dbuf_bg_size(const struct im_ipu *ipu, const im_ipu_frame_t *frame)
 {
     const im_ipu_config_t *config = &ipu->config;
+    uint32_t size = frame->background.y.stride_bytes * config->background.height;
 
-    *bg_slot = frame->background.y.stride_bytes * config->background.height;
     if (config->background.format == IM_IPU_FORMAT_NV12) {
-        *bg_slot += frame->background.uv.stride_bytes * ((config->background.height + 1U) / 2U);
+        size += frame->background.uv.stride_bytes * ((config->background.height + 1U) / 2U);
     }
-
-    *ch0_slot = 0U;
-    if ((config->mode == IM_IPU_MODE_OSD) && config->channel0.enable) {
-        *ch0_slot = frame->channel0.y.stride_bytes * config->channel0.image.height;
-        if (im_ipu_format_is_planar(config->channel0.image.format)) {
-            *ch0_slot +=
-                frame->channel0.uv.stride_bytes * ((config->channel0.image.height + 1U) / 2U);
-        }
-    }
+    return size;
 }
 
 /* Return the four plane addresses of a slot. */
@@ -780,145 +758,70 @@ static void im_ipu_dbuf_slot_addr(const struct im_ipu *ipu, uint32_t slot, uint3
     *ch0_uv = ipu->continuous_dbuf.ch0.slot[slot].uv;
 }
 
-/* Copy the caller content into a slot and clean cache back to DRAM. */
+/* Both routes borrow the caller's input until the IPU is done reading it. */
 static void im_ipu_dbuf_fill_slot(struct im_ipu *ipu, uint32_t slot)
 {
     const im_ipu_config_t *config = &ipu->config;
     const im_ipu_frame_t *src     = ipu->continuous_dbuf.src;
-    uint8_t *bg = NULL;
-    uint8_t *ch0 = NULL;
-    uint32_t bg_y_size;
-    uint32_t ch0_y_size;
+    const bool ch0_used = config->channel0.enable &&
+                         ((config->mode == IM_IPU_MODE_OSD) ||
+                          (config->route == IM_IPU_ROUTE_DPU));
 
     if (src == NULL) {
         return;
     }
-    bg_y_size = src->background.y.stride_bytes * config->background.height;
-    if (ipu->continuous_dbuf.bg.storage != NULL) {
-        bg = ipu->continuous_dbuf.bg.storage +
-             ((size_t)slot * ipu->continuous_dbuf.bg.slot_size);
-        ipu->continuous_dbuf.bg.slot[slot].y = (uint32_t)(uintptr_t)bg;
-        ipu->continuous_dbuf.bg.slot[slot].uv =
-            (config->background.format == IM_IPU_FORMAT_NV12)
-                ? (uint32_t)(uintptr_t)(bg + bg_y_size)
-                : 0U;
-    }
-
-    ch0_y_size = src->channel0.y.stride_bytes * config->channel0.image.height;
-    if (ipu->continuous_dbuf.ch0.storage != NULL) {
-        ch0 = ipu->continuous_dbuf.ch0.storage +
-              ((size_t)slot * ipu->continuous_dbuf.ch0.slot_size);
-        ipu->continuous_dbuf.ch0.slot[slot].y = (uint32_t)(uintptr_t)ch0;
-        ipu->continuous_dbuf.ch0.slot[slot].uv =
-            im_ipu_format_is_planar(config->channel0.image.format)
-                ? (uint32_t)(uintptr_t)(ch0 + ch0_y_size)
-                : 0U;
-    }
-
-    if (config->route == IM_IPU_ROUTE_DPU) {
-        ipu->continuous_dbuf.bg.slot[slot].y =
-            (uint32_t)(uintptr_t)src->background.y.addr;
-        ipu->continuous_dbuf.bg.slot[slot].uv =
-            (config->background.format == IM_IPU_FORMAT_NV12)
-                ? (uint32_t)(uintptr_t)src->background.uv.addr
-                : 0U;
-        ipu->continuous_dbuf.ch0.slot[slot].y =
-            config->channel0.enable ? (uint32_t)(uintptr_t)src->channel0.y.addr : 0U;
-        ipu->continuous_dbuf.ch0.slot[slot].uv =
-            (config->channel0.enable &&
-             im_ipu_format_is_planar(config->channel0.image.format))
-                ? (uint32_t)(uintptr_t)src->channel0.uv.addr
-                : 0U;
-        return;
-    }
-
-    memcpy(bg, src->background.y.addr, bg_y_size);
-    if (config->background.format == IM_IPU_FORMAT_NV12) {
-        memcpy(bg + bg_y_size, src->background.uv.addr,
-               ipu->continuous_dbuf.bg.slot_size - bg_y_size);
-    }
-    sys_cache_data_clean_by_addr(bg, ipu->continuous_dbuf.bg.slot_size);
-
-    if (ch0 != NULL) {
-        memcpy(ch0, src->channel0.y.addr, ch0_y_size);
-        if (im_ipu_format_is_planar(config->channel0.image.format)) {
-            memcpy(ch0 + ch0_y_size, src->channel0.uv.addr,
-                   ipu->continuous_dbuf.ch0.slot_size - ch0_y_size);
-        }
-        sys_cache_data_clean_by_addr(ch0, ipu->continuous_dbuf.ch0.slot_size);
-    }
+    ipu->continuous_dbuf.bg.slot[slot].y = (uint32_t)(uintptr_t)src->background.y.addr;
+    ipu->continuous_dbuf.bg.slot[slot].uv =
+        (config->background.format == IM_IPU_FORMAT_NV12)
+            ? (uint32_t)(uintptr_t)src->background.uv.addr
+            : 0U;
+    ipu->continuous_dbuf.ch0.slot[slot].y =
+        ch0_used ? (uint32_t)(uintptr_t)src->channel0.y.addr : 0U;
+    ipu->continuous_dbuf.ch0.slot[slot].uv =
+        (ch0_used && im_ipu_format_is_planar(config->channel0.image.format))
+            ? (uint32_t)(uintptr_t)src->channel0.uv.addr
+            : 0U;
 }
 
-/* Point the hardware input at a slot (takes effect at the next frame). */
-static error_code_t im_ipu_dbuf_point(struct im_ipu *ipu, uint32_t slot)
-{
-    hal_ipu_frame_addr_t addr;
-
-    memset(&addr, 0, sizeof(addr));
-    im_ipu_dbuf_slot_addr(ipu, slot, &addr.y_addr, &addr.uv_addr, &addr.ch0_y_addr,
-                          &addr.ch0_uv_addr);
-    return hal_ipu_update_frame(hal_ipu_get_instance(), slot, &addr);
-}
-
-static error_code_t im_ipu_dbuf_publish_caller(struct im_ipu *ipu, uint32_t slot)
-{
-    hal_ipu_frame_addr_t addr;
-
-    memset(&addr, 0, sizeof(addr));
-    im_ipu_dbuf_slot_addr(ipu, slot, &addr.y_addr, &addr.uv_addr, &addr.ch0_y_addr,
-                          &addr.ch0_uv_addr);
-    return hal_ipu_update_frame(hal_ipu_get_instance(), 0U, &addr);
-}
-
+/* Publish the next input bank without stopping either continuous output route. */
 static error_code_t im_ipu_dbuf_publish(struct im_ipu *ipu, uint32_t slot)
 {
-    if (ipu->config.route == IM_IPU_ROUTE_DPU) {
-        return im_ipu_dbuf_publish_caller(ipu, slot);
+    ipu_regs_t *ipux = hal_ipu_get_instance();
+    hal_ipu_frame_addr_t addr;
+    error_code_t ret;
+    const uint32_t ready_bits = (slot == 0U)
+        ? (IPU_BUFF_STATE_BK_BUFF0_STATE_MASK | IPU_BUFF_STATE_CH0_BUFF0_STATE_MASK)
+        : (IPU_BUFF_STATE_BK_BUFF1_STATE_MASK | IPU_BUFF_STATE_CH0_BUFF1_STATE_MASK);
+
+    memset(&addr, 0, sizeof(addr));
+    im_ipu_dbuf_slot_addr(ipu, slot, &addr.y_addr, &addr.uv_addr, &addr.ch0_y_addr,
+                          &addr.ch0_uv_addr);
+    ret = hal_ipu_update_frame(ipux, slot, &addr);
+    if (ret != IM_OK) {
+        return ret;
     }
-    return im_ipu_dbuf_point(ipu, slot);
+
+    /* Address latching and bank selection are separate; keep one bank ready. */
+    ret = hal_ipu_buffer_ready_set(ipux, im_ipu_ready_mask_for_buf(slot));
+    if (ret != IM_OK) {
+        return ret;
+    }
+    if ((ipux->buffer_state & ready_bits) != ready_bits) {
+        return IM_ERR_IO;
+    }
+    return hal_ipu_buffer_ready_clear(ipux, im_ipu_ready_mask_for_buf(slot ^ 1U));
 }
 
 static void im_ipu_dbuf_release(struct im_ipu *ipu)
 {
-    if (ipu->continuous_dbuf.bg.storage != NULL) {
-        sys_cache_free(ipu->continuous_dbuf.bg.storage);
-        ipu->continuous_dbuf.bg.storage = NULL;
-    }
-    if (ipu->continuous_dbuf.ch0.storage != NULL) {
-        sys_cache_free(ipu->continuous_dbuf.ch0.storage);
-        ipu->continuous_dbuf.ch0.storage = NULL;
-    }
     memset(&ipu->continuous_dbuf, 0, sizeof(ipu->continuous_dbuf));
 }
 
-/* Allocate and pre-fill both slots so the first frames are not garbage. */
+/* Initialize both logical slots with the first caller frame's addresses. */
 static error_code_t im_ipu_dbuf_start(struct im_ipu *ipu, const im_ipu_frame_t *frame)
 {
-    uint32_t bg_slot;
-    uint32_t ch0_slot;
-
-    im_ipu_dbuf_sizes(ipu, frame, &bg_slot, &ch0_slot);
-    if (bg_slot == 0U) {
+    if (im_ipu_dbuf_bg_size(ipu, frame) == 0U) {
         return IM_ERR_INVALID_PARAM;
-    }
-
-    if (ipu->config.route != IM_IPU_ROUTE_DPU) {
-        ipu->continuous_dbuf.bg.storage =
-            (uint8_t *)sys_cache_aligned_malloc((size_t)bg_slot * 2U);
-        if (ipu->continuous_dbuf.bg.storage == NULL) {
-            return IM_ERR_NO_MEMORY;
-        }
-    }
-    ipu->continuous_dbuf.bg.slot_size = bg_slot;
-
-    if ((ipu->config.route != IM_IPU_ROUTE_DPU) && (ch0_slot != 0U)) {
-        ipu->continuous_dbuf.ch0.storage =
-            (uint8_t *)sys_cache_aligned_malloc((size_t)ch0_slot * 2U);
-        if (ipu->continuous_dbuf.ch0.storage == NULL) {
-            im_ipu_dbuf_release(ipu);
-            return IM_ERR_NO_MEMORY;
-        }
-        ipu->continuous_dbuf.ch0.slot_size = ch0_slot;
     }
 
     ipu->continuous_dbuf.src          = frame;
@@ -1013,7 +916,7 @@ static error_code_t im_ipu_submit_continuous(struct im_ipu *ipu, const im_ipu_fr
     hal_ipu_frame_addr_t addr;
     error_code_t ret;
 
-    /* Double buffer active: fill the idle slot with the caller content and
+    /* Double buffer active: fill the idle slot with the caller addresses and
      * re-point the hardware address, sampled at the next frame boundary. */
     if (ipu->continuous_dbuf.active) {
         const uint32_t next = ipu->continuous_dbuf.current_slot ^ 1U;

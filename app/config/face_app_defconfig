@@ -107,7 +107,7 @@ CONFIG_AIE_VECTOR_BITS=128
 # Firmware Packaging
 #
 CONFIG_FIRMWARE_PREPEND_SPL=y
-CONFIG_SPL_BIN_FILE="code/soc/g32s10/spl/g32s10-spl-sfcnand-efuse-792-uart0.bin"
+CONFIG_SPL_BIN_G32S10_SPL_SFCNAND_EFUSE_792_UART0=y
 # end of Firmware Packaging
 # end of SoC
 

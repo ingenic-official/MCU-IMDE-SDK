@@ -1,7 +1,8 @@
-# Ethernet Middleware Example
+# 以太网中间件示例
 
-This self-contained example demonstrates the board-to-middleware Ethernet
-startup flow:
+[English](README.en.md) | 中文
+
+本自包含示例演示板级到中间件的以太网启动流程：
 
 ```text
 net_eth_board_init()
@@ -10,24 +11,22 @@ im_net_eth_start()
     -> MAC, PHY, lwIP netif, and Ethernet worker startup
 ```
 
-The example owns its board bring-up in `main/board_mac.c`, so it builds
-without selecting a BSP board in `menuconfig`.
+示例在 `main/board_mac.c` 中自行完成板级启动，因此无需在 `menuconfig` 中选择 BSP 板卡即可构建。
 
-## Default board wiring
+## 默认板级接线
 
-`main/board_mac.c` uses the G32S107 EVB wiring:
+`main/board_mac.c` 使用 G32S107 EVB 接线：
 
-- MAC pads `PA22..PA31` muxed to function 0.
-- PHY supply switch `MAC_PWR` on `PD6`, active low.
-- PHY reset `MAC_RST` on `PD7`, active low.
-- SZ18201 PHY registered with auto address detection.
+- MAC 引脚 `PA22..PA31` 复用为 function 0。
+- PHY 电源开关 `MAC_PWR` 位于 `PD6`，低电平有效。
+- PHY 复位 `MAC_RST` 位于 `PD7`，低电平有效。
+- SZ18201 PHY 通过自动地址检测注册。
 
-For another board, adjust `s_net_eth_phy_power`, `s_net_eth_phy_reset`, and
-`s_net_eth_mac_pinmux[]` in `main/board_mac.c`.
+对于其他板卡，请修改 `main/board_mac.c` 中的 `s_net_eth_phy_power`、`s_net_eth_phy_reset` 和 `s_net_eth_mac_pinmux[]`。
 
-## Build
+## 构建
 
-Run these commands from the SDK project root:
+在 SDK 工程根目录执行：
 
 ```sh
 tools/imde/bin/imde use-defconfig code/middleware/net/example/eth/eth_example_defconfig
@@ -35,14 +34,11 @@ tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/net/example/eth configure
 tools/imde/bin/imde build
 ```
 
-`SDK_APP_DIR` selects this example's `main/main.c` instead of
-`main/core_v1/main.c`. Platform startup continues to use
-`main/core_v1/init.c`.
+`SDK_APP_DIR` 选择本示例的 `main/main.c` 而非 `main/core_v1/main.c`。平台启动继续使用 `main/core_v1/init.c`。
 
-## Return To The Default Application
+## 返回默认应用
 
-The build directory caches `SDK_APP_DIR`. Clear the selection and configure
-again before returning to `main/core_v1/main.c`:
+构建目录会缓存 `SDK_APP_DIR`。返回 `main/core_v1/main.c` 前请清除选择并重新配置：
 
 ```sh
 tools/imde/bin/imde -D SDK_APP_DIR= configure

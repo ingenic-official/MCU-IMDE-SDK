@@ -5,23 +5,32 @@
 #ifndef APP_BOARD_H
 #define APP_BOARD_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "im_config.h"
 #include "im_error.h"
 
-#if defined(CONFIG_MIDDLEWARE_FB) && defined(CONFIG_DEVICE_LCD_TFT050_V30A05T)
+#if defined(CONFIG_MIDDLEWARE_FB) && \
+    (defined(CONFIG_DEVICE_LCD_TFT050_V30A05T) || defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12))
 #include "lcd_panel.h"
 #endif
 #if defined(CONFIG_DEVICE_TOUCH_GT9XX) || defined(CONFIG_DEVICE_TOUCH_ST7102)
 #include "im_touch.h"
 #endif
 
+/* TF card mount point, named by the DFS block device: mscblk<controller>p<partition>. */
+#if defined(CONFIG_BOARD_G32S105_EVB)
+#define APP_BOARD_SD_MOUNT_POINT "/mscblk0p0"
+#else
+#define APP_BOARD_SD_MOUNT_POINT "/mscblk1p0"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#if defined(CONFIG_MIDDLEWARE_CAMERA) && defined(CONFIG_DEVICE_SENSOR_GC0308_DVP)
+#if defined(CONFIG_MIDDLEWARE_CAMERA)
 /**
  * @brief Register the GC0308 camera on one board socket.
  * @param camera_index Board camera socket index.
@@ -37,8 +46,8 @@ error_code_t app_board_camera_register(uint32_t camera_index);
  *
  * Starts the shared TNPU service when its middleware is enabled, starts SD
  * storage when MSC and DFS are enabled, registers the default
- * camera when GC0308 capture is enabled, and binds/registers the LCD when
- * TFT050 framebuffer support is enabled. Touch registration is explicit
+ * camera when GC0308 capture is enabled, and binds/registers the configured
+ * LCD. Touch registration is explicit
  * because its power rail must be enabled by the display owner first.
  *
  * @return IM_OK on success, or the LCD pin binding error.
@@ -62,13 +71,21 @@ error_code_t app_board_init(void);
  */
 void app_board_deinit(void);
 
-#if defined(CONFIG_MIDDLEWARE_FB) && defined(CONFIG_DEVICE_LCD_TFT050_V30A05T)
+#if defined(CONFIG_MIDDLEWARE_FB) && \
+    (defined(CONFIG_DEVICE_LCD_TFT050_V30A05T) || defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12))
 /**
  * @brief Get the board's LCD panel descriptor.
  * @return LCD panel descriptor; valid after app_board_init().
  */
 const lcd_panel_t *app_board_lcd_panel(void);
 #endif
+
+/* True if the configured board and panel support backlight control. */
+bool app_board_backlight_supported(void);
+
+/* Set brightness as 0..100. On/off-only hardware accepts 0 (off) and
+ * 100 (on) only. Returns IM_ERR_UNSUPPORTED if the request is unsupported. */
+error_code_t app_board_backlight_set_brightness(uint32_t brightness);
 
 #if defined(CONFIG_DEVICE_TOUCH_GT9XX) || defined(CONFIG_DEVICE_TOUCH_ST7102)
 /**

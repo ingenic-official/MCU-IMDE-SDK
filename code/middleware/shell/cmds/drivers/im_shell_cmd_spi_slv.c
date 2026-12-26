@@ -12,6 +12,7 @@
 #include "im_irq.h"
 #include "im_shell.h"
 #include "im_spi_slv.h"
+#include "os/os.h"
 #include "os/thread.h"
 
 #ifndef IM_SHELL_SPI_SLV_MAX_TRANSFER_SIZE
@@ -33,20 +34,28 @@ typedef struct {
     im_spi_slv_instance_t instance;
     uint32_t irq_id;
     im_spi_slv_t dev;
-    thread_ptr_t worker;
     uint8_t tx_data[IM_SHELL_SPI_SLV_MAX_TRANSFER_SIZE];
     uint8_t rx_data[IM_SHELL_SPI_SLV_MAX_TRANSFER_SIZE];
     size_t tx_count;
     size_t rx_count;
     size_t frame_count;
-    volatile bool busy;
+    bool busy;
+    bool worker_ready;
 } im_shell_spi_slv_context_t;
+
+static void im_shell_spi_slv_release(im_shell_spi_slv_context_t *context)
+{
+    os_enter_critical();
+    context->busy = false;
+    os_exit_critical();
+}
 
 static im_shell_spi_slv_context_t s_shell_spi_slv_contexts[] = {
     {
         .name = "SPI_SLV0",
         .instance = IM_SPI_SLV_INSTANCE_0,
-        .irq_id = (uint32_t)IRQ_SSLV0,
+        .irq_id = (uint32_t)
+            IRQ_SSLV0,
     },
     {
         .name = "SPI_SLV1",
@@ -224,6 +233,18 @@ static void im_shell_spi_slv_worker(void *data)
     im_shell_spi_slv_context_t *context = (im_shell_spi_slv_context_t *)data;
     error_code_t deinit_ret;
     error_code_t ret;
+    bool ready;
+
+    /* The creator must finish os_thread_create before this task can detach. */
+    do {
+        os_enter_critical();
+        ready = context->worker_ready;
+        os_exit_critical();
+        if (!ready) {
+            os_msleep(1U);
+        }
+    } while (!ready);
+    (void)os_thread_detach(NULL);
 
     ret = im_spi_slv_wait(&context->dev, IM_SHELL_SPI_SLV_TIMEOUT_MS);
     if (ret == IM_OK) {
@@ -244,8 +265,7 @@ static void im_shell_spi_slv_worker(void *data)
                         context->name, (int)deinit_ret);
     }
 
-    context->worker = NULL;
-    context->busy = false;
+    im_shell_spi_slv_release(context);
     os_thread_delete(NULL);
 }
 
@@ -260,7 +280,7 @@ static void im_shell_spi_slv_print_help(void)
     im_shell_printf("       RX_COUNT: RX0 through RX64\r\n");
     im_shell_printf("       TX_DATA: optional hexadecimal bytes, at most 64 bytes\r\n");
     im_shell_printf("       INSTANCE and parameter prefixes are case-insensitive\r\n");
-    im_shell_printf("example: spi_slv_read_write SPI_SLV1 TX0 RX0 PHA0 POL0 RX2 0x10 0x20\r\n");
+    im_shell_printf("example: spi_slv_read_write SPI_SLV0 TX0 RX0 PHA0 POL0 RX2 0x10 0x20\r\n");
     im_shell_printf("note:    run this command before the SPI master command supplies CS and SCLK\r\n");
 }
 
@@ -269,6 +289,8 @@ static int im_shell_spi_slv_read_write_handler(int argc,
                                                void *user_ctx)
 {
     im_shell_spi_slv_context_t *context;
+    thread_ptr_t worker;
+    bool busy;
     im_spi_slv_config_t config;
     im_spi_slv_transfer_t transfer;
     uint8_t parsed_tx[IM_SHELL_SPI_SLV_MAX_TRANSFER_SIZE];
@@ -339,12 +361,17 @@ static int im_shell_spi_slv_read_write_handler(int argc,
     }
 
     context = &s_shell_spi_slv_contexts[context_index];
-    if (context->busy) {
+    os_enter_critical();
+    busy = context->busy;
+    if (!busy) {
+        context->busy = true;
+        context->worker_ready = false;
+    }
+    os_exit_critical();
+    if (busy) {
         im_shell_printf("spi_slv_read_write: %s is busy\r\n", context->name);
         return -1;
     }
-    context->busy = true;
-
     (void)memset(context->tx_data, 0, sizeof(context->tx_data));
     (void)memset(context->rx_data, 0, sizeof(context->rx_data));
     if (tx_count != 0U) {
@@ -374,7 +401,7 @@ static int im_shell_spi_slv_read_write_handler(int argc,
     if (ret != IM_OK) {
         im_shell_printf("spi_slv_read_write: %s init failed ret=%d\r\n",
                         context->name, (int)ret);
-        context->busy = false;
+        im_shell_spi_slv_release(context);
         return -1;
     }
 
@@ -390,24 +417,27 @@ static int im_shell_spi_slv_read_write_handler(int argc,
             im_shell_printf("spi_slv_read_write: %s cleanup failed ret=%d\r\n",
                             context->name, (int)cleanup_ret);
         }
-        context->busy = false;
+        im_shell_spi_slv_release(context);
         return -1;
     }
 
-    context->worker = os_thread_create("shell-spi-slv",
-                                    IM_SHELL_SPI_SLV_THREAD_STACK_SIZE,
-                                    im_shell_spi_slv_worker,
-                                    context);
-    if (context->worker == NULL) {
+    worker = os_thread_create("shell-spi-slv",
+                              IM_SHELL_SPI_SLV_THREAD_STACK_SIZE,
+                              im_shell_spi_slv_worker,
+                              context);
+    if (worker == NULL) {
         im_shell_printf("spi_slv_read_write: worker creation failed\r\n");
         (void)im_spi_slv_abort(&context->dev);
         (void)im_spi_slv_deinit(&context->dev);
-        context->busy = false;
+        im_shell_spi_slv_release(context);
         return -1;
     }
 
     im_shell_printf("spi_slv_read_write: %s armed, waiting for %u master frames\r\n",
                     context->name, (unsigned int)context->frame_count);
+    os_enter_critical();
+    context->worker_ready = true;
+    os_exit_critical();
     return 0;
 }
 

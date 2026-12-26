@@ -2,16 +2,13 @@
 #include "im_config.h"
 #include "im_irq.h"
 #include "im_log.h"
-#if !defined(CONFIG_G32S10_V0_RUN_IN_SRAM_ONLY)
 #include "stacktrace.h"
-#endif
 
 #include "portcontext.h"
 
 static void risc_v_exception_fatal(const char *reason,
                                    const portcontext_frame_t *context_frame)
 {
-#if !defined(CONFIG_G32S10_V0_RUN_IN_SRAM_ONLY)
     IM_LOGE("%s mcause=0x%08x mepc=0x%08x mtval=0x%08x",
             reason,
             (unsigned int)context_frame->caller.mcause,
@@ -21,15 +18,6 @@ static void risc_v_exception_fatal(const char *reason,
     stacktrace_dump_context((uintptr_t)context_frame->debug.original_sp,
                             (uintptr_t)context_frame->caller.mepc,
                             (uintptr_t)context_frame->caller.ra);
-#else
-    /*
-     * SRAM-only V0 cannot afford the newlib formatting and stacktrace
-     * dependencies. Preserve the trap state in registers only; a fatal
-     * exception stops the V0 image with interrupts disabled.
-     */
-    (void)reason;
-    (void)context_frame;
-#endif
 
     csr_clear_bits(CSR_MSTATUS, CSR_MSTATUS_MIE);
     for (;;) {

@@ -4,7 +4,6 @@
 
 #include <im_config.h>
 #include <im_camera_vic.h>
-#include <sensor_gc0308.h>
 #include <board_camera.h>
 
 #include "im_log.h"
@@ -87,13 +86,13 @@ error_code_t im_vf_example_camera_register(uint32_t camera_id)
     if (camera_detect(camera_id) != NULL) {
         return IM_OK;
     }
-    ret = gc0308_dvp_get_sensor_ops(camera_id, &sensor_ops);
+    ret = board_camera_get_sensor_ops(camera_id, &sensor_ops);
     if (ret != IM_OK) {
         IM_LOGE("imvf example: sensor ops failed camera=%lu ret=%d",
                 (unsigned long)camera_id, (int)ret);
         return ret;
     }
-    ret = board_camera_gc0308_configure(camera_id, &port_config);
+    ret = board_camera_configure(camera_id, &port_config);
     if (ret != IM_OK) {
         IM_LOGE("imvf example: board camera configure failed ret=%d",
                 (int)ret);

@@ -264,7 +264,7 @@ void silk_noise_shape_analysis_FLP(
         /* Convert correlations to prediction coefficients, and compute residual energy */
         nrg = silk_schur_FLP( rc, auto_corr, psEnc->sCmn.shapingLPCOrder );
         silk_k2a_FLP( &psEncCtrl->AR[ k * MAX_SHAPE_LPC_ORDER ], rc, psEnc->sCmn.shapingLPCOrder );
-        psEncCtrl->Gains[ k ] = ( silk_float )sqrt( nrg );
+        psEncCtrl->Gains[ k ] = ( silk_float )silk_accum_sqrt( nrg );
 
         if( psEnc->sCmn.warping_Q16 > 0 ) {
             /* Adjust gain for warping */
@@ -287,8 +287,8 @@ void silk_noise_shape_analysis_FLP(
     /* Gain tweaking */
     /*****************/
     /* Increase gains during low speech activity */
-    gain_mult = (silk_float)pow( 2.0f, -0.16f * SNR_adj_dB );
-    gain_add  = (silk_float)pow( 2.0f,  0.16f * MIN_QGAIN_DB );
+    gain_mult = (silk_float)silk_accum_pow( 2.0f, -0.16f * SNR_adj_dB );
+    gain_add  = (silk_float)silk_accum_pow( 2.0f,  0.16f * MIN_QGAIN_DB );
     for( k = 0; k < psEnc->sCmn.nb_subfr; k++ ) {
         psEncCtrl->Gains[ k ] *= gain_mult;
         psEncCtrl->Gains[ k ] += gain_add;
@@ -333,7 +333,7 @@ void silk_noise_shape_analysis_FLP(
             ( 1.0f - ( 1.0f - psEncCtrl->coding_quality ) * psEncCtrl->input_quality );
 
         /* Less harmonic noise shaping for less periodic signals */
-        HarmShapeGain *= ( silk_float )sqrt( psEnc->LTPCorr );
+        HarmShapeGain *= ( silk_float )silk_accum_sqrt( psEnc->LTPCorr );
     } else {
         HarmShapeGain = 0.0f;
     }

@@ -1,3 +1,8 @@
+/**
+ * @file aliyun_url_audio_service.c
+ * @brief Coordinate URL audio playback with Aliyun voice interaction.
+ */
+
 #include <string.h>
 
 #include "aliyun_url_audio_service.h"
@@ -42,7 +47,6 @@ static aliyun_url_audio_state_t aliyun_url_audio_map_state(url_audio_service_sta
     }
 }
 
-/* Initialize the Aliyun URL audio adapter and its default service instance. */
 int aliyun_url_audio_service_init(void)
 {
     url_audio_service_cfg_t cfg;
@@ -68,7 +72,6 @@ int aliyun_url_audio_service_init(void)
     return 0;
 }
 
-/* Shut down the Aliyun URL audio adapter. */
 void aliyun_url_audio_service_deinit(void)
 {
     if (!g_url_audio_service.inited) {
@@ -79,7 +82,6 @@ void aliyun_url_audio_service_deinit(void)
     memset(&g_url_audio_service, 0, sizeof(g_url_audio_service));
 }
 
-/* Submit a new URL playback request through the adapter. */
 int aliyun_url_audio_service_submit(const char *url,
                                     aliyun_url_audio_scene_t scene,
                                     aliyun_url_audio_interrupt_policy_t policy)
@@ -101,7 +103,6 @@ int aliyun_url_audio_service_submit(const char *url,
     return url_audio_service_submit(g_url_audio_service.service, &request);
 }
 
-/* Defer new URL playback while dialog audio holds focus. */
 int aliyun_url_audio_service_block_dialog(void)
 {
     if (!g_url_audio_service.inited) {
@@ -111,7 +112,6 @@ int aliyun_url_audio_service_block_dialog(void)
     return url_audio_service_block(g_url_audio_service.service, URL_AUDIO_BLOCK_FOCUS);
 }
 
-/* Clear the dialog block so queued URL playback can start. */
 int aliyun_url_audio_service_unblock_dialog(void)
 {
     if (!g_url_audio_service.inited) {
@@ -121,7 +121,6 @@ int aliyun_url_audio_service_unblock_dialog(void)
     return url_audio_service_unblock(g_url_audio_service.service, URL_AUDIO_BLOCK_FOCUS);
 }
 
-/* Notify the adapter that cloud TTS has started. */
 int aliyun_url_audio_service_on_tts_start(void)
 {
     url_audio_service_state_t state;
@@ -140,13 +139,11 @@ int aliyun_url_audio_service_on_tts_start(void)
     return 0;
 }
 
-/* Notify the adapter that cloud TTS has ended. */
 int aliyun_url_audio_service_on_tts_end(void)
 {
     return aliyun_url_audio_service_unblock_dialog();
 }
 
-/* Apply the configured interruption policy on a KWS wake-up. */
 int aliyun_url_audio_service_on_kws_interrupt(void)
 {
     int ret;
@@ -166,7 +163,6 @@ int aliyun_url_audio_service_on_kws_interrupt(void)
     return ret;
 }
 
-/* Resume URL playback after a pause-type interruption. */
 int aliyun_url_audio_service_resume(void)
 {
     if (!g_url_audio_service.inited) {
@@ -176,7 +172,6 @@ int aliyun_url_audio_service_resume(void)
     return url_audio_service_resume(g_url_audio_service.service);
 }
 
-/* Stop the current URL playback request. */
 int aliyun_url_audio_service_stop(void)
 {
     if (!g_url_audio_service.inited) {
@@ -186,7 +181,6 @@ int aliyun_url_audio_service_stop(void)
     return url_audio_service_stop(g_url_audio_service.service);
 }
 
-/* Get the URL playback state exposed by the adapter. */
 aliyun_url_audio_state_t aliyun_url_audio_service_get_state(void)
 {
     if (!g_url_audio_service.inited) {
@@ -196,7 +190,6 @@ aliyun_url_audio_state_t aliyun_url_audio_service_get_state(void)
     return aliyun_url_audio_map_state(url_audio_service_get_state(g_url_audio_service.service));
 }
 
-/* Wait for playback to complete, fail, or time out; stopping does not end the wait. */
 int aliyun_url_audio_service_wait_finish(uint32_t timeout_ms)
 {
     if (!g_url_audio_service.inited) {

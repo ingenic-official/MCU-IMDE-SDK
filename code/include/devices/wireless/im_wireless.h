@@ -48,6 +48,88 @@ typedef struct {
 } im_wireless_scan_result_t;
 
 /* --------------------------------------------------------------------------
+ *  Access Point configuration
+ * -------------------------------------------------------------------------- */
+
+/** Maximum extra IE bytes for Beacon/Probe Response or Association Response. */
+#define IM_WIRELESS_AP_MAX_IE_LEN 256U
+
+/**
+ * @brief Access Point start configuration.
+ *
+ * @p vendor_elements is appended to Beacon and Probe Response frames;
+ * @p assocresp_elements is appended to (Re)Association Response frames.
+ * Both are optional raw binary IE sequences, each a complete back-to-back
+ * TLV list (Element ID + Length + Payload). The buffers only need to stay
+ * valid for the duration of start_ap().
+ */
+typedef struct {
+    const char *ssid;                        /**< AP SSID. */
+    const char *pwd;                         /**< Passphrase, or NULL for open. */
+    int channel;                             /**< Operating channel, 0 for auto. */
+    int hidden;                              /**< Non-zero hides SSID in beacons. */
+    const uint8_t *vendor_elements;          /**< Extra Beacon/Probe IE bytes. */
+    size_t vendor_elements_len;              /**< Valid bytes in vendor_elements. */
+    const uint8_t *assocresp_elements;       /**< Extra Assoc Response IE bytes. */
+    size_t assocresp_elements_len;           /**< Valid bytes in assocresp_elements. */
+} im_wireless_ap_config_t;
+
+/* --------------------------------------------------------------------------
+ *  WiFi Direct (P2P) types
+ * -------------------------------------------------------------------------- */
+
+/** Maximum P2P device name length (excluding the terminator). */
+#define IM_WIRELESS_P2P_DEV_NAME_MAX_LEN        32U
+/** Maximum P2P group SSID postfix length (excluding the terminator). */
+#define IM_WIRELESS_P2P_SSID_POSTFIX_MAX_LEN    16U
+/** Maximum WPS PIN length (excluding the terminator). */
+#define IM_WIRELESS_P2P_PIN_MAX_LEN             8U
+
+/** @brief WPS provisioning method used during P2P connection. */
+typedef enum {
+    IM_WIRELESS_P2P_WPS_NONE = 0,      /**< No WPS method specified. */
+    IM_WIRELESS_P2P_WPS_PBC,           /**< Push Button Configuration. */
+    IM_WIRELESS_P2P_WPS_PIN_DISPLAY,   /**< Local device displays the PIN. */
+    IM_WIRELESS_P2P_WPS_PIN_KEYPAD,    /**< User enters the peer's PIN. */
+} im_wireless_p2p_wps_method_t;
+
+/** @brief Parameters for p2p_connect() (group formation). */
+typedef struct {
+    /** Peer P2P device address. */
+    uint8_t peer_addr[6];
+    /** GO intent 0..15; -1 selects the implementation default. */
+    int go_intent;
+    /** Non-zero to allow/reuse a persistent group. */
+    int persistent;
+    /** Non-zero to join an existing persistent group. */
+    int join;
+    /** WPS provisioning method. */
+    im_wireless_p2p_wps_method_t wps_method;
+    /** PIN used when wps_method is IM_WIRELESS_P2P_WPS_PIN_KEYPAD. */
+    char pin[IM_WIRELESS_P2P_PIN_MAX_LEN + 1U];
+    /** Preferred operating frequency in MHz; 0 means unspecified. */
+    unsigned int freq_mhz;
+} im_wireless_p2p_connect_params_t;
+
+/** @brief P2P operating configuration. */
+typedef struct {
+    /** P2P device name, e.g. "DIRECT-xy"; empty leaves it unchanged. */
+    char device_name[IM_WIRELESS_P2P_DEV_NAME_MAX_LEN + 1U];
+    /** GO intent 0..15; -1 leaves the implementation default unchanged. */
+    int go_intent;
+    /** Non-zero to allow persistent groups. */
+    int persistent;
+    /** SSID postfix appended to P2P group SSIDs; empty leaves it unchanged. */
+    char ssid_postfix[IM_WIRELESS_P2P_SSID_POSTFIX_MAX_LEN + 1U];
+    /** P2P listen channel (e.g. 1); 0 leaves it unchanged. */
+    int listen_channel;
+    /** P2P operating channel (e.g. 6); 0 leaves it unchanged. */
+    int oper_channel;
+    /** P2P operating class (e.g. 81); 0 leaves it unchanged. */
+    int oper_reg_class;
+} im_wireless_p2p_config_t;
+
+/* --------------------------------------------------------------------------
  *  Driver-level events (device → middleware)
  * -------------------------------------------------------------------------- */
 
@@ -167,20 +249,88 @@ typedef struct im_wireless_ops {
 
     /**
      * @brief Start Access Point mode.
-     * @param ssid    AP SSID.
-     * @param pwd     AP password (NULL or empty for open).
-     * @param channel Operating channel.
-     * @param hidden  Non-zero to hide the SSID.
-     * @return IM_OK on success, otherwise an error code.
+     * @param config AP configuration; must not be NULL.
+     * @return IM_OK on success, IM_ERR_UNSUPPORTED when the driver cannot
+     *         apply the requested extra IEs, otherwise an error code.
      */
-    error_code_t (*start_ap)(const char *ssid, const char *pwd,
-                             int channel, int hidden);
+    error_code_t (*start_ap)(const im_wireless_ap_config_t *config);
 
     /**
      * @brief Stop Access Point mode.
      * @return IM_OK on success, otherwise an error code.
      */
     error_code_t (*stop_ap)(void);
+
+    /**
+     * @brief Apply P2P operating configuration.
+     *
+     * Empty names, a go_intent of -1 and zero channels mean "leave
+     * unchanged"; each non-empty field is sent to the vendor control client.
+     *
+     * @param config P2P configuration (must not be NULL).
+     * @return IM_OK on success, otherwise an error code.  Drivers without
+     *         P2P support leave this callback NULL.
+     */
+    error_code_t (*p2p_set_config)(const im_wireless_p2p_config_t *config);
+
+    /**
+     * @brief Start P2P device discovery.
+     *
+     * @param timeout_sec Discovery timeout in seconds; 0 uses the driver
+     *                    default.
+     * @param social_only Non-zero restricts discovery to social channels.
+     * @return IM_OK on success, otherwise an error code.
+     */
+    error_code_t (*p2p_find)(int timeout_sec, int social_only);
+
+    /**
+     * @brief Stop P2P device discovery.
+     *
+     * @return IM_OK on success, otherwise an error code.
+     */
+    error_code_t (*p2p_stop_find)(void);
+
+    /**
+     * @brief Enter P2P listen-only state.
+     *
+     * @param timeout_sec Listen duration in seconds; 0 uses the driver
+     *                    default.
+     * @return IM_OK on success, otherwise an error code.
+     */
+    error_code_t (*p2p_listen)(int timeout_sec);
+
+    /**
+     * @brief Connect to a P2P peer (group formation).
+     *
+     * @param params Connect parameters (must not be NULL).
+     * @return IM_OK on success, otherwise an error code.
+     */
+    error_code_t (*p2p_connect)(const im_wireless_p2p_connect_params_t *params);
+
+    /**
+     * @brief Start a P2P group as Group Owner.
+     *
+     * @param freq_mhz Preferred operating frequency in MHz; 0 lets the
+     *                 driver choose.
+     * @return IM_OK on success, otherwise an error code.
+     */
+    error_code_t (*p2p_group_add)(unsigned int freq_mhz);
+
+    /**
+     * @brief Remove a P2P group.
+     *
+     * @param group_ifname Group interface name, or "*" for all groups.
+     * @return IM_OK on success, otherwise an error code.
+     */
+    error_code_t (*p2p_group_remove)(const char *group_ifname);
+
+    /**
+     * @brief Disconnect one P2P client from a local group.
+     *
+     * @param peer_addr Client MAC address.
+     * @return IM_OK on success, otherwise an error code.
+     */
+    error_code_t (*p2p_remove_client)(const uint8_t peer_addr[6]);
 
     /**
      * @brief Register the middleware event callback.

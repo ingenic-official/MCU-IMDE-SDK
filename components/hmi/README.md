@@ -1,50 +1,37 @@
-# HMI message service
+# HMI 消息服务
 
-`hmi` is an optional component that carries messages between the UI layer and
-the service layer. It provides three things:
+中文 | [English](README.en.md)
 
-- two message queues, one in each direction (UI -> service and service -> UI);
-- a handler registry keyed by message type, holding one UI handler and one
-  service handler per type;
-- a three-tier fixed-block payload pool so message payloads never fragment the
-  heap.
+`hmi` 是一个可选组件，用于在 UI 层和服务层之间传递消息。它提供三项能力：
 
-The component carries messages only. It has no dependency on LVGL or on any UI
-code, and it does not render or touch the display.
+- 两个消息队列，分别对应两个方向（UI -> 服务、服务 -> UI）；
+- 按消息类型索引的处理函数注册表，每种类型包含一个 UI 处理函数和一个服务处理函数；
+- 三级固定块载荷池，避免消息载荷造成堆碎片。
 
-## Directory layout
+组件只负责消息传递，不依赖 LVGL 或任何 UI 代码，也不渲染或操作显示屏。
+
+## 目录结构
 
 ```text
 components/hmi/
 ├── Kconfig                   CONFIG_COMPONENT_HMI
-├── CMakeLists.txt            registers the "hmi" component
-├── include/hmi_service.h     public API
-├── src/hmi_service.c         queues, dispatcher threads, handler registry, pool
-└── examples/                 standalone demo application
+├── CMakeLists.txt            注册 "hmi" 组件
+├── include/hmi_service.h     公共 API
+├── src/hmi_service.c         队列、分发线程、处理函数注册表、载荷池
+└── examples/                 独立演示应用
 ```
 
-The developer guide is kept with the other component documents:
-`doc/hmi开发者使用指南_CN.pdf` and `doc/md/hmi开发者使用指南_CN.md`.
+开发者指南与其他组件文档放在一起：`doc/hmi开发者使用指南_CN.pdf` 和 `doc/md/hmi开发者使用指南_CN.md`。
 
+## 示例
 
-## Example
+`examples/` 包含一个独立双向演示（BLE 开关），发送侧和接收侧保持分离：
 
-`examples/` contains a standalone demo mirroring the old project's simplest
-two-way business (ui_setble.c + ble_service.c), with the send and the receive
-side kept separate:
+- UI 切换 BLE 开关（`hmi_example_ui_send_to_service` -> `im_send_msg_to_service`）：纯控制消息，只有 `cmd`，没有载荷；
+- 服务处理函数根据 `cmd` 分发、执行工作，然后上报新状态（`hmi_example_service_send_state_to_ui` -> `im_send_message_to_ui`），载荷为小结构体（`free_cb = NULL`，由 HMI 复制）；
+- UI 处理函数消费状态更新。
 
-- the UI toggles a BLE switch (`hmi_example_ui_send_to_service` -> `im_send_msg_to_service`):
-  a pure control message, `cmd` only, no payload;
-- the service handler dispatches on `cmd`, does the work, then reports the new
-  state back (`hmi_example_service_send_state_to_ui` -> `im_send_message_to_ui`) with
-  a small struct payload (`free_cb = NULL`, HMI copies it);
-- the UI handler consumes the state update.
-
-`msg_type` selects the handler, `cmd` the operation inside it. The other
-payload style (caller-owned buffer with `free_cb`) is documented in
-`doc/md/hmi开发者使用指南_CN.md`.
-
-
+`msg_type` 选择处理函数，`cmd` 选择处理函数内部的操作。另一种载荷方式（调用方拥有缓冲区并设置 `free_cb`）记录在 `doc/md/hmi开发者使用指南_CN.md` 中。
 
 ```text
 tools/imde/bin/imde use-defconfig components/hmi/examples/defconfigs/hmi_example_defconfig
@@ -52,21 +39,18 @@ tools/imde/bin/imde -D SDK_APP_DIR=components/hmi/examples configure
 tools/imde/bin/imde build
 ```
 
+## 载荷模式
 
-## Payload modes
+`msg.free_cb` 决定载荷的处理方式：
 
-`msg.free_cb` selects how the payload is handled:
-
-| `free_cb` | What the send call does | Who releases it |
+| `free_cb` | 发送调用执行的操作 | 释放方 |
 |---|---|---|
-| `NULL` | copies `len` bytes into the HMI pool and queues the copy; the caller may reuse its buffer as soon as the call returns | the dispatcher, back to the pool tier picked from `len` |
-| non-NULL | passes the pointer through, no copy | the dispatcher calls `free_cb`, also when the send fails |
+| `NULL` | 将 `len` 字节复制到 HMI 池并排队副本；调用返回后可立即复用原缓冲区 | 分发线程，归还到按 `len` 选择的池层级 |
+| 非 NULL | 直接传递指针，不复制 | 分发线程调用 `free_cb`，发送失败时也会调用 |
 
-Copy mode rejects instead of falling back to the heap: a payload larger than
-the biggest block (1120 B) or a full pool makes the send call return false,
-nothing is queued, and the caller still owns the original buffer.
+复制模式不会回退到堆分配：如果载荷大于最大块（1120 B）或池已满，发送调用返回 false，不排队任何内容，原缓冲区仍由调用方拥有。
 
-## Message flow
+## 消息流程
 
 ```text
 producer (UI or service)
@@ -84,36 +68,20 @@ handler registered with im_hmi_register_service_handler() / _ui_handler()
 im_hmi_release_msg(): free_cb != NULL -> call it; otherwise return the copy to the pool
 ```
 
-Both dispatcher threads are created by `im_hmi_service_init()` with 16 KiB
-stacks. Handlers run in dispatcher context, so a slow handler delays every
-message in that direction; long work must be queued to a business thread.
+两个分发线程都由 `im_hmi_service_init()` 创建，栈大小为 16 KiB。处理函数在分发线程上下文中运行，因此慢处理函数会延迟该方向的所有消息；耗时工作必须转入业务线程。
 
-If no handler is registered for a message type the message is dropped and a
-trace line is printed.
+如果没有为某消息类型注册处理函数，消息会被丢弃并打印一行跟踪日志。
 
+## 线程注意事项
 
+- `im_hmi_register_*` 和分发查找由互斥锁串行化，因此可从任意任务注册处理函数。
+- 处理函数不得在同一方向上调用 `im_send_*` 并可能永久阻塞：UI 方向等待队列空间最多 100 ms。
+- 载荷块由互斥锁保护，因此不同任务间的分配和释放是安全的。
+- `msg.data` 在处理函数返回前归接收方所有；之后由分发线程释放。当 `free_cb == NULL` 时，载荷是 HMI 拥有的副本；当 `free_cb != NULL` 时，载荷是生产者的缓冲区，由 `free_cb` 释放。发送被拒绝时不会排队，调用方保留数据。
 
-## Threading notes
+## 限制
 
-- `im_hmi_register_*` and the dispatch lookup are serialised by a mutex, so
-  handlers may be registered from any task.
-- Handlers must not call `im_send_*` from inside the same direction in a way
-  that can block forever: the UI direction waits up to 100 ms for queue space.
-- Payload blocks are protected by a mutex, so allocation and release are safe
-  from different tasks.
-- `msg.data` is owned by the receiver until the handler returns; the dispatcher
-  releases it afterwards. With `free_cb == NULL` the payload is an HMI-owned
-  copy; with `free_cb != NULL` it is the producer's buffer and `free_cb` releases
-  it. When a send is rejected, nothing is queued and the caller keeps its data.
-
-
-## Limits
-
-- 32 message types can be registered.
-- 30 messages can be queued per direction.
-- Copy mode is limited to 1120 bytes and to the pool block count; anything
-  larger, or a full pool, rejects the message. Pass it by pointer with a
-  non-NULL `free_cb` when you need bigger payloads.
-- Payloads copied into the pool are released by the dispatcher; do not free
-  them in the handler. A payload passed by pointer is released through its
-  `free_cb`.
+- 最多可注册 32 种消息类型。
+- 每个方向最多排队 30 条消息。
+- 复制模式限制为 1120 字节，并受池块数量限制；更大的载荷或池满时会拒绝消息。需要更大载荷时，请传入指针并设置非 NULL 的 `free_cb`。
+- 复制到池中的载荷由分发线程释放，不要在应用处理函数中释放。按指针传入的载荷通过其 `free_cb` 释放。

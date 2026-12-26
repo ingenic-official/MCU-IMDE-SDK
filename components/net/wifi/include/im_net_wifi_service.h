@@ -4,7 +4,8 @@
  *
  * The service owns the middleware adapter's single event callback and runs the
  * connect/retry/failover state machine on its own worker thread. Callers are
- * notified of the outcome through im_net_wifi_service_subscribe_result().
+ * notified of the outcome, and of the link acquiring an IPv4 address, through
+ * im_net_wifi_service_subscribe_result().
  */
 #ifndef IM_NET_WIFI_SERVICE_H
 #define IM_NET_WIFI_SERVICE_H
@@ -22,11 +23,16 @@ extern "C" {
 /* --------------------------------------------------------------------- API */
 
 /**
- * @brief How a connection attempt ended
+ * @brief How a connection attempt ended, plus the follow-up IP notification
  *
  * The four outcomes are deliberately distinct: a driver that reports a failure
  * must not be visible to the caller as a timeout, because the two mean
  * different things to the user ("wrong password" versus "no answer at all").
+ *
+ * IM_NET_WIFI_CONNECT_RESULT_GOT_IP is not an attempt outcome: it follows a
+ * CONNECTED result when the netif acquires a non-zero IPv4 address. A
+ * subscriber therefore sees one outcome per attempt and, after a successful
+ * one, at most one GOT_IP notification.
  */
 typedef enum {
     /** The link came up. */
@@ -48,9 +54,18 @@ typedef enum {
      * Wi-Fi was switched off (im_net_wifi_service_disconnect()).
      */
     IM_NET_WIFI_CONNECT_RESULT_CANCELLED,
+    /**
+     * The netif acquired a non-zero IPv4 address after a successful join.
+     * This is not an attempt outcome: it follows
+     * IM_NET_WIFI_CONNECT_RESULT_CONNECTED, usually once the DHCP lease
+     * completes. Static IPv4 is present as soon as the link comes up, so it is
+     * reported right after CONNECTED. A link-down resets the state, so the
+     * next successful join reports it again.
+     */
+    IM_NET_WIFI_CONNECT_RESULT_GOT_IP,
 } im_net_wifi_connect_result_t;
 
-/** @brief Callback receiving a connection attempt's outcome. */
+/** @brief Callback receiving an attempt's outcome or a GOT_IP notification. */
 typedef void (*im_net_wifi_result_cb_t)(im_net_wifi_connect_result_t result);
 
 /**
@@ -185,7 +200,9 @@ error_code_t im_net_wifi_service_get_ssid(char *out, size_t out_size);
  * @brief Wi-Fi link status reported by im_net_wifi_service_get_status()
  *
  * A connected link without an IPv4 address is distinct from a usable one: the
- * netif is up but DHCP may still be running.
+ * netif is up but DHCP may still be running. The same transition is published
+ * as IM_NET_WIFI_CONNECT_RESULT_GOT_IP by
+ * im_net_wifi_service_subscribe_result().
  */
 typedef enum {
     /** The Wi-Fi adapter is not initialized. */
@@ -216,7 +233,7 @@ typedef enum {
 im_net_wifi_status_t im_net_wifi_service_get_status(void);
 
 /**
- * @brief Be told how a connection attempt ended
+ * @brief Be told how a connection attempt ended, and when it gets an IP
  *
  * The callback receives exactly one outcome per attempt that ends:
  *  - IM_NET_WIFI_CONNECT_RESULT_CONNECTED: the link is up.
@@ -225,6 +242,14 @@ im_net_wifi_status_t im_net_wifi_service_get_status(void);
  *    without any driver result (a wrong password emits nothing at all).
  *  - IM_NET_WIFI_CONNECT_RESULT_CANCELLED: the service abandoned the attempt,
  *    because im_net_wifi_service_disconnect() was called while it was running.
+ *
+ * After a CONNECTED outcome the callback may receive one additional
+ * IM_NET_WIFI_CONNECT_RESULT_GOT_IP notification when the netif acquires a
+ * non-zero IPv4 address: for DHCP once the lease completes, for static IPv4
+ * immediately after CONNECTED. It is not an attempt outcome -- it is never
+ * followed by another outcome for the same attempt, and a link-down clears the
+ * state so the next successful join reports it again. A subscriber that only
+ * cares about attempt outcomes must ignore it.
  *
  * A caller never has to infer TIMEOUT from the absence of FAILED: FAILED is
  * only published for a failure the driver actually reported. Attempts that are
@@ -237,8 +262,9 @@ im_net_wifi_status_t im_net_wifi_service_get_status(void);
  * the middleware's own event callback.
  *
  * Same registration shape as im_time_service_subscribe_time_updated(): a small
- * table, a repeat registration of the same callback is a no-op, and there is
- * no unsubscribe -- the registration lasts for the life of the program.
+ * table (six callbacks), a repeat registration of the same callback is a no-op,
+ * and there is no unsubscribe -- the registration lasts for the life of the
+ * program.
  *
  * @param cb Callback; must not be NULL
  * @return IM_OK on success, IM_ERR_INVALID_PARAM when cb is NULL,

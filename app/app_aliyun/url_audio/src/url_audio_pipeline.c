@@ -1,3 +1,8 @@
+/**
+ * @file url_audio_pipeline.c
+ * @brief Buffer downloaded MP3 data and submit it to the playback sink.
+ */
+
 #include <stdlib.h>
 #include <string.h>
 

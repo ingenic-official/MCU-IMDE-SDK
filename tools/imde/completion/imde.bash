@@ -46,7 +46,7 @@ _imde_completion_python()
 
 _imde_complete()
 {
-    local cur prev command subcmd script_dir backend python subcommand_index arg_index source group
+    local cur prev command subcmd script_dir backend python subcommand_index arg_index source group file_candidate
 
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
@@ -111,6 +111,22 @@ _imde_complete()
                 COMPREPLY=($(compgen -W "$(${python} "${backend}" kind property "${cur}" 2>/dev/null)" -- "${cur}"))
                 return 0
             fi
+            ;;
+        edit-spl)
+            case "${prev}" in
+                --input|-i|--output|-o)
+                    while IFS= read -r file_candidate; do
+                        COMPREPLY+=("${file_candidate}")
+                    done < <(compgen -f -- "${cur}")
+                    compopt -o filenames 2>/dev/null || true
+                    ;;
+                --cpu-freq|--divider|--smp|--ce|--timing|--descriptor|--field)
+                    ;;
+                *)
+                    COMPREPLY=($(compgen -W "--input -i --output -o --cpu-freq --divider --smp --ce --timing --descriptor --field --force --json --help -h" -- "${cur}"))
+                    ;;
+            esac
+            return 0
             ;;
         fs)
             arg_index=$((COMP_CWORD - subcommand_index - 1))

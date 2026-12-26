@@ -263,6 +263,29 @@ error_code_t systick_init(void)
     return IM_OK;
 }
 
+error_code_t systick_resume(void)
+{
+    error_code_t ret;
+
+    if (!s_v0_systick_state.is_initialized) {
+        return systick_init();
+    }
+
+#if !defined(CONFIG_OS_BACKEND_FREERTOS)
+    s_v0_systick_state.pending_deadline_us = 0ULL;
+    s_v0_systick_state.oneshot_is_armed = false;
+    v0_systick_set_compare_count(V0_SYSTICK_CLINT_HART_ID,
+                                 UINT64_MAX);
+    ret = im_cpu_irq_enable_mtimer();
+    if (ret != IM_OK) {
+        return ret;
+    }
+#else
+    ret = IM_OK;
+#endif
+    return ret;
+}
+
 V0_SRAM_TEXT bool systick_is_initialized(void)
 {
     return s_v0_systick_state.is_initialized;

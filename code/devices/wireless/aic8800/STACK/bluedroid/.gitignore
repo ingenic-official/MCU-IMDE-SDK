@@ -1,0 +1,5 @@
+# Build artifacts (same convention as STACK/nimble)
+build_*/
+*.o
+*.d
+.vscode

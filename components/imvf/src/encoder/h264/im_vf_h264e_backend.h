@@ -3,7 +3,7 @@
 
 #include "im_vf_h264e.h"
 
-/* Private x264 handle. Input is validated; the caller serializes each session. */
+/* Private encoder handle. The service validates common image parameters. */
 int im_vf_h264e_backend_open(const im_vf_h264e_cfg_t *cfg, void **encoder,
                             im_vf_image_t *image, bool low_memory);
 int im_vf_h264e_backend_encode(void *encoder, const im_vf_image_t *image,

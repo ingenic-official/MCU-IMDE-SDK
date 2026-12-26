@@ -11,14 +11,17 @@ get_filename_component(_riscv32_unknown_elf_repo_root
     "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 
 if(NOT RISCV32_UNKNOWN_ELF_TOOLCHAIN_ROOT)
+    set(_riscv32_unknown_elf_gcc "riscv32-unknown-elf-gcc")
+    if(CMAKE_HOST_WIN32)
+        string(APPEND _riscv32_unknown_elf_gcc ".exe")
+    endif()
     file(GLOB _riscv32_unknown_elf_root_candidates
         LIST_DIRECTORIES true
         "${_riscv32_unknown_elf_repo_root}/tools/toolchains/*")
     list(SORT _riscv32_unknown_elf_root_candidates)
     foreach(_riscv32_unknown_elf_root_candidate
             IN LISTS _riscv32_unknown_elf_root_candidates)
-        if(EXISTS "${_riscv32_unknown_elf_root_candidate}/bin/riscv32-unknown-elf-gcc" OR
-           EXISTS "${_riscv32_unknown_elf_root_candidate}/bin/riscv32-unknown-elf-gcc.exe")
+        if(EXISTS "${_riscv32_unknown_elf_root_candidate}/bin/${_riscv32_unknown_elf_gcc}")
             set(RISCV32_UNKNOWN_ELF_TOOLCHAIN_ROOT
                 "${_riscv32_unknown_elf_root_candidate}"
                 CACHE PATH
@@ -46,7 +49,7 @@ if(RISCV32_UNKNOWN_ELF_TOOLCHAIN_ROOT)
     # directory while GCC invokes tools from the target sysroot bin directory.
     # Put the top-level bin directory on PATH for compiler and try_compile
     # child processes.
-    if(WIN32)
+    if(CMAKE_HOST_WIN32)
         set(ENV{PATH}
             "${RISCV32_UNKNOWN_ELF_TOOLCHAIN_ROOT}/bin;$ENV{PATH}")
     else()
@@ -66,6 +69,20 @@ find_program(CMAKE_C_COMPILER
     NAMES riscv32-unknown-elf-gcc
     HINTS ${_riscv32_unknown_elf_toolchain_hints}
     REQUIRED)
+
+if(CONFIG_THIRD_PARTY_CPP17)
+    get_filename_component(_riscv32_unknown_elf_compiler_dir
+        "${CMAKE_C_COMPILER}" DIRECTORY)
+    find_program(CMAKE_CXX_COMPILER
+        NAMES riscv32-unknown-elf-g++
+        PATHS "${_riscv32_unknown_elf_compiler_dir}"
+        NO_DEFAULT_PATH)
+    if(NOT CMAKE_CXX_COMPILER)
+        message(FATAL_ERROR
+            "CONFIG_THIRD_PARTY_CPP17 requires riscv32-unknown-elf-g++ alongside "
+            "${CMAKE_C_COMPILER}. Install the G32S10 C/C++ toolchain.")
+    endif()
+endif()
 
 find_program(CMAKE_ASM_COMPILER
     NAMES riscv32-unknown-elf-gcc

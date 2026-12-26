@@ -17,7 +17,9 @@
 #include "im_log.h"
 #include "im_time.h"
 
-#if defined(CONFIG_DEVICE_LCD_ST7102)
+#if defined(CONFIG_DEVICE_LCD_FL7707N)
+#include "lcd_fl7707n.h"
+#elif defined(CONFIG_DEVICE_LCD_ST7102)
 #include "lcd_st7102.h"
 #elif defined(CONFIG_DEVICE_LCD_FW070TFT_V40M12)
 #include "lcd_fw070tft_v40m12.h"
@@ -41,7 +43,16 @@ error_code_t board_lcd_init(void)
 
     /* PB06 is also BOOT_SEL0: the boot ROM has already sampled it by the time
      * the application runs, so the panel driver may drive it as LCD_3V3. */
-#if defined(CONFIG_DEVICE_LCD_ST7102)
+#if defined(CONFIG_DEVICE_LCD_FL7707N)
+    ret = lcd_fl7707n_set_pins(&(lcd_fl7707n_pin_config_t){
+        .rst = BOARD_LCD_RST, .pwr = BOARD_LCD_PWREN,
+    });
+    if ((ret != IM_OK) && (ret != IM_ERR_ALREADY_EXISTS)) {
+        IM_LOGE("EVB LCD: lcd_fl7707n_set_pins failed ret=%d", (int)ret);
+        return ret;
+    }
+    panel = lcd_fl7707n_get_panel();
+#elif defined(CONFIG_DEVICE_LCD_ST7102)
     ret = lcd_st7102_set_pins(&(lcd_st7102_pin_config_t){
         .rst = BOARD_LCD_RST,
         .pwr = BOARD_LCD_PWREN,

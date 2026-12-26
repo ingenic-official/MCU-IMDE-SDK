@@ -1,0 +1,4 @@
+config THIRD_PARTY_NOTCH_FILTER
+    bool "Enable notch_filter third-party library"
+    help
+      Build the notch_filter third-party source files.

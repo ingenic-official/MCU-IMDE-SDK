@@ -24,6 +24,7 @@ error_code_t board_msc_register_devices(void)
         .variant.sd = {
             .bus_width = 4U,
             .speed_mode = IM_MSC_SPEED_SD_HS,
+            .dma_mode = HAL_MSC_DMA_SDMA_IRQ,
             .detect = BOARD_MSC_CD,
             .detect_pull = IM_GPIO_PULL_UP,
         },

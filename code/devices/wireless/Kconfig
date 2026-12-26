@@ -12,8 +12,19 @@ choice
     prompt "Wireless Chip"
     default WIRELESS_SKW6621
 
-config WIRELESS_ATBM
-    bool "atbm"
+config WIRELESS_AIC8800
+    bool "aic8800"
+    select OS_FREERTOS_USE_TIMERS
+    select OS_FREERTOS_USE_EVENT_GROUPS
+    help
+      The AIC8800 port layer (platform/rtos/rtos_freertos.c) calls the FreeRTOS
+      software timer API directly, so the timer service must be compiled in.
+
+config WIRELESS_ATBM6162
+    bool "atbm6162"
+
+config WIRELESS_ATBM6031
+    bool "atbm6031 (wifi4)"
 
 config WIRELESS_SKW6621
     bool "skw6621"
@@ -23,7 +34,9 @@ config WIRELESS_SKW6621
 endchoice
 
 source "code/devices/wireless/skw6621/Kconfig"
+source "code/devices/wireless/aic8800/Kconfig"
 source "code/devices/wireless/atbm6162/Kconfig"
+source "code/devices/wireless/atbm6031/Kconfig"
 
 endif  # DEVICE_WIRELESS
 

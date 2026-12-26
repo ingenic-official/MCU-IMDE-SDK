@@ -8,12 +8,18 @@ app_partition_register(fs "${SDK_ROOT}/components/algorithm/g32s10/TNPU/face/mod
 # checkout without the database still configures and boots.
 app_partition_register(data data .)
 
-# The EVB's RGB camera is index 1, so stage its GC0308 tuning under the names
-# consumed by the legacy runtime configuration.
+# Stage the AE tuning of the fitted sensor under the names consumed by the runtime
+# configuration; the INI is per-sensor, so it follows the sensor build switch.
+if(CONFIG_DEVICE_SENSOR_TC6036_DVP)
+    set(_face_ae_ini_suffix "tc6036")
+else()
+    set(_face_ae_ini_suffix "gc0308")
+endif()
+
 list(APPEND _app_fs_stage_commands
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_CURRENT_LIST_DIR}/res/config/face_ae_rgb_gc0308.ini"
+        "${CMAKE_CURRENT_LIST_DIR}/res/config/face_ae_rgb_${_face_ae_ini_suffix}.ini"
         "${APP_FS_IMAGE_DIR}/video/config/face_ae_rgb.ini"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_CURRENT_LIST_DIR}/res/config/face_ae_ir_gc0308.ini"
+        "${CMAKE_CURRENT_LIST_DIR}/res/config/face_ae_ir_${_face_ae_ini_suffix}.ini"
         "${APP_FS_IMAGE_DIR}/video/config/face_ae_ir.ini")

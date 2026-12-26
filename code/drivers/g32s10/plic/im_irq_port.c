@@ -7,6 +7,20 @@
 #include "im_irq.h"
 #include "im_log.h"
 
+__attribute__((weak))
+error_code_t hal_plic_suspend(plic_regs_t *plicx)
+{
+    (void)plicx;
+    return IM_ERR_UNSUPPORTED;
+}
+
+__attribute__((weak))
+error_code_t hal_plic_resume(plic_regs_t *plicx)
+{
+    (void)plicx;
+    return IM_ERR_UNSUPPORTED;
+}
+
 uint32_t im_irq_port_irq_to_source(uint32_t irq_id)
 {
     return irq_id - (uint32_t)IRQ_PLIC_START;
@@ -39,6 +53,16 @@ error_code_t im_irq_port_init(void)
     }
 
     return ret;
+}
+
+error_code_t im_irq_port_suspend(void)
+{
+    return hal_plic_suspend(PLIC);
+}
+
+error_code_t im_irq_port_resume(void)
+{
+    return hal_plic_resume(PLIC);
 }
 
 error_code_t im_irq_port_nest_claim_irq(uint32_t *irq_id_out,

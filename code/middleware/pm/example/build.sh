@@ -1,116 +1,67 @@
 #!/usr/bin/env bash
 #
-# G32S10 PM middleware example 构建脚本。
+# AON 低功耗循环测试：两段式构建。
 #
-# 两种路线：
-#   两段式（默认）：V0 裸机单独编，V1 内嵌第 1 段的 V0 镜像；
-#   单配置（--single）：使用 pm_example_defconfig 一次编 V0+V1。
+#   第 1 段：只编 V0（裸机，整份镜像跑在片内 SRAM），产出
+#           firmware/g32s10_v0_aon_cycle.bin；
+#   第 2 段：只编 V1，把第 1 段那份 bin 嵌进 V1 固件，产物
+#           build/artifacts/spl_with_zero.bin。
 #
-# 两段式流程：
-#   第 1 段：只编 V0，关闭 OS 调度器（Baremetal），整份镜像跑在片内 64KB
-#           LP SRAM（G32S10_V0_RUN_IN_SRAM_ONLY），把 g32s10_v0.bin 存到
-#           firmware/ 下（该目录是生成物，已由 .gitignore 忽略）；
-#   第 2 段：只编 V1，把第 1 段那份 bin 嵌进 V1 固件。
+# 一份 .config 没法同时表达"V0 只编裸机"和"V1 只编自身"，所以必须分两次
+# configure/build；中间用 firmware/ 传递（第 2 段的 fullclean 会清掉第 1 段
+# 的 build/artifacts，所以 V0 镜像必须先复制出去）。
 #
-# 一份 .config 没法同时表达“V0 只编裸机”和“V1 只编自身”，所以两段式
-# 必须分两次 configure/build；中间用 firmware/ 传递（第 2 段的 fullclean
-# 会把第 1 段的 build/artifacts 清掉，所以 V0 镜像必须先复制出去）。
+# 用法：./code/middleware/pm/example/build.sh
 #
-# 用法：./code/middleware/pm/example/build.sh [--mode <模式>]
-#       [--single|--two-stage] [--output-dir <目录>]
+# 测试行为统一由 aon_cycle_config.h 配置，不提供命令行覆盖。
 #
-#   --mode  PM_EXAMPLE_MODE，默认 light_pd_v1；可选
-#           idle / light_nor_v1 / light_nor_v0 / light_pd_v1 / light_pd_v0 /
-#           retention / deep_sleep / hibernate。
-#   --single     使用 pm_example_defconfig 一次编 V0+V1（V0/V1 均走 baremetal）；
-#   --two-stage  使用 pm_example_slt_v0_defconfig / pm_example_slt_v1_defconfig
-#                分两次编译（默认）。
-#   --output-dir 可选；构建完成后把 artifacts 复制到指定目录。默认不复制。
-#   板子：INGENIC G32S107_SK_FULL_V1.0（20260907），调试口 UART0 115200，
-#         BOOT_SEL1=0 从 SPI-NOR 启动，产物 build/artifacts/spl_with_zero.bin。
-#
-# V0 侧通过 im_log / console 打印（main/v0_main.c），端口由
-# CONFIG_DRIVER_CONSOLE_UART0/1 选择，所以 [V0] 的计数/enter/exit 和 V1 的
-# 日志从同一个串口出来：
-#     idle        -> V0 只打计数（每秒一行），完全不碰 PM；
-#     light_pd_v1 -> V1 发起 LIGHT-PD，V0 做唤醒伴随并打印；
-#     light_*_v0  -> V0 自己发起，打印 enter/exit 与计数。
+# 目标：G32S107 SK full；不启用 BSP，调试口由 PM example 的最小配置提供。
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# 本脚本在 code/middleware/pm/example/ 下：example -> pm -> middleware -> code -> SDK 根
 sdk_root="$(cd "$script_dir/../../../.." && pwd)"
 app_dir="code/middleware/pm/example"
 imde="$sdk_root/tools/imde/bin/imde"
 firmware_dir="$script_dir/firmware"
 
-V0_DEFCONFIG="$app_dir/pm_example_slt_v0_defconfig"
-V1_DEFCONFIG="$app_dir/pm_example_slt_v1_defconfig"
-SINGLE_DEFCONFIG="$app_dir/pm_example_defconfig"
-v0_bin="$firmware_dir/g32s10_v0_pm_slt.bin"
+v0_defconfig="$app_dir/v0/g32s10_v0_aon_cycle_defconfig"
+v1_defconfig="$app_dir/v1/g32s10_v1_aon_cycle_defconfig"
+v0_bin="$firmware_dir/g32s10_v0_aon_cycle.bin"
 final_artifact="spl_with_zero.bin"
-
-mode=light_pd_v1
-single_config=0
+# 不启用 BSP 时，BSP Kconfig 中的 SPL 打包选项不会生效；由本脚本显式打包。
+spl_bin="code/soc/g32s10/spl/g32s10-spl-sfcnand-efuse-792-uart0.bin"
+# spl_bin="test/spl/g32s10x/normal/g32s107ezqc-spl-sfcnand-800-250-uart0.bin"
+# 留空时不向外部目录复制；需要发布产物时在这里填写目标目录。e.g., /mnt/e/output/share/artifacts/
 output_dir=""
+
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --mode)
-            if [ "$#" -lt 2 ] || [ -z "$2" ]; then
-                echo "--mode 需要一个模式参数" >&2
-                exit 2
-            fi
-            mode="$2"
-            shift 2
-            continue ;;
-        --output-dir)
-            if [ "$#" -lt 2 ] || [ -z "$2" ]; then
-                echo "--output-dir 需要一个目录参数" >&2
-                exit 2
-            fi
-            output_dir="$2"
-            shift 2
-            continue ;;
-        --single)
-            single_config=1
-            shift
-            continue ;;
-        --two-stage)
-            single_config=0
-            shift
-            continue ;;
         -h|--help)
-            sed -n '3,37p' "${BASH_SOURCE[0]}"
+            sed -n '3,16p' "${BASH_SOURCE[0]}"
             exit 0 ;;
         *)
-            echo "用法: $(basename "$0") [--mode <模式>] [--single|--two-stage] [--output-dir <目录>]" >&2
+            echo "用法: $(basename "$0")" >&2
             exit 2 ;;
     esac
 done
 
-case "$mode" in
-    idle|light_nor_v1|light_nor_v0|light_pd_v1|light_pd_v0|retention|deep_sleep|hibernate) ;;
-    *)
-        echo "未知模式: $mode" >&2
-        echo "选用 idle|light_nor_v1|light_nor_v0|light_pd_v1|light_pd_v0|retention|deep_sleep|hibernate" >&2
-        exit 2 ;;
-esac
-
-if [ "$single_config" -eq 1 ]; then
-    V0_DEFCONFIG=""
-    V1_DEFCONFIG="$SINGLE_DEFCONFIG"
-fi
-
 cd "$sdk_root"
 
-build_defconfig() {
-    local defconfig="$1"
+if [ ! -s "$spl_bin" ]; then
+    echo "SPL 文件不存在或为空: $spl_bin" >&2
+    exit 1
+fi
 
-    "$imde" use-defconfig "$defconfig"
-    "$imde" fullclean -y
-    "$imde" -D SDK_APP_DIR="$app_dir" -D PM_EXAMPLE_MODE="$mode" configure --fresh
-    "$imde" build
-}
+echo "1/2] 裸机 V0（BUILD_CORE_V0 only, 整份 SRAM）"
+echo "     $v0_defconfig"
+"$imde" use-defconfig "$v0_defconfig"
+"$imde" fullclean -y
+"$imde" -D SDK_APP_DIR="$app_dir" configure --fresh
+"$imde" build
+
+mkdir -p "$firmware_dir"
+cp build/artifacts/g32s10_v0.bin "$v0_bin"
+echo "     V0 -> $v0_bin ($(stat -c %s "$v0_bin") 字节)"
 
 publish_artifacts() {
     if [ -n "$output_dir" ]; then
@@ -119,26 +70,21 @@ publish_artifacts() {
     fi
 }
 
-if [ -n "$V0_DEFCONFIG" ]; then
-    echo "1/2] 裸机 V0（BUILD_CORE_V0 only, OS scheduler off -> Baremetal, 整份 SRAM, mode=$mode）"
-    echo "     $V0_DEFCONFIG"
-    build_defconfig "$V0_DEFCONFIG"
+publish_artifacts
 
-    mkdir -p "$firmware_dir"
-    cp build/artifacts/g32s10_v0.bin "$v0_bin"
-    echo "     V0 -> $v0_bin ($(stat -c %s "$v0_bin") 字节)"
-    publish_artifacts
-
-    echo "2/2] V1（内嵌上面的 V0，不再编译 V0）"
-    echo "     $V1_DEFCONFIG"
-    build_defconfig "$V1_DEFCONFIG"
-else
-    echo "1/1] 单配置 V0+V1（core_v1_v0, mode=$mode）"
-    echo "     $V1_DEFCONFIG"
-    build_defconfig "$V1_DEFCONFIG"
-fi
+echo "2/2] V1（内嵌上面的 V0，不再编译 V0）"
+echo "     $v1_defconfig"
+"$imde" use-defconfig "$v1_defconfig"
+"$imde" fullclean -y
+"$imde" -D SDK_APP_DIR="$app_dir" configure --fresh
+"$imde" build
 
 firmware="$sdk_root/build/artifacts/$final_artifact"
+python3 "$sdk_root/tools/imde/pack/pack_firmware.py" \
+    --sdk-root "$sdk_root" \
+    --spl "$spl_bin" \
+    --payload "$sdk_root/build/artifacts/g32s10_v1.bin" \
+    --output "$firmware"
 echo "最后一版固件: $firmware"
 echo "              $(stat -c %s "$firmware") 字节, $(stat -c %y "$firmware" | cut -c1-19)   <= 烧这一份"
 

@@ -67,8 +67,7 @@ int im_af_device_wait(imaf_stream_t *stream, uint32_t timeout_ms);
  * @param frames Number of frames to write.
  * @param timeout_ms Maximum wait for backend capacity.
  * @return Number of frames written, or an im_af_err_t value on failure.
- * @note For shared AIC playback, the first write takes over from keepalive.
- *       Previously queued reference PCM/silence is retained, not discarded.
+ * @note Use im_af_device_playback_keepalive_write() during keepalive.
  *       Call from the exclusive playback owner's task context.
  */
 int im_af_device_write(imaf_stream_t *stream, const void *data,
@@ -143,14 +142,10 @@ uint64_t im_af_device_delay(const imaf_stream_t *stream);
  * @brief Start a configured stream.
  * @param stream Stream handle.
  * @return IM_AF_OK on success, or an im_af_err_t value on failure.
- * @note Starting shared AIC playback leaves keepalive feeding silence until
- *       the first write supplies PCM. Normal handovers do not restart LOOP/CAP.
- * @note Start CAP before LOOP. Starting LOOP enables idle AIC TX, including
- *       before the first player session: prepared TX is primed with silence
- *       and started normally, without restarting CAP/LOOP. Only initialize
- *       player or open LOOP to prepare resources; neither starts idle TX.
- *       An existing PCM producer is left untouched. A TX startup fault is
- *       queued for background recovery after LOOP has successfully started.
+ * @note Start CAP/LOOP before acquiring ordinary playback. Starting LOOP
+ *       primes and starts AIC TX and PWMA for keepalive. LOOP start returns
+ *       IM_AF_ERR_BUSY while an ordinary playback client owns AIC or PWMA.
+ *       Output startup faults after LOOP starts are queued for recovery.
  */
 int im_af_device_start(imaf_stream_t *stream);
 /**
@@ -158,12 +153,9 @@ int im_af_device_start(imaf_stream_t *stream);
  * @param stream Stream handle.
  * @param mode Stop policy.
  * @return IM_AF_OK on success, or an im_af_err_t value on failure.
- * @note With a running LOOP dependency, AIC playback hands over to keepalive:
- *       even DROP retains queued reference data and appends silence. Only an
- *       actual stream fault triggers coordinated playback/LOOP/CAP recovery;
- *       that recovery can lose samples and advances stream generations.
- *       Explicitly stopping LOOP ends idle keepalive; active PCM playback
- *       continues. Restarting LOOP restores silence if no PCM producer owns TX.
+ * @note While LOOP is running, keepalive preserves both queues across Player
+ *       stop. Stopping LOOP ends idle keepalive; an active PCM client can
+ *       continue until it releases its playback handles.
  */
 int im_af_device_stop(imaf_stream_t *stream, im_af_stream_stop_mode_t mode);
 
@@ -178,17 +170,6 @@ int im_af_device_stop(imaf_stream_t *stream, im_af_stream_stop_mode_t mode);
  *         IM_AF_ERR_NOT_READY when nothing is queued, or an error code.
  */
 int im_af_device_flush(imaf_stream_t *stream);
-
-/**
- * @brief Hand AIC playback to silence while the speaker drains its last PCM.
- * @param stream AIC playback stream whose final PCM has been written and flushed.
- * @return IM_AF_OK on handoff or when no running LOOP needs silence; otherwise
- *         an im_af_err_t value. Supply faults remain queued for normal recovery.
- * @note Task context only; serialize with PCM writes and lifecycle calls. Keeps
- *       queued reference PCM and the caller's ownership. With no running LOOP,
- *       TX is left unchanged. Stop/release is still required after speaker drain.
- */
-int im_af_device_playback_drain_begin(imaf_stream_t *stream);
 
 /**
  * @brief Open a stream for a device configuration.
@@ -234,8 +215,9 @@ int im_af_device_close(imaf_stream_t *stream);
  * with a different PCM format is rejected with IM_AF_ERR_FORMAT: while a LOOP
  * stream depends on the playback stream their formats must match.
  *
- * The returned handle is used exactly like an ordinary playback stream (write,
- * start, stop, flush) and must be returned with im_af_device_playback_release().
+ * Check for keepalive with im_af_device_playback_keepalive_acquire() before
+ * using the ordinary write/start/stop/flush APIs. Return the AIC handle with
+ * im_af_device_playback_release().
  * Only one player or mixer may hold it, including before start/first PCM. This
  * usage claim is independent of the service hold and the single LOOP dependency.
  *
@@ -266,18 +248,34 @@ int im_af_device_playback_acquire(const im_af_device_cfg_t *cfg,
 int im_af_device_playback_release(imaf_stream_t *stream);
 
 /**
+ * @brief Acquire the PWMA side of continuous playback with a running AIC LOOP.
+ * @param aic Exclusively acquired shared AIC playback handle.
+ * @param pwma_out Receives the device-owned speaker handle on success.
+ * @return IM_AF_OK, IM_AF_ERR_UNSUPPORTED without a running LOOP, or an error.
+ * @note Task context. Release PWMA before releasing the shared AIC handle.
+ */
+int im_af_device_playback_keepalive_acquire(imaf_stream_t *aic, imaf_stream_t **pwma_out);
+/** Release the PCM client; keep both transports live while LOOP is running. */
+int im_af_device_playback_keepalive_release(imaf_stream_t *pwma);
+/** Submit the same PCM frames to both transports. Returns frames or an error. */
+int im_af_device_playback_keepalive_write(imaf_stream_t *pwma, const void *data,
+                              uint32_t frames, uint32_t timeout_ms);
+/** Wait for the final PCM frame to reach PWMA while maintaining keepalive silence. */
+int im_af_device_playback_keepalive_drain(imaf_stream_t *pwma, uint32_t timeout_ms);
+
+/**
  * @brief Acquire the single service hold on shared AIC playback.
  *
  * Held by the player service for its lifetime so the stream stays configured
  * between playback sessions. Acquiring this hold does not start TX;
- * a running LOOP independently requests silent TX when there is no PCM owner.
+ * a running LOOP independently keeps AIC TX and PWMA running.
  * This API is not reference counted: a second acquire returns BUSY, including
  * from the same caller. Only a successful acquirer may call service_release().
  * It represents the one IMAF player service, not separate app ownership.
  * @param cfg Role, PCM format, and backend timing configuration.
  * @return IM_AF_OK, IM_AF_ERR_BUSY while the service hold exists or playback is
  *         opening/closing, IM_AF_ERR_FORMAT on format conflict, or another error.
- * @note Task context only. Acquire/release must be paired by the service owner.
+ * @note Task context only. The service owner must balance acquire and release.
  */
 int im_af_device_playback_service_acquire(const im_af_device_cfg_t *cfg);
 

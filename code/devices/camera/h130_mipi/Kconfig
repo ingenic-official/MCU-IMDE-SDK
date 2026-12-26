@@ -1,0 +1,7 @@
+config DEVICE_SENSOR_H130_MIPI
+    bool "H130 MIPI camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_CSI && DRIVER_I2C
+    default n
+    help
+      Build the H130 MIPI sensor core for 1280x720 YUV422 at 30 fps.
+      Board resources are provided by the BSP camera port.

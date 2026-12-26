@@ -1,3 +1,8 @@
+/**
+ * @file aliyun_config.c
+ * @brief Load, validate, and apply Aliyun device configuration.
+ */
+
 #include <string.h>
 #include "aliyun_config.h"
 #include "im_log.h"

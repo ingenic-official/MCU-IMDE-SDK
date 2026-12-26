@@ -1,3 +1,8 @@
+/**
+ * @file ui_audio_record.c
+ * @brief Recording controls, time-range search, and playback of saved PCM files.
+ */
+
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -23,18 +28,16 @@
 #include "lv_port_lvgl_mutex.h"
 #include "im_log.h"
 
-/* Chinese font declaration */
 extern lv_font_t jz_ui_font_16;
 
-/* Global object variables */
 static lv_obj_t *keyboard = NULL;
 static lv_obj_t *search_container = NULL;
 static lv_obj_t *file_list = NULL;
 static lv_obj_t *start_time_ta = NULL;
 static lv_obj_t *end_time_ta = NULL;
 
-/* Audio mode state */
-static unsigned char audio_cap_enabled = 1; /* Enabled by default */
+/** Capture output selections: 0 disables saving that output; 1 enables it. */
+static unsigned char audio_cap_enabled = 1;
 static unsigned char audio_loop_enabled = 1;
 static unsigned char audio_valid_enabled = 1;
 static unsigned char audio_valid_for_vi_enabled = 0;
@@ -63,14 +66,13 @@ static void set_audio_duration_visible(lv_obj_t *duration_section, bool visible)
     }
 }
 
-/* Recording control state */
-static bool is_record = false;
-static bool is_playing = false;
+static bool is_record = false; /**< True when the UI has requested recording; false when idle. */
+static bool is_playing = false; /**< True while the UI tracks playback as active; false when idle. */
 static lv_obj_t *record_save_btn = NULL;
 static lv_obj_t *path_dropdown = NULL;
 static im_record_cfg_t *record_config = NULL;
 
-/* Audio file currently being played */
+/** @brief File name associated with the recording playback controls. */
 static char record_file_play_name[48] = {0};
 
 typedef struct {
@@ -299,10 +301,7 @@ jz_lv_style_t ui_audio_record_style_d[] = {
         {
             {JZ_LV_STYLE_WIDTH_PCT, {.num = 65}},
             {JZ_LV_STYLE_TEXT_FONT, {.font = &jz_ui_font_16, .part = LV_PART_MAIN}},
-            /* The arrow is drawn on LV_PART_INDICATOR with LV_SYMBOL_DOWN, a
-             * FontAwesome glyph the CJK text font does not carry. Montserrat
-             * ships the FontAwesome range, so give the indicator its own font
-             * and leave the option text on the CJK font. */
+            /** Use Montserrat for the dropdown indicator so LV_SYMBOL_DOWN renders. Keep the option text in the CJK font. */
             {JZ_LV_STYLE_TEXT_FONT, {.font = &lv_font_montserrat_16, .part = LV_PART_INDICATOR}}
         },
         3
@@ -524,7 +523,7 @@ jz_lv_style_t ui_audio_record_play_style_d[] = {
 };
 // clang-format on
 
-/* Audio mode switch callback */
+/** @brief Update raw microphone recording and show its duration field when enabled. */
 static void audio_cap_switch_event_cb(lv_event_t *e)
 {
     lv_obj_t *sw = lv_event_get_target(e);
@@ -562,7 +561,7 @@ static void audio_valid_for_vi_switch_event_cb(lv_event_t *e)
                 audio_valid_for_vi_enabled ? "enabled" : "disabled");
 }
 
-/* Delete the keyboard */
+/** @brief Close the shared recording keyboard if open. */
 static void delete_keyboard(void)
 {
     if (keyboard) {
@@ -571,35 +570,31 @@ static void delete_keyboard(void)
     }
 }
 
-/* Keyboard event callback */
+/** @brief Normalize a confirmed duration and close the keyboard on confirmation or cancellation. */
 static void keyboard_event_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
 
     if (code == LV_EVENT_READY || code == LV_EVENT_CANCEL) {
-        /* Get the text area currently linked to the keyboard */
         lv_obj_t *kb = lv_event_get_target(e);
         lv_obj_t *ta = lv_keyboard_get_textarea(kb);
 
         if (code == LV_EVENT_READY && ta) {
-            /* Input finished (OK key pressed) */
             const char *duration_text = lv_textarea_get_text(ta);
 
-            /* Keep it empty when the text area is empty or blank */
+            /** Keep empty input or a single space empty rather than replacing it with zero. */
             if (duration_text == NULL || duration_text[0] == '\0' ||
                 (duration_text[0] == ' ' && duration_text[1] == '\0')) {
                 lv_textarea_set_text(ta, "");
                 IM_LOGI("record duration cleared (empty input)\n");
             } else {
-                /* Only handle non-empty input */
                 int duration = atoi(duration_text);
 
-                /* Clamp the lower bound to 0, no upper bound */
+                /** Replace negative durations with zero. */
                 if (duration < 0) {
                     duration = 0;
                 }
 
-                /* Refresh the text area */
                 char duration_str[16];
                 sprintf(duration_str, "%d", duration);
                 lv_textarea_set_text(ta, duration_str);
@@ -608,12 +603,11 @@ static void keyboard_event_cb(lv_event_t *e)
             }
         }
 
-        /* Delete the keyboard */
         delete_keyboard();
     }
 }
 
-/* Text area click event */
+/** @brief Open or rebind the keyboard when a duration field is clicked. */
 static void duration_textarea_event_cb(lv_event_t *e)
 {
     lv_obj_t *ta = lv_event_get_target(e);
@@ -629,7 +623,7 @@ static void duration_textarea_event_cb(lv_event_t *e)
     }
 }
 
-/* Save config button */
+/** @brief Save the selected recording outputs, durations, and path while idle. */
 static void record_cfg_btn_cb(lv_event_t *e)
 {
     if (is_record) {
@@ -655,7 +649,7 @@ static void record_cfg_btn_cb(lv_event_t *e)
             atoi(lv_textarea_get_text(lv_obj_get_child(audio_valid_for_vi_duration_section, 1)));
     }
 
-    /* Save path selection */
+    /** Map the storage selection to the internal or SD card recording directory. */
     if (path_dropdown && lv_obj_is_valid(path_dropdown)) {
         uint16_t selected = lv_dropdown_get_selected(path_dropdown);
         if (selected == 0) {
@@ -736,11 +730,10 @@ void update_record_btn_status(im_record_cmd_t type, const im_record_message_t *r
     }
 }
 
-/* Record button callback: start/pause toggle */
+/** @brief Toggle recording and update the save control. */
 static void record_save_btn_cb(lv_event_t *e)
 {
     if (!is_record) {
-        /* Start recording */
         is_record = true;
 
         if (record_save_btn && lv_obj_is_valid(record_save_btn)) {
@@ -752,7 +745,6 @@ static void record_save_btn_cb(lv_event_t *e)
         IM_LOGD("record started\n");
         im_set_record_start_status(1);
     } else {
-        /* Stop recording */
         is_record = false;
         if (record_save_btn && lv_obj_is_valid(record_save_btn)) {
             lv_obj_set_style_bg_color(record_save_btn, lv_color_hex(UI_RECORD_BTN_BG), 0);
@@ -765,33 +757,28 @@ static void record_save_btn_cb(lv_event_t *e)
     }
 }
 
-/* Back button callback */
+/** @brief Close the recording page and show its parent page. */
 static void record_back_callback(lv_event_t *e)
 {
     IM_LOGD("record_back_callback \n");
 
-    /* Delete the keyboard first if it is still shown */
+    /** Close the keyboard before deleting the page because the keyboard lives on the top layer. */
     if (keyboard != NULL) {
         delete_keyboard();
         IM_LOGD("Keyboard closed before exit\n");
     }
 
-    /* Get the original parent container from the user data */
     lv_obj_t *original_parent = (lv_obj_t *)lv_event_get_user_data(e);
 
-    /* Get the root container of the record page (the whole page is deleted) */
     lv_obj_t *btn = lv_event_get_target(e);
     lv_obj_t *top_bar = lv_obj_get_parent(btn);
     lv_obj_t *main_container = lv_obj_get_parent(top_bar);
 
-    /* Delete the record page root container */
     if (main_container) {
         lv_obj_del(main_container);
         IM_LOGD("record interface closed\n");
 
-        /* Restore the original parent page if needed */
         if (original_parent && lv_obj_is_valid(original_parent)) {
-            /* Make sure the original page is visible */
             lv_obj_clear_flag(original_parent, LV_OBJ_FLAG_HIDDEN);
             lv_obj_invalidate(original_parent);
         }
@@ -821,30 +808,26 @@ static void record_back_callback(lv_event_t *e)
     }
 }
 
-/* Create the audio mode row */
+/** @brief Build an output switch and its associated duration field. */
 static lv_obj_t *create_audio_mode_row(lv_obj_t *parent, const char *mode_name, bool initial_state,
                                        lv_event_cb_t switch_cb)
 {
-    /* Create the mode row container */
     lv_obj_t *mode_row = lv_obj_create(parent);
     jz_lv_apply_style_by_name(mode_row, "AUDIO_MODE_ROW", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_obj_clear_flag(mode_row, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Create the top control row (label + switch) */
     lv_obj_t *control_row = lv_obj_create(mode_row);
     jz_lv_apply_style_by_name(control_row, "AUDIO_CONTROL_ROW", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_obj_set_flex_align(control_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(control_row, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Mode label */
     lv_obj_t *mode_label = lv_label_create(control_row);
     lv_label_set_text(mode_label, mode_name);
     jz_lv_apply_style_by_name(mode_label, "MODE_LABEL", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
 
-    /* Switch button */
     lv_obj_t *mode_switch = lv_switch_create(control_row);
     lv_obj_add_event_cb(mode_switch, switch_cb, LV_EVENT_VALUE_CHANGED, NULL);
     if (initial_state) {
@@ -854,25 +837,21 @@ static lv_obj_t *create_audio_mode_row(lv_obj_t *parent, const char *mode_name, 
     return mode_row;
 }
 
-/* Create the recording duration area */
 static lv_obj_t *create_duration_section(lv_obj_t *parent, int time)
 {
     char time_string[16];
     snprintf(time_string, sizeof(time_string), "%d", time);
 
-    /* Create the duration container */
     lv_obj_t *duration_section = lv_obj_create(parent);
     jz_lv_apply_style_by_name(duration_section, "DURATION_SECTION", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_obj_set_flex_align(duration_section, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(duration_section, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* "Recording duration (s)" label */
     lv_obj_t *duration_label = lv_label_create(duration_section);
     jz_lv_apply_style_by_name(duration_label, "DURATION_LABEL", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
 
-    /* Duration input */
     lv_obj_t *duration_input = lv_textarea_create(duration_section);
     jz_lv_apply_style_by_name(duration_input, "DURATION_INPUT", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
@@ -885,7 +864,6 @@ static lv_obj_t *create_duration_section(lv_obj_t *parent, int time)
     return duration_section;
 }
 
-/* Create the record-save page */
 lv_obj_t *create_record_save_tab(lv_obj_t *tabview)
 {
     lv_obj_t *save_tab = lv_tabview_add_tab(tabview, UI_AUDIO_SAVE_TAB_TITLE);
@@ -893,7 +871,6 @@ lv_obj_t *create_record_save_tab(lv_obj_t *tabview)
     lv_obj_set_flex_align(save_tab, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(save_tab, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Create the root container */
     lv_obj_t *main_cont = lv_obj_create(save_tab);
     jz_lv_apply_style_by_name(main_cont, "MAIN_CONTAINER", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
@@ -906,20 +883,17 @@ lv_obj_t *create_record_save_tab(lv_obj_t *tabview)
     audio_loop_enabled = record_config->save_loop_file;
     audio_valid_enabled = record_config->save_valid_file;
 
-    /* Path selection row */
     lv_obj_t *path_row = lv_obj_create(main_cont);
     jz_lv_apply_style_by_name(path_row, "PATH_DROPDOWN_ROW", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_obj_set_flex_align(path_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(path_row, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Path label */
     lv_obj_t *path_label = lv_label_create(path_row);
     jz_lv_apply_style_by_name(path_label, "PATH_DROPDOWN_LABEL", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_label_set_text(path_label, UI_AUDIO_SAVE_PATH);
 
-    /* Create the path dropdown */
     path_dropdown = lv_dropdown_create(path_row);
     jz_lv_apply_style_by_name(path_dropdown, "PATH_DROPDOWN", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
@@ -928,11 +902,9 @@ lv_obj_t *create_record_save_tab(lv_obj_t *tabview)
     lv_obj_t *dropdown_list = lv_dropdown_get_list(path_dropdown);
     lv_obj_set_style_text_font(dropdown_list, &jz_ui_font_16, LV_PART_MAIN);
 
-    /* Set the dropdown options */
     const char *path_options = UI_RECORD_PATH_FLASH "\n" UI_RECORD_PATH_SD_CARD;
     lv_dropdown_set_options(path_dropdown, path_options);
 
-    /* Select the configured entry by default */
     int selected_idx = 0;
     if (record_config->save_path[0] != '\0') {
         if (strcmp(record_config->save_path, RECORD_FILE_PATH_SD_CARD) == 0) {
@@ -943,22 +915,18 @@ lv_obj_t *create_record_save_tab(lv_obj_t *tabview)
     }
     lv_dropdown_set_selected(path_dropdown, selected_idx);
 
-    /* 1. Audio Cap mode row */
     lv_obj_t *audio_cap_row =
         create_audio_mode_row(main_cont, UI_AUDIO_CAP_MODE, record_config->save_cap_file, audio_cap_switch_event_cb);
     audio_cap_duration_section = create_duration_section(audio_cap_row, record_config->cap_file_time);
 
-    /* 2. Audio Loop mode row */
     lv_obj_t *audio_loop_row =
         create_audio_mode_row(main_cont, UI_AUDIO_LOOP_MODE, record_config->save_loop_file, audio_loop_switch_event_cb);
     audio_loop_duration_section = create_duration_section(audio_loop_row, record_config->loop_file_time);
 
-    /* 3. Audio Valid mode row */
     lv_obj_t *audio_valid_row = create_audio_mode_row(main_cont, UI_AUDIO_VALID_MODE, record_config->save_valid_file,
                                                       audio_valid_switch_event_cb);
     audio_valid_duration_section = create_duration_section(audio_valid_row, record_config->valid_file_time);
 
-    /* 4. Audio Valid for VI mode row */
     audio_valid_for_vi_enabled = record_config->save_valid_for_vi_file;
     lv_obj_t *audio_valid_for_vi_row =
         create_audio_mode_row(main_cont, UI_AUDIO_VALID_FOR_VI_MODE, audio_valid_for_vi_enabled,
@@ -966,20 +934,18 @@ lv_obj_t *create_record_save_tab(lv_obj_t *tabview)
     audio_valid_for_vi_duration_section =
         create_duration_section(audio_valid_for_vi_row, record_config->valid_for_vi_file_time);
 
-    /* Restore visibility of the duration controls from the saved mode settings. */
+    /** Show duration fields only for outputs enabled in the saved configuration. */
     set_audio_duration_visible(audio_cap_duration_section, record_config->save_cap_file);
     set_audio_duration_visible(audio_loop_duration_section, record_config->save_loop_file);
     set_audio_duration_visible(audio_valid_duration_section, record_config->save_valid_file);
     set_audio_duration_visible(audio_valid_for_vi_duration_section, record_config->save_valid_for_vi_file);
 
-    /* Create the control button row */
     lv_obj_t *control_button_row = lv_obj_create(main_cont);
     jz_lv_apply_style_by_name(control_button_row, "CONTROL_BTN_ROW", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_obj_set_flex_align(control_button_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(control_button_row, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Save config button */
     lv_obj_t *record_cfg_btn = lv_btn_create(control_button_row);
     jz_lv_apply_style_by_name(record_cfg_btn, "RECORD_BTN", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
@@ -990,7 +956,6 @@ lv_obj_t *create_record_save_tab(lv_obj_t *tabview)
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_obj_center(record_cfg_label);
 
-    /* Start/stop recording toggle button */
     record_save_btn = lv_btn_create(control_button_row);
     jz_lv_apply_style_by_name(record_save_btn, "RECORD_BTN", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
@@ -1086,7 +1051,6 @@ static void create_search_roller(lv_obj_t *parent, time_range_t time_info)
     if (!search_data)
         return;
 
-    /* year roll */
     search_data->year_roller = lv_roller_create(parent);
     jz_lv_apply_style_by_name(search_data->year_roller, "TIME_ROLLER", ui_audio_record_play_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_play_style_d));
@@ -1100,13 +1064,11 @@ static void create_search_roller(lv_obj_t *parent, time_range_t time_info)
     lv_roller_set_options(search_data->year_roller, year_options, LV_ROLLER_MODE_NORMAL);
     lv_roller_set_selected(search_data->year_roller, time_info.year - 1900, LV_ANIM_OFF);
 
-    /* year label */
     lv_obj_t *year_label = lv_label_create(parent);
     lv_label_set_text(year_label, time_text.year);
     jz_lv_apply_style_by_name(year_label, "TIME_ROLL_LABEL", ui_audio_record_play_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_play_style_d));
 
-    /* month roll */
     search_data->month_roller = lv_roller_create(parent);
     jz_lv_apply_style_by_name(search_data->month_roller, "TIME_ROLLER", ui_audio_record_play_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_play_style_d));
@@ -1115,12 +1077,10 @@ static void create_search_roller(lv_obj_t *parent, time_range_t time_info)
     lv_roller_set_visible_row_count(search_data->month_roller, 3);
     lv_roller_set_selected(search_data->month_roller, time_info.month - 1, LV_ANIM_OFF);
 
-    /* month label */
     lv_obj_t *month_label = lv_label_create(parent);
     lv_label_set_text(month_label, time_text.month);
     jz_lv_apply_style_by_name(month_label, "TIME_ROLL_LABEL", ui_audio_record_play_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_play_style_d));
-    /* day roll */
     search_data->day_roller = lv_roller_create(parent);
     jz_lv_apply_style_by_name(search_data->day_roller, "TIME_ROLLER", ui_audio_record_play_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_play_style_d));
@@ -1128,13 +1088,11 @@ static void create_search_roller(lv_obj_t *parent, time_range_t time_info)
     lv_roller_set_visible_row_count(search_data->day_roller, 3);
     lv_roller_set_selected(search_data->day_roller, time_info.day, LV_ANIM_OFF);
 
-    /* day label */
     lv_obj_t *day_label = lv_label_create(parent);
     lv_label_set_text(day_label, time_text.day);
     jz_lv_apply_style_by_name(day_label, "TIME_ROLL_LABEL", ui_audio_record_play_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_play_style_d));
 
-    /* hour roll */
     search_data->hour_roller = lv_roller_create(parent);
     jz_lv_apply_style_by_name(search_data->hour_roller, "TIME_ROLLER", ui_audio_record_play_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_play_style_d));
@@ -1146,7 +1104,6 @@ static void create_search_roller(lv_obj_t *parent, time_range_t time_info)
     lv_roller_set_visible_row_count(search_data->hour_roller, 3);
     lv_roller_set_selected(search_data->hour_roller, time_info.hour, LV_ANIM_OFF);
 
-    /* hour label */
     lv_obj_t *hour_label = lv_label_create(parent);
     lv_label_set_text(hour_label, time_text.hour);
     jz_lv_apply_style_by_name(hour_label, "TIME_ROLL_LABEL", ui_audio_record_play_style_d,
@@ -1186,7 +1143,7 @@ static void file_name_click_event(lv_event_t *e)
 
     im_af_player_task_cfg_set_default(&task_cfg);
     task_cfg.name = "record_play";
-    task_cfg.pri = IM_AF_PLAYER_PRI_URGENT;
+    task_cfg.pri = IM_AF_PLAYER_PRI_HIGH;
     task_cfg.event_cb = record_file_play_cb;
     ret = im_af_player_open_file(fullpath, NULL, &task_cfg, &handle);
     if (ret != IM_AF_OK) {
@@ -1222,13 +1179,14 @@ static void parse_ta_time_to_range(lv_obj_t *ta, time_range_t *range)
         range->hour = 0;
 }
 
+/** @brief Sort recording names by timestamp, most recent first. */
 static int compare_file_by_timestamp(const void *a, const void *b)
 {
     const char *file_a = *(const char **)a;
     const char *file_b = *(const char **)b;
 
     long long ts_a = 0, ts_b = 0;
-    parse_file_timestamp(file_a, &ts_a); // timestamp parsing for .pcm is skipped
+    parse_file_timestamp(file_a, &ts_a);
     parse_file_timestamp(file_b, &ts_b);
 
     return (ts_a < ts_b) ? 1 : (ts_a > ts_b) ? -1 : 0;
@@ -1388,6 +1346,10 @@ static void ta_event_cb(lv_event_t *e)
     lv_obj_center(ok_label);
 }
 
+/**
+ * @brief Add time-range search controls and the recording results list.
+ * @param parent Parent container for the search controls.
+ */
 void record_play_search_create(lv_obj_t *parent)
 {
     char time[64] = {0};
@@ -1477,7 +1439,6 @@ lv_obj_t *create_record_play_tab(lv_obj_t *tabview)
                               JZ_LV_ARRAY_SIZE(ui_audio_record_play_style_d));
     lv_obj_set_flex_align(record_play_tab, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
-    /* Add the time selection and search area */
     record_play_search_create(record_play_tab);
 
     lv_obj_t *file_list_section = lv_menu_section_create(record_play_tab);
@@ -1496,57 +1457,47 @@ lv_obj_t *create_record_play_tab(lv_obj_t *tabview)
     return record_play_tab;
 }
 
-/* Create the recording page */
 lv_obj_t *create_audio_record(lv_obj_t *parent)
 {
     record_config = im_get_record_config();
-    /* Create the root container */
     lv_obj_t *main_container = lv_obj_create(parent);
     jz_lv_apply_style_by_name(main_container, "MAIN_CONTAINER", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_obj_clear_flag(main_container, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_pad_row(main_container, 0, LV_STATE_DEFAULT);
 
-    /* Create the top bar */
     lv_obj_t *top_bar = lv_obj_create(main_container);
     jz_lv_apply_style_by_name(top_bar, "TOP_BAR", ui_audio_record_style_d, JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_obj_clear_flag(top_bar, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_align(top_bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    /* Create the back button */
     lv_obj_t *back_btn = lv_btn_create(top_bar);
     jz_lv_apply_style_by_name(back_btn, "TOP_BAR_BTN", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_obj_add_event_cb(back_btn, record_back_callback, LV_EVENT_CLICKED, parent);
 
-    /* Back button icon */
     lv_obj_t *back_icon = lv_label_create(back_btn);
     jz_lv_apply_style_by_name(back_icon, "TOP_BAR_ICON", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
     lv_obj_center(back_icon);
 
-    /* Create the "Recording" title */
     lv_obj_t *title_label = lv_label_create(top_bar);
     jz_lv_apply_style_by_name(title_label, "TOP_BAR_TITLE", ui_audio_record_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
 
-    /* Create the tab view */
     lv_obj_t *tabview = lv_tabview_create(main_container, LV_DIR_TOP, 40);
     jz_lv_apply_style_by_name(tabview, "TABVIEW", ui_audio_record_style_d, JZ_LV_ARRAY_SIZE(ui_audio_record_style_d));
 
-    /* Create the record-save page */
     create_record_save_tab(tabview);
 
-    /* Create the record-playback page */
     create_record_play_tab(tabview);
 
     return main_container;
 }
 
 /**
- * @brief UI handler for record messages (dispatched by HMI, runs on the HMI thread)
- * @param msg HMI message: the command is in msg->cmd (values in im_record_cmd_t),
- *            the status is in msg->data
+ * @brief Dispatch a recording save result on the HMI thread.
+ * @param msg HMI message containing a command in cmd and a recording payload in data.
  */
 static void im_ui_audio_record_msg_handler(const im_hmi_msg_t *msg)
 {
@@ -1569,10 +1520,6 @@ static void im_ui_audio_record_msg_handler(const im_hmi_msg_t *msg)
     lv_port_lvgl_mutex_unlock();
 }
 
-/**
- * @brief Register the record UI handler with HMI
- * @return 0 on success, -1 on failure
- */
 int im_ui_audio_record_hmi_register(void)
 {
     return im_hmi_register_ui_handler(IM_HMI_TYPE_AUDIO_RECORD, im_ui_audio_record_msg_handler, "ui_audio_record");

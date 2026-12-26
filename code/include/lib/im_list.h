@@ -12,8 +12,8 @@ extern "C" {
 #endif
 
 #ifndef container_of
-#define container_of(ptr, type, member) ({                          \
-    const typeof( ((type *)0)->member ) *__mptr = (ptr);            \
+#define container_of(ptr, type, member) ({                      \
+    const __typeof__( ((type *)0)->member ) *__mptr = (ptr);    \
     (type *)( (char *)__mptr - offsetof(type,member) );})
 #endif
 
@@ -34,8 +34,8 @@ struct hlist_node {
     struct hlist_node *next, **pprev;
 };
 
-#define LIST_POISON1  ((void *) 0x0)
-#define LIST_POISON2  ((void *) 0x0)
+#define LIST_POISON1  NULL
+#define LIST_POISON2  NULL
 
 #ifndef ARCH_HAS_PREFETCH
 #define ARCH_HAS_PREFETCH
@@ -69,40 +69,40 @@ static inline void INIT_LIST_HEAD(struct list_head *list)
  * This is only for internal list manipulation where we know
  * the prev/next entries already!
  */
-static inline void __list_add(struct list_head *new,
+static inline void __list_add(struct list_head *entry,
                 struct list_head *prev,
                 struct list_head *next)
 {
-    next->prev = new;
-    new->next = next;
-    new->prev = prev;
-    prev->next = new;
+    next->prev = entry;
+    entry->next = next;
+    entry->prev = prev;
+    prev->next = entry;
 }
 
 /**
  * list_add - add a new entry
- * @new: new entry to be added
+ * @entry: new entry to be added
  * @head: list head to add it after
  *
  * Insert a new entry after the specified head.
  * This is good for implementing stacks.
  */
-static inline void list_add(struct list_head *new, struct list_head *head)
+static inline void list_add(struct list_head *entry, struct list_head *head)
 {
-    __list_add(new, head, head->next);
+    __list_add(entry, head, head->next);
 }
 
 /**
  * list_add_tail - add a new entry
- * @new: new entry to be added
+ * @entry: new entry to be added
  * @head: list head to add it before
  *
  * Insert a new entry before the specified head.
  * This is useful for implementing queues.
  */
-static inline void list_add_tail(struct list_head *new, struct list_head *head)
+static inline void list_add_tail(struct list_head *entry, struct list_head *head)
 {
-    __list_add(new, head->prev, head);
+    __list_add(entry, head->prev, head);
 }
 
 /*
@@ -134,23 +134,23 @@ static inline void list_del(struct list_head *entry)
 /**
  * list_replace - replace old entry by new one
  * @old : the element to be replaced
- * @new : the new element to insert
+ * @entry: the new element to insert
  *
  * If @old was empty, it will be overwritten.
  */
 static inline void list_replace(struct list_head *old,
-                struct list_head *new)
+                struct list_head *entry)
 {
-    new->next = old->next;
-    new->next->prev = new;
-    new->prev = old->prev;
-    new->prev->next = new;
+    entry->next = old->next;
+    entry->next->prev = entry;
+    entry->prev = old->prev;
+    entry->prev->next = entry;
 }
 
 static inline void list_replace_init(struct list_head *old,
-                struct list_head *new)
+                struct list_head *entry)
 {
-    list_replace(old, new);
+    list_replace(old, entry);
     INIT_LIST_HEAD(old);
 }
 
@@ -436,9 +436,9 @@ static inline void list_splice_tail_init(struct list_head *list,
  * @member:	the name of the list_struct within the struct.
  */
 #define list_for_each_entry(pos, head, member)                      \
-    for (pos = list_entry((head)->next, typeof(*pos), member);      \
+    for (pos = list_entry((head)->next, __typeof__(*pos), member);  \
          prefetch(pos->member.next), &pos->member != (head);        \
-         pos = list_entry(pos->member.next, typeof(*pos), member))
+         pos = list_entry(pos->member.next, __typeof__(*pos), member))
 
 /**
  * list_for_each_entry_reverse - iterate backwards over list of given type.
@@ -447,9 +447,9 @@ static inline void list_splice_tail_init(struct list_head *list,
  * @member:	the name of the list_struct within the struct.
  */
 #define list_for_each_entry_reverse(pos, head, member)              \
-    for (pos = list_entry((head)->prev, typeof(*pos), member);      \
+    for (pos = list_entry((head)->prev, __typeof__(*pos), member);  \
          prefetch(pos->member.prev), &pos->member != (head);        \
-         pos = list_entry(pos->member.prev, typeof(*pos), member))
+         pos = list_entry(pos->member.prev, __typeof__(*pos), member))
 
 /**
  * list_prepare_entry - prepare a pos entry for use in list_for_each_entry_continue()
@@ -460,7 +460,7 @@ static inline void list_splice_tail_init(struct list_head *list,
  * Prepares a pos entry for use as a start point in list_for_each_entry_continue().
  */
 #define list_prepare_entry(pos, head, member)                       \
-    ((pos) ? : list_entry(head, typeof(*pos), member))
+    ((pos) ? : list_entry(head, __typeof__(*pos), member))
 
 /**
  * list_for_each_entry_continue - continue iteration over list of given type
@@ -472,9 +472,9 @@ static inline void list_splice_tail_init(struct list_head *list,
  * the current position.
  */
 #define list_for_each_entry_continue(pos, head, member)             \
-    for (pos = list_entry(pos->member.next, typeof(*pos), member);  \
+    for (pos = list_entry(pos->member.next, __typeof__(*pos), member);  \
          prefetch(pos->member.next), &pos->member != (head);        \
-         pos = list_entry(pos->member.next, typeof(*pos), member))
+         pos = list_entry(pos->member.next, __typeof__(*pos), member))
 
 /**
  * list_for_each_entry_continue_reverse - iterate backwards from the given point
@@ -486,9 +486,9 @@ static inline void list_splice_tail_init(struct list_head *list,
  * the current position.
  */
 #define list_for_each_entry_continue_reverse(pos, head, member)     \
-    for (pos = list_entry(pos->member.prev, typeof(*pos), member);  \
+    for (pos = list_entry(pos->member.prev, __typeof__(*pos), member);  \
          prefetch(pos->member.prev), &pos->member != (head);        \
-         pos = list_entry(pos->member.prev, typeof(*pos), member))
+         pos = list_entry(pos->member.prev, __typeof__(*pos), member))
 
 /**
  * list_for_each_entry_from - iterate over list of given type from the current point
@@ -500,7 +500,7 @@ static inline void list_splice_tail_init(struct list_head *list,
  */
 #define list_for_each_entry_from(pos, head, member)                 \
     for (; prefetch(pos->member.next), &pos->member != (head);      \
-         pos = list_entry(pos->member.next, typeof(*pos), member))
+         pos = list_entry(pos->member.next, __typeof__(*pos), member))
 
 /**
  * list_for_each_entry_safe - iterate over list of given type safe against removal of list entry
@@ -510,10 +510,10 @@ static inline void list_splice_tail_init(struct list_head *list,
  * @member:	the name of the list_struct within the struct.
  */
 #define list_for_each_entry_safe(pos, n, head, member)              \
-    for (pos = list_entry((head)->next, typeof(*pos), member),      \
-         n = list_entry(pos->member.next, typeof(*pos), member);    \
+    for (pos = list_entry((head)->next, __typeof__(*pos), member),  \
+         n = list_entry(pos->member.next, __typeof__(*pos), member);    \
          &pos->member != (head);                                    \
-         pos = n, n = list_entry(n->member.next, typeof(*n), member))
+         pos = n, n = list_entry(n->member.next, __typeof__(*n), member))
 
 /**
  * list_for_each_entry_safe_continue
@@ -526,10 +526,10 @@ static inline void list_splice_tail_init(struct list_head *list,
  * safe against removal of list entry.
  */
 #define list_for_each_entry_safe_continue(pos, n, head, member)     \
-    for (pos = list_entry(pos->member.next, typeof(*pos), member),  \
-         n = list_entry(pos->member.next, typeof(*pos), member);    \
+    for (pos = list_entry(pos->member.next, __typeof__(*pos), member),  \
+         n = list_entry(pos->member.next, __typeof__(*pos), member);    \
          &pos->member != (head);                                    \
-         pos = n, n = list_entry(n->member.next, typeof(*n), member))
+         pos = n, n = list_entry(n->member.next, __typeof__(*n), member))
 
 /**
  * list_for_each_entry_safe_from
@@ -542,9 +542,9 @@ static inline void list_splice_tail_init(struct list_head *list,
  * removal of list entry.
  */
 #define list_for_each_entry_safe_from(pos, n, head, member)         \
-    for (n = list_entry(pos->member.next, typeof(*pos), member);    \
+    for (n = list_entry(pos->member.next, __typeof__(*pos), member);    \
          &pos->member != (head);                                    \
-         pos = n, n = list_entry(n->member.next, typeof(*n), member))
+         pos = n, n = list_entry(n->member.next, __typeof__(*n), member))
 
 /**
  * list_for_each_entry_safe_reverse
@@ -557,10 +557,10 @@ static inline void list_splice_tail_init(struct list_head *list,
  * of list entry.
  */
 #define list_for_each_entry_safe_reverse(pos, n, head, member)      \
-    for (pos = list_entry((head)->prev, typeof(*pos), member),      \
-         n = list_entry(pos->member.prev, typeof(*pos), member);    \
+    for (pos = list_entry((head)->prev, __typeof__(*pos), member),  \
+         n = list_entry(pos->member.prev, __typeof__(*pos), member);    \
          &pos->member != (head);                                    \
-         pos = n, n = list_entry(n->member.prev, typeof(*n), member))
+         pos = n, n = list_entry(n->member.prev, __typeof__(*n), member))
 
 /*
  * Double linked lists with a single pointer list head.
@@ -569,8 +569,8 @@ static inline void list_splice_tail_init(struct list_head *list,
  * You lose the ability to access the tail in O(1).
  */
 
-#define HLIST_HEAD_INIT { .first = NULL }
-#define HLIST_HEAD(name) struct hlist_head name = {  .first = NULL }
+#define HLIST_HEAD_INIT { NULL }
+#define HLIST_HEAD(name) struct hlist_head name = HLIST_HEAD_INIT
 #define INIT_HLIST_HEAD(ptr) ((ptr)->first = NULL)
 static inline void INIT_HLIST_NODE(struct hlist_node *h)
 {
@@ -663,7 +663,7 @@ static inline void hlist_add_after(struct hlist_node *n,
 #define hlist_for_each_entry(tpos, pos, head, member)               \
     for (pos = (head)->first;                                       \
          pos && ({ prefetch(pos->next); 1;}) &&                     \
-         ({ tpos = hlist_entry(pos, typeof(*tpos), member); 1;});   \
+         ({ tpos = hlist_entry(pos, __typeof__(*tpos), member); 1;});   \
          pos = pos->next)
 
 /**
@@ -675,7 +675,7 @@ static inline void hlist_add_after(struct hlist_node *n,
 #define hlist_for_each_entry_continue(tpos, pos, member)            \
     for (pos = (pos)->next;                                         \
          pos && ({ prefetch(pos->next); 1;}) &&                     \
-         ({ tpos = hlist_entry(pos, typeof(*tpos), member); 1;});   \
+         ({ tpos = hlist_entry(pos, __typeof__(*tpos), member); 1;});   \
          pos = pos->next)
 
 /**
@@ -686,7 +686,7 @@ static inline void hlist_add_after(struct hlist_node *n,
  */
 #define hlist_for_each_entry_from(tpos, pos, member)                \
     for (; pos && ({ prefetch(pos->next); 1;}) &&                   \
-         ({ tpos = hlist_entry(pos, typeof(*tpos), member); 1;});   \
+         ({ tpos = hlist_entry(pos, __typeof__(*tpos), member); 1;});   \
          pos = pos->next)
 
 /**
@@ -700,7 +700,7 @@ static inline void hlist_add_after(struct hlist_node *n,
 #define hlist_for_each_entry_safe(tpos, pos, n, head, member)       \
     for (pos = (head)->first;                                       \
          pos && ({ n = pos->next; 1; }) &&                          \
-         ({ tpos = hlist_entry(pos, typeof(*tpos), member); 1;});   \
+         ({ tpos = hlist_entry(pos, __typeof__(*tpos), member); 1;});   \
          pos = n)
 
 #ifdef __cplusplus

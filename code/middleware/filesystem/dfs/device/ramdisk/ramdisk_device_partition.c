@@ -32,9 +32,11 @@
  * 扇区字节 4096    最小块大小 > 16M +252K
  * 扇区字节 8192    最小块大小 > 32M +504K
  */
-#define DFS_ELM_RAMDISK_BLOCK_SIZE          (4096)
 #define RAMDISK_BLOCK_DEVICE_NAME           "ramdisk_ram0"
 
+_Static_assert((CONFIG_DFS_ELM_RAMDISK_BLOCK_SIZE &
+                (CONFIG_DFS_ELM_RAMDISK_BLOCK_SIZE - 1)) == 0,
+               "CONFIG_DFS_ELM_RAMDISK_BLOCK_SIZE must be a power of two");
 
 static int ramdisk_device_free_partition_information(ramdisk_block_partition_t *parts);
 
@@ -65,7 +67,7 @@ static void dump_partition_params(ramdisk_block_partition_t *parts)
 
 static int ramdisk_device_get_default_sector_size(void)
 {
-    return DFS_ELM_RAMDISK_BLOCK_SIZE;
+    return CONFIG_DFS_ELM_RAMDISK_BLOCK_SIZE;
 }
 
 /*

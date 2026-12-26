@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 import urllib.parse
+import uuid
 import zipfile
 from pathlib import Path
 from typing import TextIO
@@ -32,6 +33,7 @@ from context import detect_platform as _detect_platform
 from ftp_credentials import ftp_password, ftp_username
 
 SCRIPT_PATH = Path(__file__).resolve()
+SIBLING_APP_DIR = SCRIPT_PATH.parents[2] / "app"
 DISCOVERED_PROJECT_DIR = discover_project_dir(SCRIPT_PATH)
 DISCOVERED_REPO_ROOT = discover_repo_root(DISCOVERED_PROJECT_DIR)
 
@@ -97,8 +99,20 @@ def detect_platform_key() -> str:
     return pk
 
 
+def _canonical_toolchain_platform(platform_key: str) -> str:
+    """Map host and manifest keys to the canonical toolchain package key."""
+    manifest = _get_manifest()
+    resolver = getattr(manifest, "toolchain_platform_key", None)
+    if callable(resolver):
+        resolved = resolver(platform_key)
+        if isinstance(resolved, str) and resolved:
+            return resolved
+    return "macos" if platform_key == "macos-arm64" else platform_key
+
+
 def expected_compiler_name(platform_key: str) -> str:
     compiler_prefix = _get_manifest().compiler_prefix
+    platform_key = _canonical_toolchain_platform(platform_key)
     return f"{compiler_prefix}-gcc.exe" if platform_key == "windows" else f"{compiler_prefix}-gcc"
 
 
@@ -164,11 +178,37 @@ def resolve_path(repo_root: Path, raw_path: str) -> Path:
     return (repo_root / path).resolve()
 
 
+def _active_toolchain_roots() -> set[Path]:
+    """Return the configured root and complete toolchains used by Repo siblings."""
+    roots: set[Path] = set()
+    env_root = os.environ.get(_get_manifest().toolchain_env_var, "").strip()
+    if env_root:
+        roots.add(Path(env_root).expanduser().resolve())
+
+    manifest = _get_manifest()
+    platform_key = detect_platform_key()
+    package_platform_key = _canonical_toolchain_platform(platform_key)
+    for project_dir in (SIBLING_APP_DIR.resolve(),):
+        default_root = project_dir / manifest.default_toolchain_dest_root
+        if not default_root.is_dir():
+            continue
+        roots.update(
+            candidate.resolve()
+            for candidate in default_root.iterdir()
+            if candidate.is_dir()
+            and not candidate.name.startswith(".")
+            and toolchain_has_compiler(candidate, package_platform_key)
+        )
+    return roots
+
+
 def toolchain_has_compiler(toolchain_dir: Path, platform_key: str) -> bool:
+    platform_key = _canonical_toolchain_platform(platform_key)
     return (toolchain_dir / "bin" / expected_compiler_name(platform_key)).is_file()
 
 
 def _detect_installed_version(toolchain_dir: Path, platform_key: str) -> str | None:
+    platform_key = _canonical_toolchain_platform(platform_key)
     compiler = toolchain_dir / "bin" / expected_compiler_name(platform_key)
     if not compiler.is_file():
         return None
@@ -214,6 +254,41 @@ def build_download_url(
     return f"{base_url.rstrip('/')}/{platform_key}/{archive_name}"
 
 
+def _remove_partial_download(dest: Path) -> None:
+    with contextlib.suppress(FileNotFoundError):
+        dest.unlink()
+
+
+def _download_candidate(
+    candidate: str,
+    dest: Path,
+    stream: TextIO,
+    *,
+    can_fallback: bool,
+) -> bool:
+    """Try one URL; return True when the caller should switch addresses."""
+    _remove_partial_download(dest)
+    try:
+        _download_inner(candidate, dest, stream)
+    except (urllib.error.URLError, OSError) as exc:
+        if can_fallback and is_fallback_worthy(exc):
+            stream.write("\n  FTP host unreachable; retrying via fallback address...\n")
+            stream.flush()
+            return True
+        raise
+    except AttributeError as exc:
+        # Some Windows network stacks/security filters close the FTP control
+        # socket and leave ftplib.FTP.sock as None. The next command then fails
+        # in ftplib.putline() with:
+        #   AttributeError: 'NoneType' object has no attribute 'sendall'
+        # Normalize this to a transport error so the existing retry and
+        # hostname -> fallback-IP path can handle it.
+        if "sendall" in str(exc):
+            raise OSError(f"FTP control connection closed unexpectedly: {exc}") from exc
+        raise
+    return False
+
+
 def download_with_progress(
     url: str, dest: Path, stream: TextIO, expected_sha256: str | None = None,
     *, retries: int = 3,
@@ -223,30 +298,24 @@ def download_with_progress(
     for attempt in range(1, retries + 1):
         try:
             for index, candidate in enumerate(candidates):
-                try:
-                    with contextlib.suppress(FileNotFoundError):
-                        dest.unlink()
-                    _download_inner(candidate, dest, stream)
-                    break
-                except (urllib.error.URLError, OSError) as exc:
-                    last_err = exc
-                    if index + 1 < len(candidates) and is_fallback_worthy(exc):
-                        stream.write(
-                            "\n  FTP host unreachable; retrying via fallback address...\n"
-                        )
-                        stream.flush()
-                        continue
-                    raise
+                if _download_candidate(
+                    candidate,
+                    dest,
+                    stream,
+                    can_fallback=index + 1 < len(candidates),
+                ):
+                    continue
+                break
             break
         except (urllib.error.URLError, OSError) as exc:
+            last_err = exc
             if attempt < retries:
                 wait = 2 ** (attempt - 1)
                 stream.write(f"\n  Retrying in {wait}s (attempt {attempt}/{retries})...\n")
                 stream.flush()
                 time.sleep(wait)
     else:
-        with contextlib.suppress(FileNotFoundError):
-            dest.unlink()
+        _remove_partial_download(dest)
         raise SetupError(f"Download failed after {retries} attempts: {last_err}") from last_err
 
     if expected_sha256:
@@ -256,6 +325,10 @@ def download_with_progress(
             with contextlib.suppress(FileNotFoundError):
                 dest.unlink()
             raise SetupError(f"SHA-256 mismatch: expected {expected}, got {actual}")
+    if not dest.is_file() or dest.stat().st_size == 0:
+        with contextlib.suppress(FileNotFoundError):
+            dest.unlink()
+        raise SetupError(f"Downloaded archive is missing or empty: {dest}")
 
 
 def _download_inner(url: str, dest: Path, stream: TextIO) -> None:
@@ -286,6 +359,22 @@ def _download_inner(url: str, dest: Path, stream: TextIO) -> None:
         stream.flush()
 
 
+def _close_ftp(ftp: ftplib.FTP, *, graceful: bool) -> None:
+    """Close an FTP session without masking an earlier transfer error."""
+    try:
+        if graceful and getattr(ftp, "sock", None) is not None:
+            ftp.quit()
+    except Exception:  # noqa: BLE001 - cleanup must never replace the original error
+        pass
+    finally:
+        with contextlib.suppress(Exception):
+            ftp.close()
+
+
+def _ftp_has_connection(ftp: ftplib.FTP) -> bool:
+    return getattr(ftp, "sock", None) is not None
+
+
 def _download_ftp(parsed: urllib.parse.SplitResult, dest: Path, stream: TextIO) -> None:
     """Download directly with ftplib so Windows HTTP proxies cannot rewrite FTP."""
     host = parsed.hostname or ""
@@ -294,18 +383,40 @@ def _download_ftp(parsed: urllib.parse.SplitResult, dest: Path, stream: TextIO) 
     username = ftp_username() or parsed.username or "anonymous"
     password = ftp_password()
     path = urllib.parse.unquote(parsed.path or "")
-    if not path or path.endswith("/"):
+    if not path:
         raise SetupError(f"Invalid FTP download path: {parsed.geturl()}")
-    directory, _, filename = path.rpartition("/")
+    if path.endswith("/"):
+        ftp = ftplib.FTP()
+        logged_in = False
+        try:
+            ftp.connect(host, parsed.port or 21, timeout=60)
+            ftp.set_pasv(True)
+            ftp.login(username, password)
+            logged_in = True
+            ftp.cwd(path)
+            names = [name for name in ftp.nlst() if name not in {".", ".."}]
+        except (*ftplib.all_errors, AttributeError) as exc:
+            raise OSError(f"FTP listing failed: {exc}") from exc
+        finally:
+            _close_ftp(ftp, graceful=logged_in)
+        if not names:
+            raise SetupError(f"FTP directory is empty: {parsed.geturl()}")
+        return
     ftp = ftplib.FTP()
+    logged_in = False
+    directory, _, filename = path.rpartition("/")
     try:
         ftp.connect(host, parsed.port or 21, timeout=60)
+        ftp.set_pasv(True)
         ftp.login(username, password)
+        logged_in = True
+        if not _ftp_has_connection(ftp):
+            raise OSError("FTP control connection closed after login")
         if directory:
             ftp.cwd(directory)
         try:
             total = ftp.size(filename) or 0
-        except ftplib.all_errors:
+        except (*ftplib.all_errors, AttributeError):
             # Some FTP servers disable SIZE while still allowing RETR.
             total = 0
         downloaded = 0
@@ -324,13 +435,18 @@ def _download_ftp(parsed: urllib.parse.SplitResult, dest: Path, stream: TextIO) 
                 stream.flush()
 
             ftp.retrbinary(f"RETR {filename}", write_chunk, blocksize=8192)
+        if total and downloaded != total:
+            raise OSError(
+                f"FTP download incomplete: expected {total} bytes, got {downloaded}"
+            )
+        if downloaded == 0:
+            raise OSError(f"FTP download is empty: {parsed.geturl()}")
         stream.write("\n")
         stream.flush()
-    except ftplib.all_errors as exc:
+    except (*ftplib.all_errors, AttributeError) as exc:
         raise OSError(f"FTP download failed: {exc}") from exc
     finally:
-        with contextlib.suppress(ftplib.all_errors):
-            ftp.quit()
+        _close_ftp(ftp, graceful=logged_in)
 
 
 def _ftp_authenticated_url(url: str) -> str:
@@ -381,6 +497,8 @@ def _extract_with_progress(archive_path: Path, extract_dir: Path, stream: TextIO
             for i, member in enumerate(members, 1):
                 _archive_target(extract_dir, member.filename)
                 zf.extract(member, extract_dir)
+                if member.is_dir():
+                    continue
                 percent = i * 100 // len(members) if members else 100
                 bar = "=" * (percent // 2)
                 stream.write(f"\r  [{bar:<50}] {percent}% {i}/{len(members)} files")
@@ -468,21 +586,26 @@ def _powershell_quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+def _shell_quote(value: str) -> str:
+    return "'" + value.replace("'", "'\"'\"'") + "'"
+
+
 def _format_idempotent_path_setup(shell_name: str, bin_value: str) -> str:
     if shell_name == "powershell":
         quoted_bin = _powershell_quote(bin_value)
         return (
             f"$__imde_toolchain_bin = {quoted_bin}\n"
-            "if (-not (($env:PATH -split ';') -contains $__imde_toolchain_bin)) {\n"
-            '    $env:PATH = "$__imde_toolchain_bin;$env:PATH"\n'
+            "if (-not (($env:PATH -split [IO.Path]::PathSeparator) -contains $__imde_toolchain_bin)) {\n"
+            '    $env:PATH = "$__imde_toolchain_bin$([IO.Path]::PathSeparator)$env:PATH"\n'
             "}\n"
             "Remove-Variable __imde_toolchain_bin -ErrorAction SilentlyContinue"
         )
     if shell_name in ("bash", "zsh"):
+        quoted_bin = _shell_quote(bin_value)
         return (
             'case ":${PATH:-}:" in\n'
             f'  *:"{bin_value}":*) ;;\n'
-            f'  *) export PATH="{bin_value}:${{PATH:-}}" ;;\n'
+            f'  *) export PATH={quoted_bin}:"${{PATH:-}}" ;;\n'
             "esac"
         )
     if shell_name == "cmd":
@@ -495,15 +618,16 @@ def format_toolchain_env_snippet(
 ) -> str:
     value = str(toolchain_dir)
     bin_value = str(toolchain_dir / "bin")
-    if shell_name == "powershell":
-        root_line = f'$env:{env_var} = "{value}"'
-    elif shell_name in ("bash", "zsh"):
-        root_line = f'export {env_var}="{value}"'
+    if shell_name in ("bash", "zsh"):
+        root_line = f"export {env_var}={_shell_quote(value)}"
     elif shell_name == "cmd":
         root_line = f"set {env_var}={value}"
-    elif shell_name != "powershell":
+    elif shell_name == "powershell":
+        root_line = f"$env:{env_var} = {_powershell_quote(value)}"
+    else:
         raise SetupError(f"Unsupported shell: {shell_name}")
-    return f"{root_line}\n{_format_idempotent_path_setup(shell_name, bin_value)}"
+    path_setup = _format_idempotent_path_setup(shell_name, bin_value)
+    return f"{root_line}\n{path_setup}"
 
 
 def format_env_command(shell_name: str, toolchain_dir: Path) -> str:
@@ -512,70 +636,105 @@ def format_env_command(shell_name: str, toolchain_dir: Path) -> str:
     )
 
 
-def _write_env_files(toolchain_dir: Path) -> None:
-    """Write small env snippets so env.sh/env.ps1 can auto-source them."""
-    imde_dir = Path(__file__).resolve().parent
-    env_var = _get_manifest().toolchain_env_var
-    (imde_dir / ".toolchain_env.sh").write_text(
-        format_toolchain_env_snippet("bash", toolchain_dir, env_var) + "\n",
-        encoding="utf-8",
-    )
-    (imde_dir / ".toolchain_env.ps1").write_text(
-        format_toolchain_env_snippet("powershell", toolchain_dir, env_var) + "\n",
-        encoding="utf-8",
-    )
-
-
-def _remove_existing_toolchains(dest_root: Path, keep: Path) -> list[Path]:
-    """Remove all installed toolchain directories before a replacement install."""
-    removed: list[Path] = []
-    if not dest_root.is_dir():
-        return removed
-    for candidate in dest_root.iterdir():
-        if candidate.is_dir() and candidate.resolve() != keep.resolve():
-            if candidate.name.startswith(".imde-toolchain-"):
-                # A previous interrupted Windows install may leave a staging
-                # directory here. It is not an installed toolchain; remove it
-                # when possible, but do not make an in-use temp file fatal.
-                try:
-                    shutil.rmtree(candidate)
-                    removed.append(candidate)
-                except OSError as exc:
-                    if os.name == "nt" and getattr(exc, "winerror", None) == 32:
-                        continue
-                    raise
-                continue
-            try:
-                shutil.rmtree(candidate)
-            except OSError as exc:
-                if os.name == "nt" and getattr(exc, "winerror", None) == 32:
-                    raise SetupError(
-                        f"Cannot remove old toolchain '{candidate}': a file is in use. "
-                        "Close programs using tools/toolchains and retry."
-                    ) from exc
-                raise
-            removed.append(candidate)
-    if keep.exists():
-        shutil.rmtree(keep)
-        removed.append(keep)
-    return removed
-
-
-def _remove_other_toolchains(dest_root: Path, keep: Path) -> list[Path]:
-    removed: list[Path] = []
-    if not dest_root.is_dir():
-        return removed
-    for candidate in dest_root.iterdir():
-        if candidate.is_dir() and candidate.resolve() != keep.resolve():
-            shutil.rmtree(candidate)
-            removed.append(candidate)
-    return removed
-
-
 def detect_shell(default_platform: str) -> str:
     if default_platform == "windows":
         return "powershell"
     return "bash"
+
+
+def _same_toolchain_root(target: Path, root: Path) -> bool:
+    try:
+        return target.resolve() == root.resolve()
+    except OSError:
+        return target == root
+
+
+def _install_toolchain_directory(source: Path, target: Path) -> None:
+    """Install a validated toolchain and restore the previous one on failure."""
+    platform_key = _canonical_toolchain_platform(detect_platform_key())
+    if not toolchain_has_compiler(source, platform_key):
+        raise SetupError(f"Downloaded toolchain is missing its compiler: {source}")
+    _fix_toolchain_permissions(source)
+
+    staging = target.parent / f".imde-toolchain-stage-{uuid.uuid4().hex}"
+    backup = target.parent / f".imde-toolchain-backup-{uuid.uuid4().hex}"
+    shutil.move(str(source), str(staging))
+    had_target = target.exists()
+    try:
+        if had_target:
+            shutil.move(str(target), str(backup))
+        try:
+            shutil.move(str(staging), str(target))
+            if not toolchain_has_compiler(target, platform_key):
+                raise SetupError(
+                    f"Installed toolchain is missing its compiler: {target}"
+                )
+        except Exception:
+            if target.exists():
+                shutil.rmtree(target, ignore_errors=True)
+            if had_target and backup.exists():
+                shutil.move(str(backup), str(target))
+            raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+        if target.exists() and toolchain_has_compiler(target, platform_key):
+            shutil.rmtree(backup, ignore_errors=True)
+
+
+def _remove_other_toolchains(dest_root: Path, keep: Path) -> list[Path]:
+    """Remove stale toolchains only after the replacement is installed and verified."""
+    removed: list[Path] = []
+    if not dest_root.is_dir():
+        return removed
+    active_roots = _active_toolchain_roots()
+    platform_key = _canonical_toolchain_platform(detect_platform_key())
+    for candidate in dest_root.iterdir():
+        if not candidate.is_dir() or _same_toolchain_root(candidate, keep):
+            continue
+        if candidate.name.startswith("."):
+            if not candidate.name.startswith(".imde-toolchain-backup-"):
+                continue
+            if (
+                any(
+                    _same_toolchain_root(candidate, active_root)
+                    for active_root in active_roots
+                )
+                and toolchain_has_compiler(candidate, platform_key)
+            ):
+                print(
+                    "warning: preserving previous toolchain backup that is still "
+                    f"in use: {candidate}",
+                    file=sys.stderr,
+                )
+                continue
+            shutil.rmtree(candidate, ignore_errors=True)
+            continue
+        if not toolchain_has_compiler(candidate, platform_key):
+            continue
+        if any(
+            _same_toolchain_root(candidate, active_root)
+            for active_root in active_roots
+        ):
+            print(
+                f"warning: preserving in-use toolchain: {candidate}",
+                file=sys.stderr,
+            )
+            continue
+        try:
+            shutil.rmtree(candidate)
+            removed.append(candidate)
+        except OSError as exc:
+            if os.name == "nt" and getattr(exc, "winerror", None) == 32:
+                print(
+                    f"warning: stale toolchain is in use and was left in place: {candidate}",
+                    file=sys.stderr,
+                )
+                continue
+            print(
+                f"warning: failed to remove stale toolchain {candidate}: {exc}",
+                file=sys.stderr,
+            )
+    return removed
 
 
 def main() -> int:
@@ -583,13 +742,13 @@ def main() -> int:
     repo_root = Path(args.repo_root).resolve()
     manifest = _get_manifest()
     platform_key = detect_platform_key()
+    package_platform_key = _canonical_toolchain_platform(platform_key)
     shell_name = args.shell if args.shell != "auto" else detect_shell(platform_key)
-
     toolchain_name = _validate_leaf_name(
-        args.toolchain_name or manifest.toolchain_package_name(platform_key),
+        args.toolchain_name or manifest.toolchain_package_name(package_platform_key),
         "Toolchain name",
     )
-    archive_ext = manifest.toolchain_archive_ext(platform_key)
+    archive_ext = manifest.toolchain_archive_ext(package_platform_key)
     archive_name = _validate_leaf_name(
         args.archive_name or f"{toolchain_name}.{archive_ext}", "Archive name"
     )
@@ -600,14 +759,19 @@ def main() -> int:
     log_stream = sys.stderr if args.json else sys.stdout
 
     installed = toolchain_has_compiler(target_dir, platform_key)
-    required_version = manifest.toolchain_version(platform_key)
+    required_version = manifest.toolchain_version(package_platform_key)
     installed_version = _detect_installed_version(target_dir, platform_key) if installed else None
     version_matches = not required_version or installed_version == required_version
-    if installed and required_version and not version_matches:
+    if (
+        installed
+        and required_version
+        and not version_matches
+        and not args.force_reinstall
+    ):
         print(
             "Toolchain version "
             f"{installed_version or 'unknown'} installed, manifest requires {required_version}. "
-            "Reinstalling...",
+            "Keeping the existing installation until a replacement downloads successfully.",
             file=log_stream,
         )
     if installed and not args.force_reinstall and version_matches:
@@ -622,6 +786,7 @@ def main() -> int:
         payload = {
             "ok": True,
             "platform": platform_key,
+            "packagePlatform": package_platform_key,
             "toolchainDir": str(target_dir),
             "downloaded": False,
             "installedVersion": installed_version,
@@ -633,7 +798,6 @@ def main() -> int:
         else:
             print(f"Toolchain ready: {target_dir}")
             print(env_command)
-        _write_env_files(target_dir)
         return 0
 
     if args.skip_download:
@@ -648,16 +812,12 @@ def main() -> int:
             "Install manually or provide --base-url/--url-template."
         )
 
-    removed_toolchains = _remove_existing_toolchains(dest_root, target_dir)
-    if removed_toolchains:
-        print(
-            "Removed old toolchain installation(s): "
-            + ", ".join(str(path) for path in removed_toolchains),
-            file=log_stream,
-        )
+    # Keep the current install until the downloaded archive has been extracted,
+    # validated and moved into place. A network or archive failure must not
+    # destroy an otherwise usable toolchain.
 
     download_url = build_download_url(
-        platform_key=platform_key,
+        platform_key=package_platform_key,
         toolchain_name=toolchain_name,
         archive_name=archive_name,
         base_url=args.base_url,
@@ -673,20 +833,57 @@ def main() -> int:
         extract_dir = tmp_dir / "extract"
         extract_dir.mkdir(parents=True, exist_ok=True)
 
-        print(f"Downloading: {download_url}", file=log_stream)
-        download_with_progress(download_url, archive_path, log_stream, manifest.toolchain_sha256)
-        print(f"Extracting : {archive_path}", file=log_stream)
+        print(f"Downloading: {download_url}", file=log_stream, flush=True)
+        expected_sha256 = manifest.toolchain_sha256(package_platform_key)
+        if not expected_sha256:
+            raise SetupError(
+                f"No SHA-256 is configured for toolchain package {archive_name} "
+                f"on platform {package_platform_key}."
+            )
+        download_with_progress(
+            download_url,
+            archive_path,
+            log_stream,
+            expected_sha256,
+        )
+        print(f"Extracting : {archive_path}", file=log_stream, flush=True)
         _extract_with_progress(archive_path, extract_dir, log_stream)
-        extracted_root = find_extracted_toolchain_root(extract_dir, platform_key)
+        extracted_root = find_extracted_toolchain_root(
+            extract_dir, package_platform_key
+        )
+        # Archives created on Windows (or checked out without executable bits)
+        # can carry 0644 modes for the compiler and helpers. Repair permissions
+        # before probing `--version`; otherwise every fresh install is reported
+        # as "unknown" and never reaches the atomic install step.
+        _fix_toolchain_permissions(extracted_root)
+        extracted_version = _detect_installed_version(
+            extracted_root, package_platform_key
+        )
+        if required_version and extracted_version != required_version:
+            raise SetupError(
+                f"Downloaded toolchain version mismatch (downloaded: "
+                f"{extracted_version or 'unknown'}, required: {required_version}). "
+                "The existing toolchain installation was kept unchanged."
+            )
 
-        shutil.move(str(extracted_root), str(target_dir))
-        _fix_toolchain_permissions(target_dir)
+        _install_toolchain_directory(extracted_root, target_dir)
 
+    removed_toolchains = _remove_other_toolchains(dest_root, target_dir)
+    if removed_toolchains:
+        print(
+            "Removed old toolchain installation(s): "
+            + ", ".join(str(path) for path in removed_toolchains),
+            file=log_stream,
+        )
+
+    installed_version = _detect_installed_version(
+        target_dir, package_platform_key
+    )
     env_command = format_env_command(shell_name, target_dir)
-    installed_version = _detect_installed_version(target_dir, platform_key)
     payload = {
         "ok": True,
         "platform": platform_key,
+        "packagePlatform": package_platform_key,
         "toolchainDir": str(target_dir),
         "downloaded": True,
         "downloadUrl": download_url,
@@ -699,7 +896,6 @@ def main() -> int:
     else:
         print(f"Installed  : {target_dir}")
         print(env_command)
-    _write_env_files(target_dir)
     return 0
 
 

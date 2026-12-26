@@ -517,6 +517,16 @@ bool im_send_message_to_ui(im_hmi_msg_t data)
     return ok;
 }
 
+bool im_try_send_ui_notification(im_msg_type_t msg_type, uint32_t cmd)
+{
+    const im_hmi_msg_t msg = { .msg_type = msg_type, .cmd = cmd };
+
+    if (im_ui_msg_queue == NULL) {
+        return false;
+    }
+    return xQueueSend(im_ui_msg_queue, &msg, 0) == pdPASS;
+}
+
 bool im_send_msg_to_service(im_hmi_msg_t msg)
 {
     if (!im_hmi_prepare_payload(&msg)) {

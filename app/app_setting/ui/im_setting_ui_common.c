@@ -23,6 +23,7 @@
 #include "im_setting_system.h"
 #include "im_setting_volume.h"
 #include "ui_language_setting.h"
+#include "ui_theme_style.h"
 
 #if defined(CONFIG_IMAF_CAP)
 #include "im_af_cap.h"
@@ -44,6 +45,9 @@
 
 static lv_obj_t *s_player_slider;
 static lv_obj_t *s_capture_slider;
+#if UI_LANDSCAPE_PANEL_UI
+static lv_obj_t *s_media_slider;
+#endif
 
 static uint32_t im_setting_ui_volume_input_percent(int step)
 {
@@ -204,6 +208,92 @@ lv_obj_t *im_setting_ui_create_subpage(lv_obj_t *parent, int page_index, const c
 
 /* ------------------------------------------------------------ display zone */
 
+#if UI_LANDSCAPE_PANEL_UI
+static void im_setting_ui_theme_update(lv_event_t *e)
+{
+    static const uint32_t dot_colors[][3] = {
+        {0x0c1d26, 0x6cebd5, 0x54807c}, {0x233958, 0x85a6d5, 0x7995b5},
+        {0xfffdf7, 0xd7b895, 0xae9f87}, {0xf6eafa, 0xd6b6ea, 0xbc9bcf},
+    };
+    const ui_panel_palette_t *palette = ui_panel_palette();
+    lv_obj_t *grid = lv_event_get_target(e);
+    for (uint32_t i = 0; i < UI_PANEL_THEME_COUNT; i++) {
+        const bool selected = i == (uint32_t)ui_panel_theme_get();
+        const ui_panel_palette_t *preview = ui_panel_palette_for((ui_panel_theme_id_t)i);
+        lv_obj_t *box = lv_obj_get_child(grid, i);
+        ui_panel_surface(box, preview->card, selected ? palette->accent : preview->line);
+        lv_obj_set_style_radius(box, 12, 0);
+        lv_obj_set_style_border_width(box, selected ? 2 : 1, 0);
+        lv_obj_set_style_bg_color(box, lv_color_hex(preview->pressed), LV_STATE_PRESSED);
+        lv_obj_t *dot = lv_obj_get_child(box, 0);
+        lv_obj_set_style_bg_color(dot, lv_color_hex(dot_colors[i][0]), 0);
+        lv_obj_set_style_bg_grad_color(dot, lv_color_hex(dot_colors[i][1]), 0);
+        lv_obj_set_style_bg_grad_dir(dot, LV_GRAD_DIR_HOR, 0);
+        lv_obj_set_style_bg_main_stop(dot, 127, 0);
+        lv_obj_set_style_bg_grad_stop(dot, 128, 0);
+        lv_obj_set_style_border_color(dot, lv_color_hex(dot_colors[i][2]), 0);
+        lv_obj_set_style_border_width(dot, 1, 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(box, 1), lv_color_hex(preview->ink), 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(box, 2), lv_color_hex(preview->accent), 0);
+        if (selected) {
+            lv_obj_clear_flag(lv_obj_get_child(box, 2), LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(lv_obj_get_child(box, 2), LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
+static void im_setting_ui_theme_clicked(lv_event_t *e)
+{
+    const ui_panel_theme_id_t id = (ui_panel_theme_id_t)(uintptr_t)lv_event_get_user_data(e);
+    lv_obj_t *box = lv_event_get_target(e);
+    if (id != ui_panel_theme_get()) {
+        ui_panel_theme_set(id);
+        lv_event_send(lv_obj_get_screen(box), LV_EVENT_REFRESH, NULL);
+    }
+}
+
+void im_setting_ui_theme_choices_create(lv_obj_t *parent)
+{
+    static const lv_coord_t columns[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static const lv_coord_t rows[] = {44, 44, LV_GRID_TEMPLATE_LAST};
+    lv_obj_t *grid = ui_panel_box(parent);
+
+    lv_obj_set_size(grid, LV_PCT(100), 96);
+    lv_obj_set_style_pad_gap(grid, 8, 0);
+    lv_obj_set_grid_dsc_array(grid, columns, rows);
+    for (uint32_t i = 0; i < UI_PANEL_THEME_COUNT; i++) {
+        const ui_panel_palette_t *preview = ui_panel_palette_for((ui_panel_theme_id_t)i);
+        lv_obj_t *box = ui_panel_box(grid);
+        lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+        lv_obj_set_grid_cell(box, LV_GRID_ALIGN_STRETCH, i % 2, 1, LV_GRID_ALIGN_STRETCH, i / 2, 1);
+        lv_obj_t *dot = ui_panel_box(box);
+        lv_obj_set_size(dot, 14, 14);
+        lv_obj_set_style_bg_color(dot, lv_color_hex(preview->accent), 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_align(dot, LV_ALIGN_LEFT_MID, 6, 0);
+        lv_obj_align(ui_panel_label(box, ui_panel_theme_name((ui_panel_theme_id_t)i),
+                    &jz_ui_font_16, preview->ink), LV_ALIGN_CENTER, 0, 0);
+        lv_obj_align(ui_panel_label(box, LV_SYMBOL_OK, &lv_font_montserrat_14, preview->accent),
+                     LV_ALIGN_RIGHT_MID, -5, 0);
+        lv_obj_add_event_cb(box, im_setting_ui_theme_clicked, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)i);
+    }
+    lv_obj_add_event_cb(grid, im_setting_ui_theme_update, LV_EVENT_REFRESH, NULL);
+}
+
+static void im_setting_ui_theme_create(lv_obj_t *parent)
+{
+    lv_obj_t *section = lv_menu_section_create(parent);
+    lv_obj_set_style_pad_all(section, 10, 0);
+    lv_obj_set_style_pad_row(section, 8, 0);
+    ui_panel_label(section, SETTING_PANEL_TEXT("主题", "Theme"), &jz_ui_font_16, UI_THEME_INK);
+    im_setting_ui_theme_choices_create(section);
+    /* Insert the theme picker above the panel information. */
+    lv_obj_move_to_index(section, 1);
+}
+#endif
+
 lv_obj_t *im_setting_ui_create_display(lv_obj_t *parent)
 {
     lv_obj_t *page;
@@ -226,6 +316,9 @@ lv_obj_t *im_setting_ui_create_display(lv_obj_t *parent)
         return page;
     }
 
+#if UI_LANDSCAPE_PANEL_UI
+    im_setting_ui_theme_create(page);
+#endif
     im_setting_get_display_resolution(s_display_resolution, sizeof(s_display_resolution));
     cfg = im_setting_cfg_get();
     if (cfg == NULL) {
@@ -259,6 +352,20 @@ static void im_setting_ui_volume_player_cb(lv_event_t *e)
     uint32_t percent = im_setting_volume_level_to_percent((uint32_t)value);
     bool released = lv_event_get_code(e) == LV_EVENT_RELEASED;
 
+#if UI_LANDSCAPE_PANEL_UI
+    if (s_player_slider != NULL && slider != s_player_slider) {
+        lv_slider_set_value(s_player_slider, value, LV_ANIM_OFF);
+        lv_label_set_text_fmt(lv_obj_get_child(lv_obj_get_parent(s_player_slider), -1),
+                              "%d", value);
+    }
+    if (s_media_slider != NULL) {
+        if (slider != s_media_slider) {
+            lv_slider_set_value(s_media_slider, value, LV_ANIM_OFF);
+        }
+        lv_label_set_text_fmt(lv_obj_get_child(lv_obj_get_parent(s_media_slider), -1),
+                              "%d%%", value * UI_SETTING_VOLUME_PERCENT_PER_STEP);
+    }
+#endif
 #if defined(CONFIG_IMAF_PLAYER)
     {
         int ret = im_af_player_set_volume(percent);
@@ -275,6 +382,39 @@ static void im_setting_ui_volume_player_cb(lv_event_t *e)
         IM_LOGI("player volume set to %d", value);
     }
 }
+
+#if UI_LANDSCAPE_PANEL_UI
+static void im_setting_ui_volume_slider_deleted(lv_event_t *e)
+{
+    lv_obj_t **slider = lv_event_get_user_data(e);
+    *slider = NULL;
+}
+
+void im_setting_ui_media_volume_create(lv_obj_t *parent)
+{
+    lv_obj_t *row = ui_panel_box(parent);
+    lv_obj_t *value_label;
+    int value = s_player_slider != NULL ? (int)lv_slider_get_value(s_player_slider)
+                                       : (int)UI_SETTING_VOLUME_UI_MAX;
+
+    lv_obj_set_size(row, LV_PCT(100), 44);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 10, 0);
+    s_media_slider = lv_slider_create(row);
+    lv_obj_set_height(s_media_slider, 10);
+    lv_obj_set_flex_grow(s_media_slider, 1);
+    lv_obj_set_ext_click_area(s_media_slider, 12);
+    lv_slider_set_range(s_media_slider, 0, UI_SETTING_VOLUME_UI_MAX);
+    lv_slider_set_value(s_media_slider, value, LV_ANIM_OFF);
+    value_label = ui_panel_label(row, "", &jz_ui_font_16, UI_THEME_INK);
+    lv_obj_set_width(value_label, 48);
+    lv_label_set_text_fmt(value_label, "%d%%", value * UI_SETTING_VOLUME_PERCENT_PER_STEP);
+    lv_obj_add_event_cb(s_media_slider, im_setting_ui_volume_player_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_media_slider, im_setting_ui_volume_player_cb, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(s_media_slider, im_setting_ui_volume_slider_deleted, LV_EVENT_DELETE, &s_media_slider);
+}
+#endif
 
 static void im_setting_ui_volume_capture_cb(lv_event_t *e)
 {
@@ -358,6 +498,9 @@ lv_obj_t *im_setting_ui_create_sound(lv_obj_t *parent)
     } else {
         lv_obj_add_event_cb(s_player_slider, im_setting_ui_volume_player_cb,
                             LV_EVENT_RELEASED, NULL);
+#if UI_LANDSCAPE_PANEL_UI
+        lv_obj_add_event_cb(s_player_slider, im_setting_ui_volume_slider_deleted, LV_EVENT_DELETE, &s_player_slider);
+#endif
     }
 
     s_capture_slider = jz_lv_menu_slider_create(section, NULL,
@@ -525,6 +668,9 @@ void im_setting_ui_storage_refresh(void)
 
     /* The rows are rebuilt on every entry, after the shell's one-time pass. */
     im_setting_ui_center_text(s_storage_section);
+#if UI_LANDSCAPE_PANEL_UI
+    im_setting_ui_apply_theme(s_storage_section);
+#endif
 }
 
 lv_obj_t *im_setting_ui_create_storage(lv_obj_t *parent)
@@ -600,8 +746,15 @@ static void im_setting_ui_power_item_click_cb(lv_event_t *e)
             JZ_POPUP_BUTTON(NULL, UI_GENERAL_BUTTON_OK, im_setting_ui_power_ok_cb, (void *)action),
         };
 
-        jz_lv_popup_create(lv_layer_top(), action, power_item_popup_items,
-                           JZ_LV_ARRAY_SIZE(power_item_popup_items));
+        lv_obj_t *popup = jz_lv_popup_create(lv_layer_top(), action, power_item_popup_items,
+                                            JZ_LV_ARRAY_SIZE(power_item_popup_items));
+#if UI_LANDSCAPE_PANEL_UI
+        if (popup != NULL) {
+            im_setting_ui_apply_theme(popup);
+        }
+#else
+        (void)popup;
+#endif
     }
 }
 

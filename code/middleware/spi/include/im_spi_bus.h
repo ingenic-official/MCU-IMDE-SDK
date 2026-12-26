@@ -17,7 +17,7 @@ extern "C" {
 
 /** @brief SPI chip-select operating mode. */
 typedef enum {
-    IM_SPI_CS_MODE_NONE = 0U, /**< Do not control a chip-select signal. */
+    IM_SPI_CS_MODE_NONE = 0U, /**< No middleware-managed chip-select signal. */
     IM_SPI_CS_MODE_HARDWARE,  /**< Use a controller hardware chip select. */
     IM_SPI_CS_MODE_SOFTWARE,  /**< Use callback-driven software chip select. */
 } im_spi_cs_mode_t;
@@ -136,8 +136,9 @@ error_code_t im_spi_chip_select_software_config(
     void *context);
 
 /**
- * @brief Disable hardware and software chip-select control.
+ * @brief Set the middleware chip-select policy to NONE.
  * @param config Chip-select policy to update. NULL is ignored.
+ * @note This does not change pin routing or disable controller CS outputs.
  */
 void im_spi_chip_select_disable(im_spi_chip_select_config_t *config);
 

@@ -13,6 +13,7 @@
 extern void risc_v_vector_table(void);
 extern int os_freertos_port_is_in_isr(void);
 extern void vPortSetupTimerInterrupt(void);
+extern void vPortSuspendTimerInterrupt(void);
 extern size_t xCriticalNesting;
 
 static volatile uint32_t s_os_preempt_disable_count;
@@ -97,9 +98,18 @@ void os_end_scheduler(void)
     vTaskEndScheduler();
 }
 
+void os_suspend_scheduler_timer(void)
+{
+#if (configMTIME_BASE_ADDRESS != 0) && (configMTIMECMP_BASE_ADDRESS != 0)
+    if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) {
+        vPortSuspendTimerInterrupt();
+    }
+#endif
+}
+
 void os_resume_scheduler_timer(void)
 {
-    if (os_is_running() != 0) {
+    if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) {
         vPortSetupTimerInterrupt();
     }
 }
@@ -179,6 +189,14 @@ void os_enable_preempt(void)
 int os_preempt_is_disabled(void)
 {
     return (s_os_preempt_disable_count != 0U) ? 1 : 0;
+}
+
+int os_is_normal_task_context(void)
+{
+    return ((os_in_handler_mode() == 0) && (os_is_running() != 0) &&
+            (os_preempt_is_disabled() == 0) &&
+            (os_is_enter_critical() == 0)
+             && (os_local_interrupts_enabled() != 0) ) ? 1 : 0;
 }
 
 void os_stop_other_cpu(void)

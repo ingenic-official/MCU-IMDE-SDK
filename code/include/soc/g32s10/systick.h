@@ -20,6 +20,7 @@ extern "C" {
 typedef void (*systick_event_handler_t)(void);
 
 error_code_t systick_init(void);
+error_code_t systick_resume(void);
 bool systick_is_initialized(void);
 uint64_t systick_get_time_us(void);
 uint64_t systick_get_time_ns(void);

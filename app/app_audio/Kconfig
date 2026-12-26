@@ -13,6 +13,5 @@ config APP_AUDIO
     default n
     help
       Recording, playback, volume control and background music.
-      Optional voice features follow COMPONENT_ALGORITHM_KWS (wake-up)
-      and COMPONENT_ALIYUN_SDK (cloud dialog). Aliyun waits for Wi-Fi
-      connectivity and an IPv4 address before connecting.
+      With the Aliyun SDK enabled, the page starts the cloud backend without
+      the resident AI assistant. Voice wake-up requires COMPONENT_ALGORITHM_KWS.

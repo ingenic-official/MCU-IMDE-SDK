@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,6 +9,25 @@
 #include "im_time.h"
 
 static im_af_player_context_t g_player;
+/* Lifecycle calls run in task context. Serialize transitions without
+ * allocating a mutex during the first initialization. */
+static unsigned int g_player_lifecycle_gate;
+static unsigned int g_player_refs;
+
+/* The caller must hold the lifecycle lock. */
+static int im_af_player_deinit_resources(void);
+
+static void im_af_player_lifecycle_lock(void)
+{
+    while (__atomic_exchange_n(&g_player_lifecycle_gate, 1U, __ATOMIC_ACQUIRE) != 0U) {
+        os_msleep(1u);
+    }
+}
+
+static void im_af_player_lifecycle_unlock(void)
+{
+    __atomic_store_n(&g_player_lifecycle_gate, 0U, __ATOMIC_RELEASE);
+}
 
 static im_af_player_handle_t im_af_player_make_handle(uint16_t slot,
                                                       uint16_t generation);
@@ -623,7 +643,8 @@ int im_af_player_open_file(const char *path,
     if (effective_file_cfg->file_type != IM_AF_PLAYER_FILE_TYPE_PCM &&
         effective_file_cfg->file_type != IM_AF_PLAYER_FILE_TYPE_WAV &&
         effective_file_cfg->file_type != IM_AF_PLAYER_FILE_TYPE_MP3 &&
-        effective_file_cfg->file_type != IM_AF_PLAYER_FILE_TYPE_OPUS) {
+        effective_file_cfg->file_type != IM_AF_PLAYER_FILE_TYPE_OPUS &&
+        effective_file_cfg->file_type != IM_AF_PLAYER_FILE_TYPE_APE) {
         return IM_AF_ERR_UNSUPPORTED;
     }
     if (effective_file_cfg->file_type == IM_AF_PLAYER_FILE_TYPE_PCM &&
@@ -635,7 +656,8 @@ int im_af_player_open_file(const char *path,
         return ret;
     }
     if (effective_file_cfg->file_type == IM_AF_PLAYER_FILE_TYPE_MP3 ||
-        effective_file_cfg->file_type == IM_AF_PLAYER_FILE_TYPE_OPUS) {
+        effective_file_cfg->file_type == IM_AF_PLAYER_FILE_TYPE_OPUS ||
+        effective_file_cfg->file_type == IM_AF_PLAYER_FILE_TYPE_APE) {
         ret = im_af_player_file_source_open_data(path,
                                                  &task->file_source);
         if (ret != IM_AF_OK) {
@@ -645,7 +667,9 @@ int im_af_player_open_file(const char *path,
         ret = im_af_player_prepare_file_decoder(
             task,
             effective_file_cfg->file_type == IM_AF_PLAYER_FILE_TYPE_OPUS ?
-                IM_AF_PLAYER_STREAM_TYPE_OPUS : IM_AF_PLAYER_STREAM_TYPE_MP3,
+                IM_AF_PLAYER_STREAM_TYPE_OPUS :
+                (effective_file_cfg->file_type == IM_AF_PLAYER_FILE_TYPE_APE ?
+                    IM_AF_PLAYER_STREAM_TYPE_APE : IM_AF_PLAYER_STREAM_TYPE_MP3),
             IM_AF_OPUS_FRAMING_OGG);
     } else {
         if (effective_file_cfg->file_type == IM_AF_PLAYER_FILE_TYPE_WAV) {
@@ -713,7 +737,8 @@ int im_af_player_open_stream(const im_af_player_stream_cfg_t *stream_cfg,
     }
     if (effective_stream_cfg->stream_type != IM_AF_PLAYER_STREAM_TYPE_PCM &&
         effective_stream_cfg->stream_type != IM_AF_PLAYER_STREAM_TYPE_MP3 &&
-        effective_stream_cfg->stream_type != IM_AF_PLAYER_STREAM_TYPE_OPUS) {
+        effective_stream_cfg->stream_type != IM_AF_PLAYER_STREAM_TYPE_OPUS &&
+        effective_stream_cfg->stream_type != IM_AF_PLAYER_STREAM_TYPE_APE) {
         return IM_AF_ERR_UNSUPPORTED;
     }
     if (effective_stream_cfg->stream_type == IM_AF_PLAYER_STREAM_TYPE_PCM &&
@@ -757,7 +782,8 @@ int im_af_player_open_stream(const im_af_player_stream_cfg_t *stream_cfg,
     task->stream_type = effective_stream_cfg->stream_type;
     task->is_file = false;
     if (effective_stream_cfg->stream_type == IM_AF_PLAYER_STREAM_TYPE_MP3 ||
-        effective_stream_cfg->stream_type == IM_AF_PLAYER_STREAM_TYPE_OPUS) {
+        effective_stream_cfg->stream_type == IM_AF_PLAYER_STREAM_TYPE_OPUS ||
+        effective_stream_cfg->stream_type == IM_AF_PLAYER_STREAM_TYPE_APE) {
         encoded_capacity = effective_stream_cfg->input_buffer_bytes != 0u ?
                            effective_stream_cfg->input_buffer_bytes :
                            IM_AF_PLAYER_ENCODED_BUFFER_BYTES;
@@ -1087,10 +1113,16 @@ int im_af_player_write(im_af_player_handle_t handle, const void *data,
 
 bool im_af_player_is_initialized(void)
 {
-    return g_player.initialized;
+    bool initialized;
+
+    im_af_player_lifecycle_lock();
+    initialized = g_player.initialized;
+    im_af_player_lifecycle_unlock();
+    return initialized;
 }
 
-int im_af_player_init(const im_af_player_cfg_t *cfg)
+/* The caller must hold the lifecycle lock. */
+static int im_af_player_init_resources(const im_af_player_cfg_t *cfg)
 {
     im_af_player_cfg_t defaults;
     int ret;
@@ -1098,7 +1130,7 @@ int im_af_player_init(const im_af_player_cfg_t *cfg)
         return IM_AF_OK;
     }
     if (g_player.device_initialized) {
-        ret = im_af_player_deinit();
+        ret = im_af_player_deinit_resources();
         if (ret != IM_AF_OK) {
             return ret;
         }
@@ -1169,7 +1201,7 @@ int im_af_player_init(const im_af_player_cfg_t *cfg)
 
             IM_LOGE("im_af player: shared AIC playback unavailable ret=%d",
                     ret);
-            cleanup_ret = im_af_player_deinit();
+            cleanup_ret = im_af_player_deinit_resources();
             if (cleanup_ret != IM_AF_OK) {
                 IM_LOGE("im_af player: init rollback pending ret=%d", cleanup_ret);
                 return cleanup_ret;
@@ -1182,7 +1214,7 @@ int im_af_player_init(const im_af_player_cfg_t *cfg)
     return IM_AF_OK;
 }
 
-int im_af_player_deinit(void)
+static int im_af_player_deinit_resources(void)
 {
     unsigned int i;
     int ret;
@@ -1223,4 +1255,39 @@ int im_af_player_deinit(void)
     g_player.device_initialized = false;
     os_mutex_uninit(&g_player.lock);
     return IM_AF_OK;
+}
+
+int im_af_player_init(const im_af_player_cfg_t *cfg)
+{
+    int ret = IM_AF_OK;
+
+    im_af_player_lifecycle_lock();
+    if (g_player_refs == 0U) {
+        ret = im_af_player_init_resources(cfg);
+    } else if (!g_player.initialized) {
+        ret = IM_AF_ERR_BUSY;
+    }
+    if (ret == IM_AF_OK) {
+        ++g_player_refs;
+    }
+    im_af_player_lifecycle_unlock();
+    return ret;
+}
+
+int im_af_player_deinit(void)
+{
+    int ret = IM_AF_OK;
+
+    im_af_player_lifecycle_lock();
+    if (g_player_refs > 1U) {
+        --g_player_refs;
+    } else {
+        /* Also retry any pending rollback from a failed first init. */
+        ret = im_af_player_deinit_resources();
+        if (ret == IM_AF_OK) {
+            g_player_refs = 0U;
+        }
+    }
+    im_af_player_lifecycle_unlock();
+    return ret;
 }

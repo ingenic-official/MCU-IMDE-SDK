@@ -181,15 +181,15 @@ static const lcd_panel_t lcd_panel_fw070tft_v40m12 = {
     .timing = {
         /* Reduced blanking for EVB CON5 two-lane RGB888 operation.
          * The vendor sync widths and VFP are unchanged. */
-        .refresh_hz   = 60U,
+        .refresh_hz   = 48U,
         .pixclock_hz  = 0U,
         .hactive      = 1024U,
         .vactive      = 600U,
-        .hfront_porch = 34U,
-        .hback_porch  = 41U,
+        .hfront_porch = 30U,
+        .hback_porch  = 60U,
         .hsync_len    = 24U,
         .vfront_porch = 12U,
-        .vback_porch  = 11U,
+        .vback_porch  = 8U,
         .vsync_len    = 2U,
     },
     .default_fb_format = FB_PIXEL_FORMAT_ARGB8888,

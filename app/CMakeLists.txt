@@ -13,10 +13,7 @@
 #   app_bt/          Bluetooth audio
 #   app_uvc_uac/     USB video and audio applications
 #
-# This file only owns what is genuinely shared: the flash/data staging targets
-# and the registration function an application's app_fs.cmake calls. It must exist
-# before any application is included, because their app_fs.cmake runs during
-# include().
+# This file owns shared build configuration and flash/data resource staging.
 #
 # Resource staging goes to the build directory so the generic imde command can
 # pack it; the repository itself holds no staging copy:
@@ -76,12 +73,32 @@ function(app_partition_register partition input_dir output_dir)
 endfunction()
 
 # Shared board support.
+if(NOT CONFIG_APP_SMART_TRACK_PRODUCT)
+    target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/main.c")
+endif()
 target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
-    "${CMAKE_CURRENT_LIST_DIR}/main.c"
     "${CMAKE_CURRENT_LIST_DIR}/board/app_board.c")
 target_include_directories(${SDK_FIRMWARE_TARGET} PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}"
     "${CMAKE_CURRENT_LIST_DIR}/board")
+
+# Read the shared layout flag once before including the UI modules.
+if(CONFIG_APPLICATION_COMMON_UI)
+    set(_ui_config "${CMAKE_CURRENT_LIST_DIR}/app_launcher/include/ui_config.h")
+    set(_im_config_dir "${SDK_ROOT}/code/include/common")
+    sdk_target_get_config_dir(_sdk_config_dir "${SDK_TARGET_CORE_NAME}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_ui_config}" "${_im_config_dir}/im_config.h" "${_sdk_config_dir}/sdk_config.h")
+    execute_process(
+        COMMAND "${CMAKE_C_COMPILER}" -E -dM -x c
+            "-I${_im_config_dir}" "-I${_sdk_config_dir}" "${_ui_config}"
+        OUTPUT_VARIABLE _ui_macros COMMAND_ERROR_IS_FATAL ANY)
+    if(NOT "\n${_ui_macros}" MATCHES "\n#define UI_LANDSCAPE_PANEL_UI ([01])\n")
+        message(FATAL_ERROR "Expected UI_LANDSCAPE_PANEL_UI to be 0 or 1")
+    endif()
+    set(UI_LANDSCAPE_PANEL_UI "${CMAKE_MATCH_1}")
+endif()
 
 # Each module owns its source list and resources, with its own build switch.
 # Shared default volume configuration; each app owns its volume handling.
@@ -105,7 +122,7 @@ if(CONFIG_APPLICATION_SETTING)
     include("${CMAKE_CURRENT_LIST_DIR}/app_setting/CMakeLists.txt")
 endif()
 
-if(CONFIG_APP_SMART_TRACK)
+if(CONFIG_APP_SMART_TRACK OR CONFIG_APP_SMART_TRACK_PRODUCT)
     include("${CMAKE_CURRENT_LIST_DIR}/app_smart_track/CMakeLists.txt")
 endif()
 
@@ -121,14 +138,37 @@ if(CONFIG_APP_BT)
     include("${CMAKE_CURRENT_LIST_DIR}/app_bt/CMakeLists.txt")
 endif()
 
+# Audio and the AI assistant share the model and token table in /fs/kws_model/.
+if(CONFIG_COMPONENT_ALGORITHM_KWS AND (CONFIG_APP_AUDIO OR CONFIG_APP_AI_ASSISTANT))
+    if(NOT IS_DIRECTORY "${IMDE_KWS_INCLUDE_DIR}" OR NOT IS_DIRECTORY "${IMDE_KWS_MODEL_DIR}")
+        message(FATAL_ERROR "The KWS component must provide valid include and model directories")
+    endif()
+    app_partition_register(fs "${IMDE_KWS_MODEL_DIR}" kws_model REQUIRED)
+endif()
+
+if(CONFIG_APP_AI_ASSISTANT)
+    include("${CMAKE_CURRENT_LIST_DIR}/app_ai_assistant/CMakeLists.txt")
+endif()
+
 if(CONFIG_APP_AUDIO)
     include("${CMAKE_CURRENT_LIST_DIR}/app_audio/CMakeLists.txt")
 endif()
 
-# The Aliyun glue calls app functions (im_audio_set_play_volume, etc.), so it
-# needs CONFIG_APP_AUDIO as well: an SDK enabled for another application must
-# not pull it in.
-if(CONFIG_APP_AUDIO AND CONFIG_COMPONENT_ALIYUN_SDK)
+if(CONFIG_APP_CLOCK)
+    include("${CMAKE_CURRENT_LIST_DIR}/app_clock/CMakeLists.txt")
+endif()
+
+if(CONFIG_APP_WEATHER_TIME)
+    include("${CMAKE_CURRENT_LIST_DIR}/app_weather_time/CMakeLists.txt")
+endif()
+
+# The assistant, Audio and Clock use one compatible IMAF playback profile.
+if(CONFIG_APP_CLOCK OR CONFIG_APP_AUDIO OR CONFIG_APP_AI_ASSISTANT)
+    target_include_directories(${SDK_FIRMWARE_TARGET} PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/common/audio")
+endif()
+
+if(CONFIG_COMPONENT_ALIYUN_SDK AND (CONFIG_APP_AUDIO OR CONFIG_APP_AI_ASSISTANT))
     include("${CMAKE_CURRENT_LIST_DIR}/app_aliyun/CMakeLists.txt")
 endif()
 

@@ -1,15 +1,15 @@
-# MSCALER MID Example
+# MSCALER MID 示例
 
-This example demonstrates two core MSCALER MID behaviors:
+[English](README.en.md) | 中文
 
-1. Upscale one NV12 frame from 640x480 to 1280x960.
-2. Reuse the same MID configuration for four conversions.
+本示例演示两个核心 MSCALER MID 行为：
 
-The input image is embedded in the firmware with `IM_INCBIN`. Source and
-destination buffers are allocated in RAM. The example does not access SD cards,
-DFS, FatFs, or any other storage device.
+1. 将一帧 NV12 从 640x480 放大到 1280x960。
+2. 使用同一 MID 配置连续执行四次转换。
 
-## Data Flow
+输入图像通过 `IM_INCBIN` 嵌入固件。源缓冲区和目标缓冲区在 RAM 中分配。示例不访问 SD 卡、DFS、FatFs 或其他存储设备。
+
+## 数据流
 
 ```text
 embedded input_640x480_nv12.bin
@@ -24,18 +24,17 @@ im_mscaler_convert()
 RAM destination buffer (1280x960 NV12)
 ```
 
-The first `im_mscaler_convert()` programs the hardware. The next three calls
-reuse the same static configuration and the same buffer addresses.
+第一次 `im_mscaler_convert()` 配置硬件。之后三次调用复用同一静态配置和同一缓冲区地址。
 
-## Embedded Input
+## 内嵌输入
 
-The source image is:
+源图像为：
 
 ```text
 code/examples/resource/input_640x480_nv12.bin
 ```
 
-It is exactly one 640x480 NV12 frame:
+它正好是一帧 640x480 NV12：
 
 ```text
 Y plane:  640 x 480 bytes
@@ -43,7 +42,7 @@ UV plane: 640 x 240 bytes (interleaved UV, NV12)
 total:    460800 bytes
 ```
 
-## MID Usage
+## MID 用法
 
 ```c
 hal_mscaler_struct_init(&frame.param, &frame.frame);
@@ -62,25 +61,21 @@ for (i = 0; i < frame_count; i++) {
 im_mscaler_deinit();
 ```
 
-The HAL performs input/output cache maintenance inside the conversion path, so
-the example does not issue manual cache operations.
+HAL 在转换路径中完成输入/输出缓存维护，因此示例不执行手动缓存操作。
 
-## Board And Boot Configuration
+## 板级与启动配置
 
-The example uses the `g32s107_sk_full_8910` board configuration, UART0 at
-115200 baud, and the SoC CPM path with `CONFIG_CPM_ENABLE_STUB` disabled.
+示例使用 `g32s107_sk_full_8910` 板级配置、UART0 115200 波特，并走 SoC CPM 路径，`CONFIG_CPM_ENABLE_STUB` 关闭。
 
-The complete boot image is:
+完整启动镜像：
 
 ```text
 build/artifacts/spl_with_zero.bin
 ```
 
-It contains `g32s107ezqc-spl-sfcnand-800-250-uart0.bin` followed by the
-application. Flash this packed image rather than the application-only
-`g32s10_v1.bin`.
+它由 `g32s107ezqc-spl-sfcnand-800-250-uart0.bin` 和应用程序组成。请烧录该打包镜像，而不是仅含应用的 `g32s10_v1.bin`。
 
-## Build And Run
+## 构建与运行
 
 ```sh
 tools/imde/bin/imde clean
@@ -89,13 +84,13 @@ tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/mscaler/example configure
 tools/imde/bin/imde build
 ```
 
-Successful output ends with:
+成功输出以以下内容结尾：
 
 ```text
 MSCALER example: 640x480 -> 1280x960, 4 frames done, configuration reused
 ```
 
-## Return To The Default Application
+## 返回默认应用
 
 ```sh
 tools/imde/bin/imde -D SDK_APP_DIR= configure

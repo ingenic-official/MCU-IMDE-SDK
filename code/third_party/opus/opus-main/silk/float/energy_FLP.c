@@ -31,29 +31,29 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #include "SigProc_FLP.h"
 
-/* sum of squares of a silk_float array, with result as double */
-double silk_energy_FLP(
+/* sum of squares of a silk_float array, with result as silk_accum */
+silk_accum silk_energy_FLP(
     const silk_float    *data,
     opus_int            dataSize
 )
 {
-    opus_int i;
-    double   result;
+    opus_int   i;
+    silk_accum result;
 
     /* 4x unrolled loop */
-    result = 0.0;
+    result = SILK_ACCUM_CONST(0.0);
     for( i = 0; i < dataSize - 3; i += 4 ) {
-        result += data[ i + 0 ] * (double)data[ i + 0 ] +
-                  data[ i + 1 ] * (double)data[ i + 1 ] +
-                  data[ i + 2 ] * (double)data[ i + 2 ] +
-                  data[ i + 3 ] * (double)data[ i + 3 ];
+        result += data[ i + 0 ] * (silk_accum)data[ i + 0 ] +
+                  data[ i + 1 ] * (silk_accum)data[ i + 1 ] +
+                  data[ i + 2 ] * (silk_accum)data[ i + 2 ] +
+                  data[ i + 3 ] * (silk_accum)data[ i + 3 ];
     }
 
     /* add any remaining products */
     for( ; i < dataSize; i++ ) {
-        result += data[ i ] * (double)data[ i ];
+        result += data[ i ] * (silk_accum)data[ i ];
     }
 
-    silk_assert( result >= 0.0 );
+    silk_assert( result >= SILK_ACCUM_CONST(0.0) );
     return result;
 }

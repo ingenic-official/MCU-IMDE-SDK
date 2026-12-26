@@ -1,5 +1,6 @@
 # LVGL Middleware
 
+[English](README.en.md) | 中文
 LVGL 图形库的移植适配层。适配层只做两件事：把 LVGL 渲染出的整帧送到 DPU，
 以及把触摸控制器的事件转成 LVGL 坐标。具体屏幕与触摸控制器由调用方提供，
 适配层不依赖任何具体器件。

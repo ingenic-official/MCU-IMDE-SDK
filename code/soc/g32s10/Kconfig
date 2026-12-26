@@ -25,6 +25,7 @@ config SDK_CMAKE_TOOLCHAIN_FILE
 config G32S10_V1_BOOT_V0
     bool "Boot V0 small core from the V1 firmware"
     depends on BUILD_CORE_V1
+    select DRIVER_CPM
     default n
     help
       Build the V1-side V0 boot HAL as part of the V0 small-core driver,

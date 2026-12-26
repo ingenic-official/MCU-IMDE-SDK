@@ -19,6 +19,7 @@ extern "C" {
 #define WIFI_CORE_CTRL_AP_MAX_PSK_LEN            63
 #define WIFI_CORE_CTRL_AP_DEFAULT_MAX_STA         8
 #define WIFI_CORE_CTRL_AP_MAX_STA_SUPPORTED      16
+#define WIFI_CORE_CTRL_AP_MAX_VENDOR_IE_LEN      256
 
 /* -------------------------------------------------------------------------- */
 /* STA definitions                                                            */
@@ -213,6 +214,16 @@ struct wifi_core_ctrl_ap_wireless_config {
     unsigned int gtk_rekey_interval_sec;
 
     struct wifi_core_ctrl_ap_acs_config acs;
+
+    /** Extra vendor IE attached to Beacon / Probe Response (raw binary). */
+    uint8_t vendor_elements[WIFI_CORE_CTRL_AP_MAX_VENDOR_IE_LEN];
+    /** Number of valid bytes in vendor_elements; 0 means not set. */
+    size_t vendor_elements_len;
+
+    /** Extra IE attached to (Re)Association Response (raw binary). */
+    uint8_t assocresp_elements[WIFI_CORE_CTRL_AP_MAX_VENDOR_IE_LEN];
+    /** Number of valid bytes in assocresp_elements; 0 means not set. */
+    size_t assocresp_elements_len;
 };
 
 /** DHCP server configuration for AP clients. */

@@ -1,5 +1,6 @@
 # TTS G32S10 发布包（20261128，UraNUS 0.0.12）
 
+[English](README.en.md) | 中文
 版本：`1.0.0-beta`。源码基线：`kira-engine 3a5ce42`。本包包含重新编译的
 `libtts.a`、UraNUS 0.0.12 运行库、单音色和多音色两套模型 bundle，以及可直接
 上板的离线测试固件。

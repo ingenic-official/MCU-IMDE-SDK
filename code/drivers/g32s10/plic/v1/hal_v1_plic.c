@@ -5,6 +5,15 @@
 #include "im_log.h"
 #include "ll_v1_plic.h"
 
+typedef struct {
+    uint8_t priority[HAL_PLIC_IRQ_NUM + 1U];
+    uint32_t enable[2];
+    uint8_t threshold;
+} hal_plic_state_t;
+
+__attribute__((section(".pm_ctx"), used))
+static hal_plic_state_t s_plic_state;
+
 static bool hal_plic_source_id_is_valid(const uint32_t source_id)
 {
     return (source_id > 0U) && (source_id <= HAL_PLIC_IRQ_NUM);
@@ -190,6 +199,54 @@ error_code_t hal_plic_init(plic_regs_t *plicx)
     ll_plic_set_tar0_threshold(plicx, 0);
     ll_plic_set_tar1_threshold(plicx, 0);
 
+    return IM_OK;
+}
+
+error_code_t hal_plic_suspend(plic_regs_t *plicx)
+{
+    uint32_t source_id;
+    hal_plic_priority_t priority;
+    error_code_t ret;
+
+    IM_HAL_PARAM_CHECK(IS_PLIC_ALL_INSTANCE(plicx));
+
+    s_plic_state.priority[0] = 0U;
+    for (source_id = 1U; source_id <= HAL_PLIC_IRQ_NUM; source_id++) {
+        ret = hal_plic_get_irq_priority(plicx, source_id, &priority);
+        if (ret != IM_OK) {
+            return ret;
+        }
+        s_plic_state.priority[source_id] = (uint8_t)priority;
+    }
+    s_plic_state.enable[0] = ll_plic_get_tar0_enable_iel(plicx);
+    s_plic_state.enable[1] = ll_plic_get_tar0_enable_ieh(plicx);
+    s_plic_state.threshold = (uint8_t)ll_plic_get_tar0_threshold(plicx);
+    return IM_OK;
+}
+
+error_code_t hal_plic_resume(plic_regs_t *plicx)
+{
+    uint32_t source_id;
+    error_code_t ret;
+
+    IM_HAL_PARAM_CHECK(IS_PLIC_ALL_INSTANCE(plicx));
+
+    for (source_id = 1U; source_id <= HAL_PLIC_IRQ_NUM; source_id++) {
+        ret = hal_plic_set_irq_priority(
+            plicx,
+            source_id,
+            (hal_plic_priority_t)s_plic_state.priority[source_id]);
+        if (ret != IM_OK) {
+            return ret;
+        }
+    }
+    ret = hal_plic_set_threshold(
+        plicx, (hal_plic_priority_t)s_plic_state.threshold);
+    if (ret != IM_OK) {
+        return ret;
+    }
+    plicx->interrupt_enable_0[0] = s_plic_state.enable[0];
+    plicx->interrupt_enable_0[1] = s_plic_state.enable[1];
     return IM_OK;
 }
 

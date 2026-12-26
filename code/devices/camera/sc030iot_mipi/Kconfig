@@ -1,0 +1,8 @@
+config DEVICE_SENSOR_SC030IOT_MIPI
+    bool "SC030IoT MIPI camera sensor"
+    depends on MIDDLEWARE_CAMERA && DRIVER_CSI && DRIVER_I2C && MIDDLEWARE_I2C
+    default n
+    help
+      Build the SC030IoT 640x480 RAW10, one-lane 135 Mbps MIPI driver.
+      The supplied 24 MHz mode runs at nominal 29.97 fps.
+      Board resources are provided by the BSP camera port.

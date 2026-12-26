@@ -1,5 +1,10 @@
 /** @file
  * @brief Aliyun adapter API for URL audio playback.
+ * @details Cloud text-to-speech stops running or paused URL audio regardless
+ * of the playback scene. Releasing dialog audio focus can start a queued
+ * request but does not resume paused audio. A successful stop does not
+ * guarantee that background tasks have exited.
+ * @see aliyun_url_audio_service_wait_finish() for playback drain.
  */
 #ifndef IM_ALIYUN_URL_AUDIO_SERVICE_H
 #define IM_ALIYUN_URL_AUDIO_SERVICE_H
@@ -26,7 +31,7 @@ typedef enum {
     ALIYUN_URL_AUDIO_RUNNING, /**< A playback request is running. */
     ALIYUN_URL_AUDIO_PAUSED_BY_KWS, /**< Playback is paused after a KWS interruption. */
     ALIYUN_URL_AUDIO_STOPPED, /**< Playback was stopped. */
-    ALIYUN_URL_AUDIO_FINISHED, /**< The streaming pipeline finished. */
+    ALIYUN_URL_AUDIO_FINISHED, /**< The pipeline submitted all audio; the player may still be draining. */
     ALIYUN_URL_AUDIO_ERROR, /**< Playback failed. */
 } aliyun_url_audio_state_t;
 
@@ -40,8 +45,8 @@ void aliyun_url_audio_service_deinit(void);
 /**
  * @brief Submit a new URL playback request.
  * @param[in] url Nonempty audio URL, valid for the duration of the call.
- * @param[in] scene Playback scenario; currently unused by the adapter.
- * @param[in] policy Policy to apply when playback is interrupted.
+ * @param[in] scene Playback category; it does not affect playback behavior.
+ * @param[in] policy Policy to apply on a keyword-detection interrupt.
  * @return 0 if accepted, whether started or deferred; nonzero on failure.
  */
 int aliyun_url_audio_service_submit(const char *url,
@@ -91,6 +96,7 @@ aliyun_url_audio_state_t aliyun_url_audio_service_get_state(void);
 /**
  * @brief Wait for URL playback to finish and the player to drain.
  * @param[in] timeout_ms Timeout in milliseconds; 0 disables the timeout.
+ * @note Stopping playback does not complete this wait.
  * @retval 0 Playback completed.
  * @retval -1 The adapter is not initialized or a playback error occurred.
  * @retval -2 The wait timed out.

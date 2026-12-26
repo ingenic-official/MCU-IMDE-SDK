@@ -1,0 +1,7 @@
+config DEVICE_TOUCH_CST816D
+    bool "CST816D capacitive touch panel"
+    depends on MIDDLEWARE_INPUT && MIDDLEWARE_I2C && DRIVER_GPIO && DRIVER_IRQ && OS
+    help
+      Hynitron CST816D normal-mode I2C touch reports, up to two contacts.
+      Board supplies address (normally 0x15), reset and interrupt wiring.
+      No automatic firmware download or bootloader entry is performed.

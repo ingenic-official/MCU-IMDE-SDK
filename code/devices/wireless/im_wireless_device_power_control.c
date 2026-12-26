@@ -87,17 +87,20 @@ error_code_t im_wireless_power_off(void)
     }
 
     ret = im_gpio_signal_disable(&s_power_config.host_wake_wlan);
-    if (first_ret == IM_OK && ret != IM_OK) {
+    if (first_ret == IM_OK && ret != IM_OK &&
+        s_power_config.host_wake_wlan.port != IM_GPIO_PORT_INVALID) {
         first_ret = ret;
     }
 
     ret = im_gpio_signal_disable(&s_power_config.wlan_reg_on);
-    if (first_ret == IM_OK && ret != IM_OK) {
+    if (first_ret == IM_OK && ret != IM_OK &&
+        s_power_config.wlan_reg_on.port != IM_GPIO_PORT_INVALID) {
         first_ret = ret;
     }
 
     ret = im_gpio_signal_disable(&s_power_config.bt_wifi_power);
-    if (first_ret == IM_OK && ret != IM_OK) {
+    if (first_ret == IM_OK && ret != IM_OK &&
+        s_power_config.bt_wifi_power.port != IM_GPIO_PORT_INVALID) {
         first_ret = ret;
     }
 

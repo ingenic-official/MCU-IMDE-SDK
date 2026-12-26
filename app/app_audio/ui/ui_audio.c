@@ -1,14 +1,17 @@
-/* System headers */
+/**
+ * @file ui_audio.c
+ * @brief Audio home page, navigation, and background playback toggle.
+ */
+
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
 
-/* Third-party headers */
 #include "lvgl.h"
 #include "jz_lvgl_widget.h"
 
-/* Project headers */
+#include "im_config.h"
 #include "jz_lvgl_style.h"
 #include "ui_audio_language.h"
 #include "ui_common.h"
@@ -25,7 +28,7 @@
 #endif
 #include "im_log.h"
 
-/* Global flag tracking the background music state */
+/** Requested playback state for the control: true for play; false for pause or idle. */
 static bool g_audio_playing = false;
 
 jz_lv_style_t ui_audio_home_page_style_d[] = {
@@ -109,14 +112,21 @@ jz_lv_style_t ui_audio_home_page_style_d[] = {
 
 static void audio_page_callback(lv_event_t *e)
 {
-    im_audio_app_stop();
+#ifdef CONFIG_COMPONENT_ALIYUN_SDK
+    im_audio_hmi_detach();
+#endif
+    int ret = im_audio_app_stop();
+    if (ret != 0) {
+        IM_LOGE("audio: stop failed, ret=%d", ret);
+        return;
+    }
     chat_ui_deinit();
     g_audio_playing = false;
     ui_switch_page(PAGE_MAIN);
     ui_set_page(NULL, PAGE_AUDIO);
 }
 
-/* Settings button callback */
+/** @brief Open Audio settings when its control is clicked. */
 static void audio_setting_button_click_handler(lv_event_t *e)
 {
     lv_obj_t *btn = lv_event_get_target(e);
@@ -124,7 +134,7 @@ static void audio_setting_button_click_handler(lv_event_t *e)
     create_audio_setting(page);
 }
 
-/* Record button callback */
+/** @brief Open the recording page when its control is clicked. */
 static void audio_record_button_click_handler(lv_event_t *e)
 {
     lv_obj_t *btn = lv_event_get_target(e);
@@ -132,7 +142,7 @@ static void audio_record_button_click_handler(lv_event_t *e)
     create_audio_record(page);
 }
 
-/* Play/pause toggle button callback */
+/** @brief Toggle the requested background playback state and update the icon. */
 static void audio_play_pause_toggle_handler(lv_event_t *e)
 {
     lv_obj_t *btn = lv_event_get_target(e);
@@ -151,11 +161,19 @@ static void audio_play_pause_toggle_handler(lv_event_t *e)
 
 int create_audio_page(int page_id)
 {
+    int ret;
+
     IM_LOGI("create_audio_page\n");
 
     if (im_audio_app_is_busy()) {
         IM_LOGI("create_audio_page  failed\n");
         return -1;
+    }
+
+    ret = im_audio_app_start();
+    if (ret != 0) {
+        IM_LOGE("audio: start failed, ret=%d", ret);
+        return ret;
     }
 
     lv_obj_t *page = lv_scr_act();
@@ -168,7 +186,6 @@ int create_audio_page(int page_id)
     jz_lv_apply_style_by_name(page, "AUDIO_HOME_PAGE", ui_audio_home_page_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_home_page_style_d));
     #if 0
-    /* Load the background image first so it stays at the bottom */
     lv_obj_t *bg = lv_img_create(page);
     jz_lv_apply_style_by_name(bg, "AUDIO_PAGE_BG", ui_audio_home_page_style_d,
                               JZ_LV_ARRAY_SIZE(ui_audio_home_page_style_d));
@@ -176,7 +193,6 @@ int create_audio_page(int page_id)
 
     im_status_bar_create(page);
 
-    /* Create the settings button */
     lv_obj_t *settings_btn = lv_img_create(page);
     lv_obj_remove_style_all(settings_btn);
     jz_lv_apply_style_by_name(settings_btn, "AUDIO_SETTING_BTN", ui_audio_home_page_style_d,
@@ -185,7 +201,6 @@ int create_audio_page(int page_id)
     lv_obj_set_ext_click_area(settings_btn, 5);
     lv_obj_add_event_cb(settings_btn, audio_setting_button_click_handler, LV_EVENT_CLICKED, page);
 
-    /* Create the record button */
     lv_obj_t *record_btn = lv_img_create(page);
     lv_obj_remove_style_all(record_btn);
     jz_lv_apply_style_by_name(record_btn, "AUDIO_RECORD_BTN", ui_audio_home_page_style_d,
@@ -194,7 +209,6 @@ int create_audio_page(int page_id)
     lv_obj_set_ext_click_area(record_btn, 5);
     lv_obj_add_event_cb(record_btn, audio_record_button_click_handler, LV_EVENT_CLICKED, page);
 
-    /* Create the back button */
     lv_obj_t *back_btn = lv_img_create(page);
     lv_obj_remove_style_all(back_btn);
     jz_lv_apply_style_by_name(back_btn, "AUDIO_BACK_BTN", ui_audio_home_page_style_d,
@@ -203,7 +217,6 @@ int create_audio_page(int page_id)
     lv_obj_add_event_cb(back_btn, audio_page_callback, LV_EVENT_CLICKED, page);
     lv_obj_set_ext_click_area(back_btn, 12);
 
-    /* Create the play/pause toggle button */
     lv_obj_t *play_pause_btn = lv_img_create(page);
     lv_obj_remove_style_all(play_pause_btn);
     jz_lv_apply_style_by_name(play_pause_btn, "AUDIO_PLAY_PAUSE_BTN", ui_audio_home_page_style_d,
@@ -216,7 +229,7 @@ int create_audio_page(int page_id)
     chat_ui_init(page);
 
 #ifdef CONFIG_COMPONENT_ALIYUN_SDK
-    im_audio_hmi_register();
+    im_audio_hmi_attach();
 #endif
     im_ui_audio_record_hmi_register();
 
@@ -225,7 +238,6 @@ int create_audio_page(int page_id)
         im_status_bar_update();
     }
 
-    im_audio_app_start();
 
     return 0;
 }

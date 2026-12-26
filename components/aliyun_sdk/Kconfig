@@ -1,11 +1,12 @@
 config COMPONENT_ALIYUN_SDK
     bool "Aliyun (Qwen) voice SDK"
     depends on NET_WIFI_SERVICE
+    depends on COMPONENT_ALGORITHM_KWS
     select THIRD_PARTY_MBEDTLS
     select THIRD_PARTY_CJSON
     default n
     help
       Alibaba Cloud Qwen voice SDK: prebuilt libraries, HAL adaptation for
       g32s10, and application-layer glue. Requires NET_WIFI_SERVICE for Wi-Fi
-      connectivity. THIRD_PARTY_MBEDTLS and THIRD_PARTY_CJSON are selected
-      automatically.
+      connectivity and COMPONENT_ALGORITHM_KWS for local wake-up.
+      THIRD_PARTY_MBEDTLS and THIRD_PARTY_CJSON are selected automatically.

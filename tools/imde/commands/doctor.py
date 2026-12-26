@@ -10,7 +10,16 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from bootstrap import CMAKE_MIN_VERSION, _find_matching_wheel, _parse_cmake_version, _parse_wheel_tags, get_bootstrap_status
+from bootstrap import (
+    _find_matching_wheel,
+    _ninja_binary_usable,
+    _parse_wheel_tags,
+    cmake_path as get_cmake_path,
+    cmake_version as get_cmake_version,
+    cmake_version_supported,
+    get_bootstrap_status,
+    managed_session_environment,
+)
 from cmake import _find_named_preset, _load_presets, _pick_default_generator, _preset_exists
 from context import CLIError, Context, _which
 from manifest import platform_matches
@@ -64,9 +73,17 @@ def _read_cached_toolchain_root(cache_path: Path, env_var: str) -> Path | None:
 
 
 def _toolchain_recommendation(ctx: Context) -> str:
+    if getattr(ctx, "toolchain_explicit", False):
+        return (
+            f"Update the explicitly selected cross toolchain at `{ctx.toolchain_root}` "
+            f"or change `{ctx.manifest.toolchain_env_var}` / `--toolchain-root`. "
+            "IMDE will not replace an explicitly selected toolchain."
+        )
     return (
-        "Run `imde setup-toolchain` to install the configured cross toolchain, "
-        f"or set `{ctx.manifest.toolchain_env_var}` to an existing toolchain root."
+        "IMDE repairs missing or mismatched cross toolchains automatically. "
+        "If the download failed, check the reported network or archive error and "
+        "rerun `imde doctor`; a private toolchain can also be selected with "
+        f"`{ctx.manifest.toolchain_env_var}`."
     )
 
 
@@ -120,37 +137,58 @@ def _menuconfig_recommendation(ctx: Context) -> str:
 
 def _platform_command_hints(ctx: Context) -> dict[str, list[str]]:
     env_var = ctx.manifest.toolchain_env_var
+    cmake_min = ctx.manifest.cmake_supported_version_text
     if sys.platform.startswith("win"):
         return {
-            "cmake": ["Install CMake >= 3.20, or ensure `cmake.exe` is on PATH."],
+            "cmake": [
+                "IMDE repairs missing CMake automatically. If the download failed, "
+                f"check the reported error and rerun `imde doctor`; otherwise install "
+                f"CMake >= {cmake_min} manually."
+            ],
             "ninja": [
-                "Install `ninja` and ensure it is on PATH.",
+                "IMDE repairs missing Ninja automatically. If the download failed, "
+                "check the reported error and rerun `imde doctor`; otherwise install "
+                "Ninja manually."
             ],
             "toolchain": [
-                "Run `imde setup-toolchain` to install the configured cross toolchain.",
-                f"Or set `{env_var}` to an existing toolchain root.",
+                "IMDE repairs missing or mismatched cross toolchains automatically. "
+                "If the download failed, check the reported error and rerun `imde doctor`.",
+                f"A private toolchain can be selected with `{env_var}`.",
             ],
         }
     if sys.platform == "darwin":
         return {
-            "cmake": ["Install CMake >= 3.20 and ensure `cmake` is on PATH."],
+            "cmake": [
+                "IMDE repairs missing CMake automatically. If the download failed, "
+                f"check the reported error and rerun `imde doctor`; otherwise install "
+                f"CMake >= {cmake_min} manually."
+            ],
             "ninja": [
-                "Install `ninja` and ensure it is on PATH.",
+                "IMDE repairs missing Ninja automatically. If the download failed, "
+                "check the reported error and rerun `imde doctor`; otherwise install "
+                "Ninja manually."
             ],
             "toolchain": [
-                "Run `imde setup-toolchain` if the configured macOS "
-                "toolchain package is available.",
-                f"Or set `{env_var}` to an existing toolchain root.",
+                "IMDE repairs missing or mismatched cross toolchains automatically "
+                "when a macOS package is configured.",
+                f"A private toolchain can be selected with `{env_var}`.",
             ],
         }
     return {
-        "cmake": ["Install CMake >= 3.20 and ensure `cmake` is on PATH."],
+        "cmake": [
+            "IMDE repairs missing CMake automatically. If the download failed, "
+            f"check the reported error and rerun `imde doctor`; otherwise install "
+            f"CMake >= {cmake_min} manually."
+        ],
         "ninja": [
-            "Install `ninja` and ensure it is on PATH.",
+            "IMDE repairs missing Ninja automatically. If the download failed, "
+            "check the reported error and rerun `imde doctor`; otherwise install "
+            "Ninja manually."
         ],
         "toolchain": [
-            "Run `imde setup-toolchain` to install the configured cross toolchain.",
-            f"Or set `{env_var}` to an existing toolchain root.",
+            "IMDE repairs missing or mismatched cross toolchains automatically. "
+            "If the download failed, check the reported error and rerun `imde doctor`.",
+            f"A private toolchain can be selected with `{env_var}`.",
         ],
     }
 
@@ -185,10 +223,6 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
             message = f"Bundled dependency ready: {item}"
             auto_ready.append(message)
             add_grouped(grouped_auto_ready, "bootstrap", message)
-    if bootstrap_status.shell_env_ready:
-        message = f"Shell environment snippets ready: {', '.join(bootstrap_status.shell_env_files)}"
-        auto_ready.append(message)
-        add_grouped(grouped_auto_ready, "bootstrap", message)
     if bootstrap_status.ninja_ready and bootstrap_status.ninja_path:
         message = f"Ninja ready: {bootstrap_status.ninja_path}"
         auto_ready.append(message)
@@ -246,14 +280,15 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
     checks["workspace"] = workspace_status
     workspace_projects = workspace_status["projects"]
 
-    if workspace_status["repoWorkspace"] and workspace_status["manifestStatus"] == "repo-not-found":
-        item = "The `repo` command was not found, so source HEADs could not be compared with the active Manifest."
-        warnings.append(item)
-        add_manual("install_repo", "workspace", [item])
-    elif workspace_status["repoWorkspace"] and workspace_status["manifestStatus"] != "ok":
-        item = "Failed to read locked revisions with `repo manifest -r`; source revision consistency was not verified."
-        warnings.append(item)
-        add_manual("inspect_manifest", "workspace", [item])
+    # Repo only enables optional revision comparison. Standalone SDK checkouts
+    # and hosts without the Repo launcher are supported without warnings.
+    if workspace_status["repoWorkspace"] and workspace_status["manifestStatus"] != "ok":
+        item = (
+            "Repo manifest revision comparison is unavailable; "
+            "the SDK can still be built and used normally."
+        )
+        info_notes.append(item)
+        add_grouped(grouped_info, "workspace", item)
     elif workspace_status["workspaceMode"] in {"git", "directory"}:
         item = (
             f"Standalone {workspace_status['workspaceMode']} source layout detected; "
@@ -262,23 +297,31 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
         info_notes.append(item)
         add_grouped(grouped_info, "workspace", item)
     elif not workspace_status["repoWorkspace"]:
-        item = "Source layout is incomplete and no Repo workspace metadata is available."
-        warnings.append(item)
-        add_manual("checkout_sources", "workspace", [item])
+        item = "Standalone source layout detected; Repo metadata is not required."
+        info_notes.append(item)
+        add_grouped(grouped_info, "workspace", item)
 
+    optional_missing = set(workspace_status.get("optionalMissing", []))
+    reported_missing_projects: list[str] = []
     for key in workspace_status["missing"]:
+        if key in optional_missing:
+            continue
         path = workspace_projects[key]["path"]
         if key in workspace_status["requiredMissing"]:
             item = f"Required {key} repository is missing: {path}"
             problems.append(item)
         else:
-            item = f"Expected source repository is not checked out: {path}"
-            warnings.append(item)
+            continue
+        reported_missing_projects.append(key)
+
+    if reported_missing_projects:
         add_manual(
             "sync_sources",
             "workspace",
             [
-                "Get a complete SDK checkout and rerun `imde doctor`."
+                f"Required source repositories are not checked out: "
+                f"{', '.join(reported_missing_projects)}. "
+                "Run `repo sync -d` from the Repo workspace root."
             ],
         )
 
@@ -295,15 +338,6 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
             ["Commit or stash local work, then run `repo sync -d` from the Repo workspace root."],
         )
 
-    for key in workspace_status["dirty"]:
-        item = f"Source repository has uncommitted changes: {workspace_projects[key]['path']}"
-        warnings.append(item)
-        add_manual(
-            "clean_sources",
-            "workspace",
-            ["Commit or stash local changes before relying on the Repo Manifest baseline."],
-        )
-
     python_ok = True
     checks["python"] = {
         "ok": python_ok,
@@ -311,44 +345,39 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
         "version": sys.version.split()[0],
     }
 
-    cmake_bootstrap_error = ""
-    cmake_path = _which("cmake")
-    from bootstrap import ensure_cmake
-    try:
-        # Also attempt replacement when PATH contains an installed but
-        # unsupported CMake version.
-        ensure_cmake(ctx)
-    except Exception as exc:
-        cmake_bootstrap_error = str(exc)
-    cmake_path = _which("cmake")
-    cmake_path = cmake_path or bootstrap_status.cmake_path or (str(ctx.cmake_binary) if ctx.cmake_binary else None)
-    cmake_ok = cmake_path is not None
-    cmake_too_old = False
+    path_cmake = _which("cmake")
+    cmake_path_value = get_cmake_path(ctx)
+    cmake_ok = cmake_path_value is not None
+    cmake_too_old = (
+        not cmake_ok
+        and path_cmake is not None
+        and (get_cmake_version(path_cmake) or (999, 999, 999))
+        < ctx.manifest.cmake_min_version
+    )
     cmake_version = ""
     if cmake_ok:
         try:
             cp = _run(
-                [cmake_path, "--version"], cwd=ctx.project_dir, capture=True, verbose=ctx.verbose
+                [cmake_path_value, "--version"],
+                cwd=ctx.project_dir,
+                capture=True,
+                verbose=ctx.verbose,
             )
             cmake_version = cp.stdout.splitlines()[0] if cp.stdout else ""
-            parsed_version = _parse_cmake_version(cp.stdout)
-            cmake_too_old = parsed_version is not None and parsed_version[:2] < CMAKE_MIN_VERSION
-            cmake_ok = parsed_version is not None and not cmake_too_old
+            parsed_version = get_cmake_version(cmake_path_value)
+            minimum = ctx.manifest.cmake_min_version
+            cmake_too_old = parsed_version is not None and parsed_version < minimum
+            cmake_ok = cmake_version_supported(parsed_version, minimum)
         except subprocess.CalledProcessError:
             cmake_ok = False
     checks["cmake"] = {
         "ok": cmake_ok,
-        "path": cmake_path,
+        "path": cmake_path_value,
         "version": cmake_version,
         "tooOld": cmake_too_old,
-        "bootstrapError": cmake_bootstrap_error,
     }
     if not cmake_ok:
-        problems.append(
-            "cmake version too old"
-            if cmake_too_old
-            else (cmake_bootstrap_error or "cmake not found or unusable")
-        )
+        problems.append("cmake version too old" if cmake_too_old else "cmake not found or unusable")
         for item in platform_hints["cmake"]:
             manual_actions.append(item)
             add_grouped(grouped_manual_actions, "cmake", item)
@@ -404,7 +433,9 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
         manual_actions.append(item)
         add_grouped(grouped_manual_actions, "menuconfig", item)
 
-    ninja_path = _which("ninja")
+    ninja_path = _which("ninja") or _which("ninja.exe")
+    if ninja_path is not None and not _ninja_binary_usable(Path(ninja_path)):
+        ninja_path = None
     if ninja_path is None and bootstrap_status.ninja_path:
         ninja_path = bootstrap_status.ninja_path
     checks["ninja"] = {
@@ -419,7 +450,8 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
                 "install_ninja",
                 "ninja",
                 [
-                    "Ninja will be auto-injected when you run `imde configure` or `imde build`.",
+                    "IMDE attempted to install Ninja automatically. If the download failed, "
+                    "check the reported error and rerun `imde doctor`.",
                     "Or place a working `ninja` executable on PATH manually.",
                 ],
             )
@@ -448,10 +480,24 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
         if not ok:
             problems.append(f"{name} not found")
     if not all(v["ok"] for v in tool_results.values()):
-        for item in platform_hints["toolchain"]:
+        if getattr(ctx, "toolchain_explicit", False) and ctx.toolchain_root is not None:
+            missing_compilers = [
+                name for name, result in tool_results.items() if not result["ok"]
+            ]
+            item = (
+                f"Missing cross-toolchain tool(s) in `{ctx.toolchain_root}`: "
+                f"{', '.join(missing_compilers)}. Update the private toolchain or "
+                f"change `{ctx.manifest.toolchain_env_var}` / `--toolchain-root`; "
+                "IMDE will not replace an explicitly selected toolchain."
+            )
             manual_actions.append(item)
             add_grouped(grouped_manual_actions, "toolchain", item)
-    required_toolchain_version = ctx.manifest.toolchain_version(ctx.platform_key)
+        else:
+            for item in platform_hints["toolchain"]:
+                manual_actions.append(item)
+                add_grouped(grouped_manual_actions, "toolchain", item)
+    package_platform_key = ctx.manifest.toolchain_platform_key(ctx.platform_key)
+    required_toolchain_version = ctx.manifest.toolchain_version(package_platform_key)
     installed_toolchain_version: str | None = None
     has_toolchain_compiler = False
     if ctx.toolchain_root is not None and ctx.toolchain_root.is_dir():
@@ -462,7 +508,7 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
         has_toolchain_compiler = compiler_path.is_file()
         if has_toolchain_compiler:
             installed_toolchain_version = _detect_installed_version(
-                ctx.toolchain_root, ctx.platform_key
+                ctx.toolchain_root, package_platform_key
             )
     if (
         has_toolchain_compiler
@@ -473,11 +519,27 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
             f"Toolchain version {installed_toolchain_version or 'unknown'} installed, "
             f"manifest requires {required_toolchain_version}."
         )
-        warnings.append(warn)
+        checks["toolchain"] = {
+            "ok": False,
+            "root": str(ctx.toolchain_root) if ctx.toolchain_root else None,
+            "installedVersion": installed_toolchain_version,
+            "requiredVersion": required_toolchain_version,
+        }
+        problems.append(warn)
         add_grouped(grouped_info, "toolchain", warn)
-        info = "Run `imde setup-toolchain` to reinstall the required toolchain version."
-        info_notes.append(info)
-        add_grouped(grouped_info, "toolchain", info)
+        if getattr(ctx, "toolchain_explicit", False) and ctx.toolchain_root is not None:
+            info = (
+                f"Update the private toolchain at `{ctx.toolchain_root}` or change "
+                f"`{ctx.manifest.toolchain_env_var}` / `--toolchain-root`. "
+                "IMDE will not automatically replace an explicitly selected toolchain."
+            )
+        else:
+            info = (
+                "IMDE automatically replaces a mismatched managed toolchain on the next "
+                "`imde doctor` or build command. If download failed, check the reported error."
+            )
+        manual_actions.append(info)
+        add_grouped(grouped_manual_actions, "toolchain", info)
     cached_toolchain = _read_cached_toolchain_root(ctx.cmake_cache, ctx.manifest.toolchain_env_var)
     if (
         cached_toolchain is not None
@@ -494,15 +556,31 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
         info_notes.append(info)
         add_grouped(grouped_info, "toolchain", info)
 
-    checks["toolchain"] = {
-        "ok": all(v["ok"] for v in tool_results.values()),
-        "root": str(ctx.toolchain_root) if ctx.toolchain_root else None,
-        "cachedRoot": str(cached_toolchain) if cached_toolchain else None,
-        "installedVersion": installed_toolchain_version,
-        "requiredVersion": required_toolchain_version,
-        "tools": tool_results,
-    }
+    if "toolchain" not in checks:
+        checks["toolchain"] = {
+            "ok": all(v["ok"] for v in tool_results.values())
+            and (
+                not required_toolchain_version
+                or installed_toolchain_version == required_toolchain_version
+            ),
+            "root": str(ctx.toolchain_root) if ctx.toolchain_root else None,
+            "cachedRoot": str(cached_toolchain) if cached_toolchain else None,
+            "installedVersion": installed_toolchain_version,
+            "requiredVersion": required_toolchain_version,
+            "tools": tool_results,
+        }
+    else:
+        checks["toolchain"].update(
+            {
+                "cachedRoot": str(cached_toolchain) if cached_toolchain else None,
+                "tools": tool_results,
+            }
+        )
 
+    toolchain_ready = bool(checks.get("toolchain", {}).get("ok", False))
+    session_environment = managed_session_environment(
+        ctx, toolchain_ready=toolchain_ready
+    )
     result = {
         "ok": not problems,
         "version": IMDE_VERSION,
@@ -547,6 +625,15 @@ def cmd_doctor(ctx: Context, _args: argparse.Namespace) -> int:
                 for message in messages
             ],
         },
+        "sessionEnvironment": session_environment,
+        "hostContract": {
+            "python": ">=3.10",
+            "cmake": f">={ctx.manifest.cmake_supported_version_text}",
+            "ninja": "available",
+            "crossToolchain": ctx.manifest.toolchain_version(package_platform_key),
+            "persistence": "none",
+            "currentShellActivation": "env-entrypoint",
+        },
     }
     if ctx.json_output:
         _print_json(result)
@@ -572,7 +659,7 @@ def _print_doctor_text(
     logo_lines = get_logo().split("\n")
     logo_width = max(_visible_width(l.rstrip()) for l in logo_lines) if logo_lines else 40
     ver_raw = IMDE_VERSION_LABEL
-    ver_pad = max((logo_width - len(ver_raw)) // 2, 0)
+    ver_pad = max((logo_width - _visible_width(ver_raw)) // 2, 0)
     logo_lines.append("")
     logo_lines.append(" " * ver_pad + ver_raw)
 
@@ -614,7 +701,22 @@ def _print_doctor_text(
 
     ninja_ok = checks.get("ninja", {}).get("ok", False)
     if ninja_ok:
-        right_lines.append(_row_v(True, "Ninja", "", f.dim("ready")))
+        ninja_version = ""
+        try:
+            ninja_cmd = checks.get("ninja", {}).get("path")
+            cp = subprocess.run(
+                [ninja_cmd, "--version"] if ninja_cmd else ["ninja", "--version"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            ninja_version = cp.stdout.strip().splitlines()[0]
+        except (OSError, subprocess.SubprocessError, IndexError):
+            pass
+        right_lines.append(
+            _row_v(True, "Ninja", ninja_version, f.dim("ready"))
+        )
     else:
         right_lines.append(_row_v(False, "Ninja", "", f.fail("not found")))
 
@@ -624,7 +726,13 @@ def _print_doctor_text(
     if toolchain_ok:
         right_lines.append(_row_v(True, "Toolchain", toolchain_ver or ""))
     else:
-        right_lines.append(_row_v(False, "Toolchain", "", f.fail("not found")))
+        toolchain_required = checks.get("toolchain", {}).get("requiredVersion")
+        toolchain_label = (
+            "version mismatch"
+            if toolchain_ver and toolchain_required
+            else "not found"
+        )
+        right_lines.append(_row_v(False, "Toolchain", "", f.fail(toolchain_label)))
 
     menuconfig_ok = checks.get("menuconfig", {}).get("ok", False)
     mc_path = checks.get("menuconfig", {}).get("path", "")
@@ -639,8 +747,6 @@ def _print_doctor_text(
         gen = checks.get("generator", {}).get("value", "Ninja")
         right_lines.append(_row_v(True, "Generator", "", gen))
 
-    config_ok = ctx.dot_config.is_file()
-    right_lines.append(_row_v(config_ok, ".config", "", "present" if config_ok else "missing"))
     # ---- Summary ----
     ok_count = sum([
         True,  # python
@@ -650,10 +756,9 @@ def _print_doctor_text(
         toolchain_ok,
         menuconfig_ok,
         checks.get("presets", checks.get("generator", {})).get("ok", True),
-        config_ok,
         bs.first_run_notified,  # bootstrap
     ])
-    total = 9
+    total = 8
     right_lines.append("")
     if ok_count == total:
         right_lines.append(f"  {f.ok('All')} {total} checks passed")
@@ -661,9 +766,13 @@ def _print_doctor_text(
         right_lines.append(f"  {f.warn(f'{ok_count}/{total}')} checks passed")
 
     # ---- Responsive summary: logo and short status columns, paths below ----
-    logo_color = "\033[38;2;0;0;128m"
+    imde_color = "\033[38;2;0;0;128m"
     logo_reset = "\033[0m"
+
     logo_w = max(_visible_width(l.rstrip()) for l in logo_lines) if logo_lines else 0
+
+    def _colorize_logo_row(raw: str) -> str:
+        return f"{imde_color}{raw.ljust(logo_w)}{logo_reset}"
     right_width = max((_visible_width(line) for line in right_lines), default=0)
     terminal_width = shutil.get_terminal_size(fallback=(120, 24)).columns
     use_side_by_side = terminal_width >= logo_w + right_width + 4
@@ -671,9 +780,9 @@ def _print_doctor_text(
     if not use_side_by_side:
         if terminal_width >= logo_w + 4:
             for raw in logo_lines:
-                print(f"  {logo_color}{raw}{logo_reset}")
+                print(f"  {_colorize_logo_row(raw)}")
         else:
-            print(f"  {f.bold('IMDE')}  Ingenic MCU Dev Environment")
+            print(f"  {f.bold('IMDE')}")
             print(f"  {f.dim(IMDE_VERSION_LABEL)}")
         f.blank()
         for line in right_lines:
@@ -689,9 +798,7 @@ def _print_doctor_text(
             # status matrix anchored to the top of the right column.
             left_idx = i - logo_offset
             if 0 <= left_idx < len(logo_lines):
-                raw = logo_lines[left_idx]
-                raw_padded = raw.ljust(logo_w)
-                left = f"  {logo_color}{raw_padded}{logo_reset} "
+                left = f"  {_colorize_logo_row(logo_lines[left_idx])} "
             else:
                 left = " " * (logo_w + 3)
             right = right_lines[i] if i < len(right_lines) else ""
@@ -708,7 +815,6 @@ def _print_doctor_text(
         ("Ninja", checks.get("ninja", {}).get("path", "-")),
         ("Toolchain", checks.get("toolchain", {}).get("root", "-")),
         ("Menuconfig", checks.get("menuconfig", {}).get("path", "-")),
-        (".config", ctx.dot_config),
     ]
     f.blank()
     print(f"  {f.bold('Paths')}")

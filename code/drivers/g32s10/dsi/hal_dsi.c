@@ -31,6 +31,16 @@
 /** Upper bound for the PLL to lock after its reset is released. */
 #define DSI_PHY_PLL_LOCK_TIMEOUT_US 100000U
 
+#ifndef CONFIG_DSI_DPHY_PN_SWAP_CLK
+#define CONFIG_DSI_DPHY_PN_SWAP_CLK 0
+#endif
+#ifndef CONFIG_DSI_DPHY_PN_SWAP_DATA0
+#define CONFIG_DSI_DPHY_PN_SWAP_DATA0 0
+#endif
+#ifndef CONFIG_DSI_DPHY_PN_SWAP_DATA1
+#define CONFIG_DSI_DPHY_PN_SWAP_DATA1 0
+#endif
+
 typedef struct {
     dsi_regs_t *dsix;
     dphy_tx_regs_t *phyx;
@@ -517,6 +527,38 @@ static void dsi_config_host_phy_if(dsi_regs_t *dsix, const lcd_panel_t *panel)
     ll_dsi_set_dphy_dig_state(dsix, true);
 }
 
+static error_code_t dsi_config_dphy_pn_swap(dphy_tx_regs_t *phyx, uint8_t lane_count)
+{
+    dphy_tx_lane_regs_t *clk_lane;
+    dphy_tx_lane_regs_t *data_lane0;
+    dphy_tx_lane_regs_t *data_lane1 = NULL;
+
+    if ((lane_count < DSI_MIN_LANE_COUNT) || (lane_count > DSI_MAX_LANE_COUNT)) {
+        return IM_ERR_INVALID_PARAM;
+    }
+
+    clk_lane = dsi_get_lane(phyx, DPHY_TX_CLK_LANE);
+    data_lane0 = dsi_get_lane(phyx, DPHY_TX_DATA_LANE0);
+    if ((clk_lane == NULL) || (data_lane0 == NULL)) {
+        return IM_ERR_INVALID_PARAM;
+    }
+
+    if (lane_count > 1U) {
+        data_lane1 = dsi_get_lane(phyx, DPHY_TX_DATA_LANE1);
+        if (data_lane1 == NULL) {
+            return IM_ERR_INVALID_PARAM;
+        }
+    }
+
+    ll_dphy_tx_set_lane_swap(clk_lane, CONFIG_DSI_DPHY_PN_SWAP_CLK != 0);
+    ll_dphy_tx_set_lane_swap(data_lane0, CONFIG_DSI_DPHY_PN_SWAP_DATA0 != 0);
+    if (data_lane1 != NULL) {
+        ll_dphy_tx_set_lane_swap(data_lane1, CONFIG_DSI_DPHY_PN_SWAP_DATA1 != 0);
+    }
+
+    return IM_OK;
+}
+
 static error_code_t dsi_program_internal_dphy(dsi_regs_t *dsix, dphy_tx_regs_t *phyx,
                                               const lcd_panel_t *panel,
                                               uint32_t byte_clock_hz)
@@ -563,6 +605,11 @@ static error_code_t dsi_program_internal_dphy(dsi_regs_t *dsix, dphy_tx_regs_t *
     ll_dphy_tx_set_digital_reset_release(phyx, false);
     sys_time_delay_ms(5U);
     ll_dphy_tx_set_digital_reset_release(phyx, true);
+
+    ret = dsi_config_dphy_pn_swap(phyx, panel->dsi.lane_count);
+    if (ret != IM_OK) {
+        return ret;
+    }
 
     reg = ll_dphy_tx_read_ttl_reg03(phyx);
     reg &= ~DPHY_TX_TTL_REG03_TTL_MODE_MASK;

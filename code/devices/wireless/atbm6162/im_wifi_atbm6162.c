@@ -30,7 +30,7 @@
 #include "lwip/netif.h"
 #include "lwip/tcpip.h"
 
-#if defined(CONFIG_WIRELESS_ATBM_BLE) && (CONFIG_WIRELESS_ATBM_DEVICE == 0x6162)
+#if defined(CONFIG_WIRELESS_ATBM6162_BLE) && (CONFIG_WIRELESS_ATBM6162_DEVICE == 0x6162)
 #include "im_ble_atbm6162.h"
 #endif
 
@@ -262,20 +262,29 @@ static error_code_t atbm_disconnect(void)
  *  Ops: start_ap
  * -------------------------------------------------------------------------- */
 
-static error_code_t atbm_ap_start(const char *ssid,
-                                  const char *pwd,
-                                  int channel,
-                                  int hidden)
+static error_code_t atbm_ap_start(const im_wireless_ap_config_t *config)
 {
+    const char *ssid;
+    const char *pwd;
     int ssidlen = 0;
     int pwd_len = 0;
     ATBM_SECURITY_TYPE key_mgmt = ATBM_KEY_NONE;
 
+    if (config == NULL) {
+        return IM_ERR_INVALID_PARAM;
+    }
+    if ((config->vendor_elements_len > 0U) ||
+        (config->assocresp_elements_len > 0U)) {
+        IM_LOGE("[atbm] AP custom IE is not supported");
+        return IM_ERR_UNSUPPORTED;
+    }
     if (!g_wifi_init_done) {
         IM_LOGE("[atbm] wifi is not init done");
         return IM_ERR_NOT_READY;
     }
 
+    ssid = config->ssid;
+    pwd = config->pwd;
     if (ssid != NULL) {
         ssidlen = (int)strlen(ssid);
     }
@@ -288,7 +297,7 @@ static error_code_t atbm_ap_start(const char *ssid,
 
     wifi_StartAP_vif(1, (atbm_uint8 *)ssid, ssidlen,
                      (atbm_uint8 *)pwd, pwd_len,
-                     channel, key_mgmt, hidden, 11U);
+                     config->channel, key_mgmt, config->hidden, 11U);
     IM_LOGI("[atbm] start ap mode ......");
     return IM_OK;
 }
@@ -389,7 +398,7 @@ static int atbm_sdio_device_register_init(void)
     }
 
     /* 2. Bind the vendor transport to the started MSC0 SDIO device. */
-    s_sdio.bus_number = CONFIG_WIRELESS_ATBM_BUSNUM;
+    s_sdio.bus_number = CONFIG_WIRELESS_ATBM6162_BUSNUM;
     ret = (int)im_msc_device_sdio_init(&s_sdio);
     if (ret != 0) {
         IM_LOGE("[atbm] SDIO init failed ret=%d", ret);
@@ -427,7 +436,7 @@ error_code_t im_wifi_atbm6162_drv_init(void)
         return IM_ERR_HARDWARE;
     }
 
-#if defined(CONFIG_WIRELESS_ATBM_BLE) && (CONFIG_WIRELESS_ATBM_DEVICE == 0x6162)
+#if defined(CONFIG_WIRELESS_ATBM6162_BLE) && (CONFIG_WIRELESS_ATBM6162_DEVICE == 0x6162)
     ret = (int)im_ble_atbm6162_register();
     if (ret != (int)IM_OK) {
         IM_LOGE("[atbm] BLE backend registration failed: %d", ret);

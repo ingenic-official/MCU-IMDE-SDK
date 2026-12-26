@@ -41,9 +41,9 @@ void silk_warped_autocorrelation_FLP(
 )
 {
     opus_int    n, i;
-    double      tmp1, tmp2;
-    double      state[ MAX_SHAPE_LPC_ORDER + 1 ] = { 0 };
-    double      C[     MAX_SHAPE_LPC_ORDER + 1 ] = { 0 };
+    silk_accum  tmp1, tmp2;
+    silk_accum  state[ MAX_SHAPE_LPC_ORDER + 1 ] = { 0 };
+    silk_accum  C[     MAX_SHAPE_LPC_ORDER + 1 ] = { 0 };
 
     /* Order must be even */
     celt_assert( ( order & 1 ) == 0 );

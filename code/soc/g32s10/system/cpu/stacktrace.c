@@ -6,6 +6,7 @@
 #include <stdio.h>
 
 #include "im_config.h"
+#include "im_heap.h"
 #include "im_log.h"
 
 #if defined(CONFIG_BUILD_CORE_V0) && defined(CONFIG_BUILD_CORE_V1)
@@ -18,7 +19,6 @@ extern unsigned int __text_end;
 extern unsigned int _user_stack_start;
 extern unsigned int _user_stack_end;
 extern unsigned int _user_heap_start;
-extern unsigned int _user_heap_end;
 extern unsigned int __sram_text_start __attribute__((weak));
 extern unsigned int __sram_text_end __attribute__((weak));
 #else
@@ -89,12 +89,12 @@ static bool stacktrace_is_stack_range(uintptr_t address, size_t size)
            stacktrace_range_contains(address,
                                      size,
                                      (uintptr_t)&_user_heap_start,
-                                     (uintptr_t)&_user_heap_end);
+                                     im_heap_get_end());
 #else
     return stacktrace_range_contains(address,
                                      size,
                                      (uintptr_t)&_user_stack_start,
-                                     (uintptr_t)&_user_heap_end);
+                                     im_heap_get_end());
 #endif
 }
 

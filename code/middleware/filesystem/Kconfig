@@ -87,6 +87,17 @@ config RAMDISK_DEVICE_MAPPED_PRE_LOAD
 
 endchoice
 
+config DFS_ELM_RAMDISK_BLOCK_SIZE
+    int "Default RAM disk logical sector size in bytes"
+    range 512 DFS_ELM_MAX_SECTOR_SIZE
+    default 4096 if DFS_ELM_MAX_SECTOR_SIZE >= 4096
+    default DFS_ELM_MAX_SECTOR_SIZE
+    help
+      Logical sector size for a RAM disk without a recognized FAT boot
+      sector. Use a power of two. FatFs requires at least 128 logical
+      sectors to format a volume. If the RAM disk already contains a
+      recognized filesystem, the sector size in its boot sector is used.
+
 config RAMDISK_DEVICE_SIZE
     int "Allocated RAM disk size in bytes"
     depends on RAMDISK_DEVICE_ALLOC

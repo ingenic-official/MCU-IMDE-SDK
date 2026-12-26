@@ -462,19 +462,10 @@ error_code_t im_shell_register_builtin_commands(void)
     }
 #endif
 
-#if defined(CONFIG_MIDDLEWARE_SHELL_CMD_NET_INFO)
-    extern error_code_t im_shell_cmd_net_info_register(void);
+#if defined(CONFIG_MIDDLEWARE_SHELL_CMD_IFCONFIG)
+    extern error_code_t im_shell_cmd_ifconfig_register(void);
 
-    ret = im_shell_cmd_net_info_register();
-    if (ret != IM_OK) {
-        return ret;
-    }
-#endif
-
-#if defined(CONFIG_MIDDLEWARE_SHELL_CMD_NET_CONFIG)
-    extern error_code_t im_shell_cmd_net_config_register(void);
-
-    ret = im_shell_cmd_net_config_register();
+    ret = im_shell_cmd_ifconfig_register();
     if (ret != IM_OK) {
         return ret;
     }

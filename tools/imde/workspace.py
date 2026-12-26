@@ -23,7 +23,11 @@ SOURCE_PROJECTS = {
     "proj": Path("."),
     "components": Path("components"),
     "app": Path("app"),
+    "test": Path("test"),
 }
+
+# Internal-only repositories that are never required for a public SDK checkout.
+OPTIONAL_SOURCE_PROJECTS = frozenset({"test"})
 
 
 def components_enabled(dot_config: Path) -> bool:
@@ -155,17 +159,24 @@ def inspect_source_workspace(project_dir: Path, dot_config: Path) -> dict[str, A
         projects[key] = _project_status(project_dir, relative_path, expected)
 
     missing = [key for key, value in projects.items() if not value["present"]]
+    optional_missing = [key for key in missing if key in OPTIONAL_SOURCE_PROJECTS]
+    required_missing_candidates = [
+        key for key in missing if key not in OPTIONAL_SOURCE_PROJECTS
+    ]
     mismatched = [
-        key for key, value in projects.items() if value["revisionMatches"] is False
+        key
+        for key, value in projects.items()
+        if key not in OPTIONAL_SOURCE_PROJECTS and value["revisionMatches"] is False
     ]
     dirty = [key for key, value in projects.items() if value["dirty"] is True]
     present_projects = [value for value in projects.values() if value["present"]]
     git_projects = [value for value in present_projects if value["gitMetadata"]]
+    required_project_count = len(SOURCE_PROJECTS) - len(OPTIONAL_SOURCE_PROJECTS)
     if workspace_root is not None:
         workspace_mode = "repo"
-    elif not missing and projects["proj"]["gitMetadata"]:
+    elif present_projects and len(git_projects) == len(present_projects):
         workspace_mode = "git"
-    elif len(present_projects) == len(projects):
+    elif len(present_projects) >= required_project_count:
         workspace_mode = "directory"
     elif git_projects:
         workspace_mode = "git-incomplete"
@@ -181,7 +192,7 @@ def inspect_source_workspace(project_dir: Path, dot_config: Path) -> dict[str, A
     )
     required_missing = [
         key
-        for key in missing
+        for key in required_missing_candidates
         if key == "app" or (key == "components" and components_required)
     ]
     return {
@@ -193,6 +204,7 @@ def inspect_source_workspace(project_dir: Path, dot_config: Path) -> dict[str, A
         "componentsEnabled": components_required,
         "projects": projects,
         "missing": missing,
+        "optionalMissing": optional_missing,
         "requiredMissing": required_missing,
         "mismatched": mismatched,
         "dirty": dirty,
@@ -206,7 +218,11 @@ def require_components(project_dir: Path, dot_config: Path) -> None:
     components_dir = project_dir / "components"
     if components_dir.is_dir() and (components_dir / "CMakeLists.txt").is_file():
         return
+    workspace_root = repo_workspace_root(project_dir)
+    sync_dir = workspace_root if workspace_root is not None else project_dir.parent
     raise WorkspaceError(
-        "Algorithm components are enabled, but the components directory is missing "
-        f"at {components_dir}. Get a complete SDK checkout and retry."
+        "Algorithm components are enabled, but the components repository is missing "
+        f"at {components_dir}.\n"
+        "Source repositories are managed by Repo. Run `repo sync -d` from "
+        f"{sync_dir} and retry. IMDE no longer clones source repositories automatically."
     )

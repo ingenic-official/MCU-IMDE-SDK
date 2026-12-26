@@ -9,12 +9,22 @@
 #include <stdint.h>
 
 #include "im_check.h"
+#include "im_config.h"
 #include "im_error.h"
+#include "im_irq.h"
+#include "im_log.h"
+#include "irqflags.h"
 #include "ll_aon.h"
+#include "im_time.h"
+#include "ll_v0.h"
+#if defined(CONFIG_BUILD_CORE_V0)
+#include "ll_v0_plic.h"
+#include "systick.h"
+#endif
 
-#define HAL_AON_CLOCK_SETTLE_CYCLES      100U
-#define HAL_AON_LIGHT_SLEEP_LATCH_CYCLES 100U
-#define HAL_AON_LPCLK_CHANGE_COUNT       0xFU
+#define HAL_AON_CLOCK_SETTLE_CYCLES      1000U
+#define HAL_AON_LPCLK_CHANGE_COUNT       0x3FU
+#define HAL_AON_CLOCK_HANDSHAKE_TIMEOUT_US 5000000ULL
 
 static bool s_hal_aon_initialized;
 
@@ -34,6 +44,8 @@ static void hal_aon_commit(void)
 error_code_t hal_aon_init(void)
 {
     s_hal_aon_initialized = true;
+    if (!ll_aon_is_first_start())
+        return IM_OK;
     /* ROSC2 is used as the LP clock during low-power modes. Configure it to
      * 24 MHz so switching LPCLKSEL to ROSC2 does not stall the LP domain. */
     ll_aon_set_rosc2_fsel(AON_ROSC2_FSEL_24M);
@@ -48,47 +60,129 @@ error_code_t hal_aon_deinit(void)
     return IM_OK;
 }
 
-error_code_t hal_aon_set_lpclk_source(aon_lpclk_source_t source)
+#if defined(CONFIG_BUILD_CORE_V1)
+static error_code_t hal_aon_apply_lp_rtclk_sources(aon_lpclk_source_t lpclk_source,
+                                                   aon_rtclk_source_t rtclk_source)
 {
-    IM_HAL_PARAM_CHECK((source == AON_LPCLK_SRC_CPM) ||
-                       (source == AON_LPCLK_SRC_ROSC2));
+    uint32_t timeout = 100000U;
 
-    if (!s_hal_aon_initialized) {
-        return IM_ERR_NOT_READY;
+    ll_aon_set_lp_rtclk_sources(lpclk_source, rtclk_source);
+    hal_aon_commit();
+
+    while (!ll_aon_is_lpclk_change_ok() && (timeout != 0U)) {
+        timeout--;
+        __asm__ volatile ("nop");
+    }
+    if ((timeout == 0U) ||
+        (ll_aon_get_lpclk_source() != lpclk_source) ||
+        (ll_aon_get_rtclk_source() != rtclk_source)) {
+        return IM_ERR_IO;
+    }
+    return IM_OK;
+}
+#endif
+
+#if defined(CONFIG_BUILD_CORE_V0)
+static error_code_t hal_aon_v0_clock_switch(void)
+{
+    uint64_t deadline;
+    error_code_t ret;
+    irq_flags_t flags;
+    uint32_t value;
+
+    hal_aon_set_software_control(HAL_AON_CLOCK_HANDSHAKE_CONTROL,
+                                 HAL_AON_CLOCK_RESULT_NONE);
+
+    /*
+     * The caller must leave only the host-notify and timer IRQs enabled while
+     * this function parks V0. V1 completes the switch while V0 is in WFI.
+     */
+    deadline = systick_get_time_us() + HAL_AON_CLOCK_HANDSHAKE_TIMEOUT_US;
+    systick_set_next_time(deadline);
+    hal_aon_set_software_control(HAL_AON_CLOCK_HANDSHAKE_CONTROL,
+                                 HAL_AON_CLOCK_RESULT_READY);
+    __asm__ volatile ("fence iorw, iorw" ::: "memory");
+
+    for (;;) {
+        local_irq_save(flags);
+        value = ll_aon_get_swc4();
+        if ((value == HAL_AON_CLOCK_RESULT_DONE) ||
+            (value == HAL_AON_CLOCK_RESULT_ERROR)) {
+            local_irq_restore(flags);
+            break;
+        }
+        if (sys_time_get_us() >= deadline) {
+            local_irq_restore(flags);
+            value = HAL_AON_CLOCK_RESULT_ERROR;
+            break;
+        }
+        __asm__ volatile ("wfi" ::: "memory");
+        local_irq_restore(flags);
     }
 
-    ll_aon_set_lpclk_source(source);
-    hal_aon_commit();
-    return (ll_aon_get_lpclk_source() == (uint32_t)source) ?
-        IM_OK : IM_ERR_IO;
+    hal_aon_set_software_control(HAL_AON_CLOCK_HANDSHAKE_CONTROL,
+                                 HAL_AON_CLOCK_RESULT_NONE);
+    ll_v0_fence();
+    ret = (value == HAL_AON_CLOCK_RESULT_DONE) ? IM_OK : IM_ERR_IO;
+    if (ret != IM_OK) {
+        IM_LOGE("v0 clock result wait failed value=0x%08lx",
+                (unsigned long)value);
+    }
+    systick_cancel_event();
+    return ret;
 }
 
-error_code_t hal_aon_set_rtclk_source(aon_rtclk_source_t source)
+#elif defined(CONFIG_BUILD_CORE_V1)
+static void hal_aon_publish_clock_completion(error_code_t ret)
 {
-    IM_HAL_PARAM_CHECK((source == AON_RTCLK_SRC_ROSC2_DIV512) ||
-                       (source == AON_RTCLK_SRC_EXCLK_DIV512));
+    (void)hal_aon_set_software_control(
+        HAL_AON_CLOCK_HANDSHAKE_CONTROL,
+        (ret == IM_OK) ? HAL_AON_CLOCK_RESULT_DONE :
+                         HAL_AON_CLOCK_RESULT_ERROR);
+    ll_v0_mailbox_set_from_host(V0_CCU, 1U);
+    ll_v0_fence();
+}
 
-    if (!s_hal_aon_initialized) {
-        return IM_ERR_NOT_READY;
+static error_code_t hal_aon_v1_wait_and_apply_clock_switch(
+    aon_lpclk_source_t lpclk_source,
+    aon_rtclk_source_t rtclk_source)
+{
+    uint64_t deadline;
+    error_code_t ret;
+
+    deadline = sys_time_get_us() + HAL_AON_CLOCK_HANDSHAKE_TIMEOUT_US;
+    while (ll_aon_get_swc4() != HAL_AON_CLOCK_RESULT_READY) {
+        /* This fast path requires the caller to ensure V0 stays asleep
+         * throughout the switch; CCSR.SLEEP is only an instantaneous state. */
+        if ((V0_CCU->crer != 0x1fc00000U) && ((V0_CCU->ccsr & V0_CCSR_SLEEP_MASK) != 0U)) {
+            return hal_aon_apply_lp_rtclk_sources(lpclk_source, rtclk_source);
+        }
+        if (sys_time_get_us() >= deadline) {
+            goto timeout;
+        }
+        sys_time_delay_us(10U);
     }
 
-    ll_aon_set_rtclk_source(source);
-    hal_aon_commit();
-    return (ll_aon_get_rtclk_source() == (uint32_t)source) ?
-        IM_OK : IM_ERR_IO;
-}
-
-error_code_t hal_aon_set_lpclk_auto_select(bool enable)
-{
-    if (!s_hal_aon_initialized) {
-        return IM_ERR_NOT_READY;
+    deadline = sys_time_get_us() + HAL_AON_CLOCK_HANDSHAKE_TIMEOUT_US;
+    while ((V0_CCU->ccsr & V0_CCSR_SLEEP_MASK) == 0U) {
+        if (sys_time_get_us() >= deadline) {
+            goto timeout;
+        }
+        sys_time_delay_us(10U);
     }
 
-    ll_aon_set_lpclk_auto_select(enable);
-    hal_aon_commit();
-    return (ll_aon_is_lpclk_auto_select_enabled() == enable) ?
-        IM_OK : IM_ERR_IO;
+    ret = hal_aon_apply_lp_rtclk_sources(lpclk_source, rtclk_source);
+    hal_aon_publish_clock_completion(ret);
+    return ret;
+
+timeout:
+    IM_LOGE("v1 clock switch timeout swc4=0x%08lx ccsr=0x%08lx",
+            (unsigned long)ll_aon_get_swc4(),
+            (unsigned long)V0_CCU->ccsr);
+    hal_aon_publish_clock_completion(IM_ERR_TIMEOUT);
+    return IM_ERR_TIMEOUT;
 }
+#endif
 
 error_code_t hal_aon_set_lp_rtclk_sources(aon_lpclk_source_t lpclk_source,
                                           aon_rtclk_source_t rtclk_source)
@@ -101,12 +195,14 @@ error_code_t hal_aon_set_lp_rtclk_sources(aon_lpclk_source_t lpclk_source,
     if (!s_hal_aon_initialized) {
         return IM_ERR_NOT_READY;
     }
-
-    ll_aon_set_lp_rtclk_sources(lpclk_source, rtclk_source);
-    hal_aon_commit();
-    return (ll_aon_get_lpclk_source() == (uint32_t)lpclk_source) &&
-           (ll_aon_get_rtclk_source() == (uint32_t)rtclk_source) ?
-        IM_OK : IM_ERR_IO;
+#if defined(CONFIG_BUILD_CORE_V0)
+    return hal_aon_v0_clock_switch();
+#elif defined(CONFIG_BUILD_CORE_V1)
+    return hal_aon_v1_wait_and_apply_clock_switch(lpclk_source,
+                                                  rtclk_source);
+#else
+    return IM_ERR_UNSUPPORTED;
+#endif
 }
 
 error_code_t hal_aon_enter_light_sleep(void)
@@ -125,17 +221,8 @@ error_code_t hal_aon_enter_light_sleep(void)
              ((uint32_t)1U << SLPCL_LIGHT_SLEEP_MASK_BIT);
     slpcl &= ~((uint32_t)1U << SLPCL_LIGHT_SLEEP_WKUP_BIT);
     ll_aon_set_slpcl(slpcl);
-    __asm__ volatile ("fence iorw, iorw" ::: "memory");
-    hal_aon_delay_cycles(HAL_AON_LIGHT_SLEEP_LATCH_CYCLES);
+    hal_aon_commit();
 
-    /* Step 4 of the V0 light-sleep flow: clear the pulse-style request only
-     * after the AON state machine has had time to latch it. */
-    slpcl = ll_aon_get_slpcl();
-    slpcl &= ~(((uint32_t)1U << SLPCL_LIGHT_SLEEP_BIT) |
-               ((uint32_t)1U << SLPCL_LIGHT_SLEEP_MASK_BIT));
-    ll_aon_set_slpcl(slpcl);
-    __asm__ volatile ("fence iorw, iorw" ::: "memory");
-    hal_aon_delay_cycles(HAL_AON_LIGHT_SLEEP_LATCH_CYCLES);
     return IM_OK;
 }
 

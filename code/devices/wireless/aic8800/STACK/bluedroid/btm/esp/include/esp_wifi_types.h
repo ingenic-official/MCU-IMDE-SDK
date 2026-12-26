@@ -1,0 +1,29 @@
+/* STUB: wifi_mode_t for blufi headers; drop when BLUFI headers are not parsed. */
+#ifndef ESP_WIFI_TYPES_H
+#define ESP_WIFI_TYPES_H
+
+typedef enum {
+	WIFI_MODE_NULL = 0,
+	WIFI_MODE_STA,
+	WIFI_MODE_AP,
+	WIFI_MODE_APSTA,
+	WIFI_MODE_NAN,
+	WIFI_MODE_MAX
+} wifi_mode_t;
+
+typedef enum {
+	WIFI_AUTH_OPEN = 0,
+	WIFI_AUTH_WEP,
+	WIFI_AUTH_WPA_PSK,
+	WIFI_AUTH_WPA2_PSK,
+	WIFI_AUTH_WPA_WPA2_PSK,
+	WIFI_AUTH_WPA2_ENTERPRISE,
+	WIFI_AUTH_WPA3_PSK,
+	WIFI_AUTH_WPA2_WPA3_PSK,
+	WIFI_AUTH_WAPI_PSK,
+	WIFI_AUTH_OWE,
+	WIFI_AUTH_WPA3_ENT_192,
+	WIFI_AUTH_MAX
+} wifi_auth_mode_t;
+
+#endif

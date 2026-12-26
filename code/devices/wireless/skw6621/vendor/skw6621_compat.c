@@ -13,6 +13,7 @@
 #include "skw6621_sdio_compat.h"
 
 #include "hal_gpio.h"
+#include "im_gpio.h"
 #include "im_config.h"
 #include "im_irq.h"
 #include "im_hrtimer.h"
@@ -385,9 +386,9 @@ BaseType_t xTaskNotifyWait(uint32_t ulBitsToClearOnEntry,
 /*
  * libbtstack_swt.a uses the pre-10.4 notification ABI, without an index as
  * the second argument. CMake renames only that archive's references to these
- * wrappers, leaving the firmware's FreeRTOS V11 ABI intact. Both wrappers use
- * index 0, matching the legacy xTaskNotifyWait() bridge above. The shared
- * archive needs these wrappers for both Classic BT and BLE-only builds.
+ * wrappers, leaving the firmware's FreeRTOS V11 ABI intact.  Both wrappers
+ * use index 0.  The shared archive needs them for Classic BT and BLE-only
+ * builds.
  */
 BaseType_t swtbt_oldabi_xTaskGenericNotify(TaskHandle_t xTaskToNotify,
                                           uint32_t ulValue,
@@ -421,35 +422,68 @@ void vPortYield(void)
 }
 
 /* --------------------------------------------------------------------------
- *  GPIO setup stubs — GPIO pins are already configured at init time
+ *  GPIO setup — pin reservation and mode configuration
+ *  GPIO number = port_index * 32 + pin (port_index 0..4 = GPIOA..GPIOE)
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief Reserve one GPIO pin for a driver.
+ * @param gpio GPIO number.
+ * @param label Owner name; must point to storage that stays valid until release.
+ * @return 0 on success, -1 on error.
+ */
 int gpio_request(unsigned int gpio, const char *label)
 {
-    (void)gpio;
-    (void)label;
-    return 0;
+    unsigned int port;
+
+    port = gpio / GPIO_PER_PORT;
+    if ((port >= HAL_GPIO_PORT_COUNT) || (label == NULL)) {
+        return -1;
+    }
+
+    return (im_gpio_request_pin((im_gpio_port_t)(port + 1U),
+                                (uint8_t)(gpio % GPIO_PER_PORT),
+                                label) == IM_OK) ? 0 : -1;
 }
 
+/**
+ * @brief Release a GPIO pin reservation.
+ * @param gpio GPIO number.
+ */
 void gpio_release(int gpio)
 {
-    (void)gpio;
+    unsigned int port;
+
+    port = gpio / GPIO_PER_PORT;
+    if (port >= HAL_GPIO_PORT_COUNT) {
+        return;
+    }
+
+    (void)im_gpio_release_pin((im_gpio_port_t)(port + 1U),
+                              (uint8_t)(gpio % GPIO_PER_PORT));
 }
 
+/**
+ * @brief Configure one GPIO pin.
+ * @param gpio GPIO number.
+ * @param func Pin mode: GPIO_INPUT, GPIO_OUTPUT0 or GPIO_OUTPUT1
+ *             (hal_gpio_mode_t values).
+ */
 void gpio_set_func(int gpio, int func)
 {
-    (void)gpio;
-    (void)func;
-}
+    unsigned int     port;
+    uint32_t         pin_mask;
+    hal_gpio_init_t  init;
 
-/* --------------------------------------------------------------------------
- *  SDIO reset stub
- * -------------------------------------------------------------------------- */
+    if (gpio_decode(gpio, &port, &pin_mask) != 0) {
+        return;
+    }
 
-int sdio_reset_comm(struct msc_card *card)
-{
-    (void)card;
-    return 0;
+    hal_gpio_struct_init(&init);
+    init.gpiox    = (gpio_regs_t *)gpio_ports[port];
+    init.pin_mask = pin_mask;
+    init.mode     = (hal_gpio_mode_t)func;
+    (void)hal_gpio_init(&init);
 }
 
 /* --------------------------------------------------------------------------

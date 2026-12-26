@@ -5,6 +5,7 @@
 #ifndef __SMART_TRACK_ALG_H__
 #define __SMART_TRACK_ALG_H__
 
+#include "im_config.h"
 #include "ivs_common.h"
 #include "ivs_inf_multiobjectDet.h"
 #include "ivs_interface.h"
@@ -45,14 +46,17 @@ int jz_smart_track_alg_run(IMPIVSInterface *interface, multiobject_info *obj_inf
 /**
  * @brief Create and initialise a detection algorithm instance.
  *
- * Brings up the TNPU core if needed, loads the model for @p type from the
- * flash filesystem and returns the configured algorithm interface.
+ * TNPU must already be initialized by the application entry. The product build
+ * loads one combined MGK from raw Flash on the first call. Person and gesture
+ * interfaces share its buffer; model_type selects the network. The LCD/launcher
+ * build passes the combined MGK filesystem path instead.
  *
  * @param grp_num Reserved; currently unused.
  * @param chn_num Reserved; currently unused.
  * @param[out] interface Receives the created instance.
  * @param type Model to load.
  * @return 0 on success, -1 on failure.
+ * @note Call from the detection task; serialize init/uninit/flash_release.
  */
 int jz_smart_track_alg_init(int grp_num, int chn_num, IMPIVSInterface **interface, model_type type);
 
@@ -60,8 +64,22 @@ int jz_smart_track_alg_init(int grp_num, int chn_num, IMPIVSInterface **interfac
  * @brief Destroy a detection algorithm instance.
  * @param chn_num Reserved; currently unused.
  * @param interface Instance returned by jz_smart_track_alg_init(); must not be NULL.
- * @return 0.
+ * @return 0 on success, -1 if interface is NULL.
+ * @note Call once per successful init from the detection task. Serialize with
+ *       other init/uninit calls and release the model only after all exits.
  */
 int jz_smart_track_alg_uninit(int chn_num, IMPIVSInterface *interface);
+
+#if defined(CONFIG_APP_SMART_TRACK_PRODUCT)
+/**
+ * @brief Release the shared combined model buffer loaded from Flash.
+ *
+ * Must only be called after every interface returned by
+ * jz_smart_track_alg_init() exited, because the TNPU reads the buffers through
+ * their physical addresses while an interface is alive. An early call logs an
+ * error and keeps the buffer. Task context; serialize with init/uninit.
+ */
+void jz_smart_track_alg_flash_release(void);
+#endif
 
 #endif /* __SMART_TRACK_ALG_H__ */

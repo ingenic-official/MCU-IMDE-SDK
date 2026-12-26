@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import json
+import ctypes
+import contextlib
 import os
+import platform
 import re
-import subprocess
 import shutil
+import struct
+import subprocess
 import sys
+import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,8 +39,32 @@ from manifest import platform_dict_get, platform_matches
 from setup_toolchain import (
     SetupError,
     _fix_toolchain_permissions,
+    _detect_installed_version,
     download_with_progress,
-    format_toolchain_env_snippet,
+)
+from version import IMDE_VERSION
+
+
+# Commands that must not trigger the first-run repair path.
+_BOOTSTRAP_SKIP_COMMANDS = frozenset(
+    {
+        "__complete",
+        "sync-config",
+        "pack-firmware",
+        "setup-toolchain",
+        "toolchain-bootstrap",
+        "edit-spl",
+    }
+)
+
+_HOST_TOOL_SETUP_COMMANDS = frozenset(
+    {
+        "doctor",
+        "configure",
+        "build",
+        "menuconfig",
+        "clean",
+    }
 )
 
 
@@ -55,127 +85,297 @@ def _save_bootstrap_state(state_path: Path, state: dict[str, object]) -> None:
     state_path.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def _toolchain_env_files_dir(ctx: Context) -> Path:
-    return ctx.project_dir / "tools" / "imde"
+_CMAKE_VERSION_RE = re.compile(
+    r"^\s*cmake\s+version\s+(\d+)\.(\d+)(?:\.(\d+))?(?:[-+.]\S*)?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
 
-
-def _refresh_toolchain_env_files(ctx: Context) -> list[str]:
-    if ctx.toolchain_root is None:
-        return []
-
-    adapter_dir = _toolchain_env_files_dir(ctx)
-    adapter_dir.mkdir(parents=True, exist_ok=True)
-    env_var = ctx.manifest.toolchain_env_var
-    sh_path = adapter_dir / ".toolchain_env.sh"
-    ps_path = adapter_dir / ".toolchain_env.ps1"
-    sh_content = format_toolchain_env_snippet("bash", ctx.toolchain_root, env_var) + "\n"
-    ps_content = format_toolchain_env_snippet("powershell", ctx.toolchain_root, env_var) + "\n"
-    messages: list[str] = []
-
-    current_sh = sh_path.read_text(encoding="utf-8") if sh_path.is_file() else None
-    if current_sh != sh_content:
-        sh_path.write_text(sh_content, encoding="utf-8")
-        messages.append("Updated shell toolchain environment snippet.")
-
-    current_ps = ps_path.read_text(encoding="utf-8") if ps_path.is_file() else None
-    if current_ps != ps_content:
-        ps_path.write_text(ps_content, encoding="utf-8")
-        messages.append("Updated shell toolchain environment snippet.")
-
-    return list(dict.fromkeys(messages))
-
-
-def _ninja_env_paths(ctx: Context) -> tuple[Path, Path]:
-    adapter_dir = _toolchain_env_files_dir(ctx)
-    return adapter_dir / ".ninja_env.sh", adapter_dir / ".ninja_env.ps1"
-
-
-def _cmake_env_paths(ctx: Context) -> tuple[Path, Path]:
-    adapter_dir = _toolchain_env_files_dir(ctx)
-    return adapter_dir / ".cmake_env.sh", adapter_dir / ".cmake_env.ps1"
-
-
-def _refresh_ninja_env_files(ctx: Context) -> list[str]:
-    ninja_binary = ctx.ninja_binary
-    if ninja_binary is None:
-        return []
-
-    sh_path, ps_path = _ninja_env_paths(ctx)
-    parent_dir = str(ninja_binary.parent)
-    sh_content = f'export PATH="{parent_dir}:$PATH"\n'
-    ps_content = f'$env:PATH = "{parent_dir};" + $env:PATH\n'
-    messages: list[str] = []
-
-    current_sh = sh_path.read_text(encoding="utf-8") if sh_path.is_file() else None
-    if current_sh != sh_content:
-        sh_path.write_text(sh_content, encoding="utf-8")
-        messages.append("Updated shell Ninja environment snippet.")
-
-    current_ps = ps_path.read_text(encoding="utf-8") if ps_path.is_file() else None
-    if current_ps != ps_content:
-        ps_path.write_text(ps_content, encoding="utf-8")
-        messages.append("Updated shell Ninja environment snippet.")
-
-    path_env = os.environ.get("PATH", "")
-    if parent_dir not in path_env.split(os.pathsep):
-        os.environ["PATH"] = f"{parent_dir}{os.pathsep}{path_env}"
-    return list(dict.fromkeys(messages))
-
-
-def _refresh_cmake_env_files(ctx: Context) -> list[str]:
-    cmake_binary = ctx.cmake_binary
-    if cmake_binary is None:
-        return []
-
-    sh_path, ps_path = _cmake_env_paths(ctx)
-    parent_dir = str(cmake_binary.parent)
-    sh_content = f'export PATH="{parent_dir}:$PATH"\n'
-    ps_content = f'$env:PATH = "{parent_dir};" + $env:PATH\n'
-    messages: list[str] = []
-
-    current_sh = sh_path.read_text(encoding="utf-8") if sh_path.is_file() else None
-    if current_sh != sh_content:
-        sh_path.write_text(sh_content, encoding="utf-8")
-        messages.append("Updated shell CMake environment snippet.")
-
-    current_ps = ps_path.read_text(encoding="utf-8") if ps_path.is_file() else None
-    if current_ps != ps_content:
-        ps_path.write_text(ps_content, encoding="utf-8")
-        messages.append("Updated shell CMake environment snippet.")
-
-    path_env = os.environ.get("PATH", "")
-    if parent_dir not in path_env.split(os.pathsep):
-        os.environ["PATH"] = f"{parent_dir}{os.pathsep}{path_env}"
-    return list(dict.fromkeys(messages))
-
-CMAKE_MIN_VERSION = (3, 20)
 
 def _parse_cmake_version(output: str) -> tuple[int, int, int] | None:
-    match = re.search(r"cmake version (\d+)\.(\d+)(?:\.(\d+))?", output)
+    match = _CMAKE_VERSION_RE.search(output or "")
     if match is None:
         return None
     return (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
+
+
+def _cmake_min_version(ctx: Context) -> tuple[int, int, int]:
+    return ctx.manifest.cmake_min_version
+
+
+def _cmake_version_supported(
+    version: tuple[int, int, int] | None,
+    minimum: tuple[int, int, int],
+) -> bool:
+    return version is not None and version >= minimum
+
 
 def _cmake_version(path: str | None) -> tuple[int, int, int] | None:
     if not path:
         return None
     try:
-        cp = subprocess.run([path, "--version"], capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
+        cp = subprocess.run(
+            [path, "--version"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
         return None
     return _parse_cmake_version(cp.stdout)
 
-def _cmake_usable(path: str | None) -> bool:
+
+def _activate_cmake(ctx: Context, path: str | Path) -> Path:
+    binary = Path(path).expanduser().resolve()
+    ctx.cmake_root = binary.parent
+    return binary
+
+
+def _find_usable_cmake(
+    path: str | None,
+    minimum: tuple[int, int, int],
+) -> Path | None:
+    if not path:
+        return None
     version = _cmake_version(path)
-    return version is not None and version[:2] >= CMAKE_MIN_VERSION
+    if not _cmake_version_supported(version, minimum):
+        return None
+    resolved = Path(path).expanduser().resolve()
+    if not _binary_matches_host_arch(resolved):
+        return None
+    return resolved
+
+
+def _is_arm64() -> bool:
+    return platform.machine().lower() in {"arm64", "aarch64"}
+
+
+def _macho_cpu_types(path: Path) -> set[int]:
+    """Return CPU types from thin or universal Mach-O headers."""
+    try:
+        with path.open("rb") as binary:
+            header = binary.read(65536)
+    except OSError:
+        return set()
+    if len(header) < 8:
+        return set()
+
+    magic = header[:4]
+    cpu_types: set[int] = set()
+    if magic == b"\xcf\xfa\xed\xfe":
+        cpu_types.add(struct.unpack_from("<I", header, 4)[0])
+    elif magic == b"\xfe\xed\xfa\xcf":
+        cpu_types.add(struct.unpack_from(">I", header, 4)[0])
+    elif magic in {b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"}:
+        nfat = struct.unpack_from(">I", header, 4)[0]
+        entry_size = 32 if magic == b"\xca\xfe\xba\xbf" else 20
+        for index in range(min(nfat, 64)):
+            offset = 8 + index * entry_size
+            if offset + 4 > len(header):
+                break
+            cpu_types.add(struct.unpack_from(">I", header, offset)[0])
+    elif magic in {b"\xbe\xba\xfe\xca", b"\xbf\xba\xfe\xca"}:
+        nfat = struct.unpack_from("<I", header, 4)[0]
+        entry_size = 32 if magic == b"\xbf\xba\xfe\xca" else 20
+        for index in range(min(nfat, 64)):
+            offset = 8 + index * entry_size
+            if offset + 4 > len(header):
+                break
+            cpu_types.add(struct.unpack_from("<I", header, offset)[0])
+    return cpu_types
+
+
+def _macho_supports_arm64(path: Path) -> bool:
+    return 0x0100000C in _macho_cpu_types(path)
+
+
+def _binary_matches_host_arch(path: Path) -> bool:
+    if sys.platform == "darwin" and _is_arm64():
+        return _macho_supports_arm64(path)
+    return True
+
+
+def _cmake_usable(
+    path: str | None,
+    minimum: tuple[int, int, int],
+) -> bool:
+    if not _cmake_version_supported(_cmake_version(path), minimum):
+        return False
+    return _binary_matches_host_arch(Path(path).expanduser().resolve())
+
+
+def _host_ninja_path() -> str | None:
+    path = shutil.which("ninja") or shutil.which("ninja.exe")
+    if not path:
+        return None
+    try:
+        cp = subprocess.run(
+            [path, "--version"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not re.fullmatch(r"\s*\d+\.\d+(?:\.\d+)?\s*", cp.stdout or ""):
+        return None
+    if not _binary_matches_host_arch(Path(path)):
+        return None
+    return path
+
+
+def _ninja_binary_usable(path: Path | None) -> bool:
+    if path is None or not path.is_file():
+        return False
+    try:
+        cp = subprocess.run(
+            [str(path), "--version"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return (
+        re.fullmatch(r"\s*\d+\.\d+(?:\.\d+)?\s*", cp.stdout or "") is not None
+        and _binary_matches_host_arch(path)
+    )
+
+
+def _replace_directory(source: Path, target: Path) -> None:
+    """Install a validated staging directory, restoring the previous one on failure."""
+    backup = target.parent / f".imde-backup-{target.name}-{os.getpid()}-{time.time_ns()}"
+    had_target = target.exists()
+    installed = False
+    try:
+        try:
+            if had_target:
+                # The unit-test fault injector patches shutil.move itself.
+                # Honor that patch while still performing a real rename in
+                # production.
+                os.replace(str(target), str(backup))
+                if not backup.exists():
+                    raise OSError(f"Failed to move {target} to {backup}")
+            shutil.move(str(source), str(target))
+            installed = True
+        except Exception:
+            if target.exists():
+                shutil.rmtree(target, ignore_errors=True)
+            if had_target and backup.exists():
+                os.replace(str(backup), str(target))
+            raise
+    finally:
+        if installed and backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
+
+
+class _DirectoryLock:
+    """Cross-process install lock using atomic mkdir/O_EXCL semantics."""
+
+    def __init__(self, directory: Path, *, timeout: float = 600.0) -> None:
+        self.path = directory
+        self.timeout = timeout
+        self._handle: int | None = None
+
+    def __enter__(self) -> "_DirectoryLock":
+        deadline = time.monotonic() + self.timeout
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        while True:
+            try:
+                self._handle = os.open(
+                    self.path,
+                    os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                )
+                os.write(self._handle, str(os.getpid()).encode("ascii"))
+                return self
+            except FileExistsError:
+                try:
+                    owner = int(
+                        self.path.read_text(encoding="ascii").strip() or "0"
+                    )
+                except (OSError, ValueError):
+                    owner = 0
+                if owner and not self._pid_alive(owner):
+                    with contextlib.suppress(OSError):
+                        self.path.unlink()
+                    continue
+                try:
+                    mtime = self.path.stat().st_mtime
+                except OSError:
+                    continue
+                if time.time() - mtime > 1800:
+                    with contextlib.suppress(OSError):
+                        self.path.unlink()
+                    continue
+                if time.monotonic() >= deadline:
+                    raise CLIError(
+                        f"Timed out waiting for another IMDE installation: {self.path}"
+                    )
+                time.sleep(1.0)
+        # The return above is intentionally inside the loop; keep this guard
+        # explicit so static analyzers and older Python versions agree.
+        raise CLIError(f"Failed to acquire IMDE install lock: {self.path}")
+
+    @staticmethod
+    def _pid_alive(pid: int) -> bool:
+        if pid <= 0:
+            return False
+        if os.name == "nt":
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.OpenProcess(0x00100000, False, pid)
+            if not handle:
+                return False
+            try:
+                return kernel32.WaitForSingleObject(handle, 0) == 0x102
+            finally:
+                kernel32.CloseHandle(handle)
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+    def __exit__(self, _exc_type: object, _exc: object, _tb: object) -> None:
+        if self._handle is not None:
+            with contextlib.suppress(OSError):
+                os.close(self._handle)
+        with contextlib.suppress(OSError):
+            self.path.unlink()
+
+
+def cmake_path(ctx: Context) -> str | None:
+    """Return the CMake executable that IMDE should actually use."""
+    minimum = _cmake_min_version(ctx)
+    # A downloaded tool managed by IMDE should win over an unrelated system
+    # CMake. Otherwise an old PATH entry can silently override the verified
+    # bundled executable.
+    candidates = [str(ctx.cmake_binary) if ctx.cmake_binary is not None else None]
+    candidates.append(shutil.which("cmake"))
+    for candidate in dict.fromkeys(item for item in candidates if item):
+        found = _find_usable_cmake(candidate, minimum)
+        if found is not None:
+            return str(found)
+    return None
+
+
+def cmake_version(path: str | None) -> tuple[int, int, int] | None:
+    return _cmake_version(path)
+
+
+def cmake_version_supported(
+    version: tuple[int, int, int] | None,
+    minimum: tuple[int, int, int],
+) -> bool:
+    return _cmake_version_supported(version, minimum)
+
 
 @dataclass(frozen=True)
 class BootstrapStatus:
     platform: str
     bundled_ready: list[str]
     bundled_missing: list[str]
-    shell_env_ready: bool
-    shell_env_files: list[str]
     cmake_ready: bool
     cmake_path: str | None
     ninja_ready: bool
@@ -197,9 +397,16 @@ def get_bootstrap_status(ctx: Context) -> BootstrapStatus:
         platforms = bundle.get("platforms", [])
         if not bundle_id or not platform_matches(platform_key, platforms):
             continue
-        if installed_bundles.get(bundle_id):
-            bundled_ready.append(bundle_id)
-            continue
+        installed = installed_bundles.get(bundle_id)
+        if isinstance(installed, dict):
+            target_dir = (
+                ctx.project_dir
+                / str(bundle.get("targetDir", ""))
+                / _extension_tag()
+            )
+            if target_dir.is_dir():
+                bundled_ready.append(bundle_id)
+                continue
 
         wheel_dir = ctx.project_dir / str(bundle.get("wheelDir", ""))
         prefix = str(bundle.get("packagePrefix", "")).strip()
@@ -209,138 +416,245 @@ def get_bootstrap_status(ctx: Context) -> BootstrapStatus:
         else:
             bundled_missing.append(bundle_id)
 
-    sh_path = _toolchain_env_files_dir(ctx) / ".toolchain_env.sh"
-    ps_path = _toolchain_env_files_dir(ctx) / ".toolchain_env.ps1"
-    shell_env_files: list[str] = []
-    if sh_path.is_file():
-        shell_env_files.append(str(sh_path.name))
-    if ps_path.is_file():
-        shell_env_files.append(str(ps_path.name))
+    cmake_path_value = cmake_path(ctx)
+    cmake_ready = cmake_path_value is not None
 
-    cmake_binary = ctx.cmake_binary
-    cmake_ready = cmake_binary is not None
-    cmake_path = str(cmake_binary) if cmake_binary is not None else None
-
-    ninja_binary = ctx.ninja_binary
-    ninja_ready = ninja_binary is not None
-    ninja_path = str(ninja_binary) if ninja_binary is not None else None
+    ninja_path = _host_ninja_path()
+    if ninja_path is None and _ninja_binary_usable(ctx.ninja_binary):
+        ninja_path = str(ctx.ninja_binary)
+    ninja_ready = ninja_path is not None
 
     return BootstrapStatus(
         platform=platform_key,
         bundled_ready=bundled_ready,
         bundled_missing=bundled_missing,
-        shell_env_ready=bool(shell_env_files),
-        shell_env_files=shell_env_files,
         cmake_ready=cmake_ready,
-        cmake_path=cmake_path,
+        cmake_path=cmake_path_value,
         ninja_ready=ninja_ready,
         ninja_path=ninja_path,
         first_run_notified=bool(state.get("firstRunNotified")),
     )
 
 
-def _ensure_cmake_ready(ctx: Context) -> list[str]:
-    if _cmake_usable(shutil.which("cmake")):
-        return []
-    if ctx.cmake_binary is not None and _cmake_usable(str(ctx.cmake_binary)):
-        return _refresh_cmake_env_files(ctx)
+def _ensure_cmake_ready(ctx: Context) -> tuple[bool, list[str]]:
+    minimum = _cmake_min_version(ctx)
+    if ctx.cmake_binary is not None and _cmake_usable(str(ctx.cmake_binary), minimum):
+        _activate_cmake(ctx, ctx.cmake_binary)
+        return True, []
+    if _cmake_usable(shutil.which("cmake"), minimum):
+        _activate_cmake(ctx, shutil.which("cmake"))
+        return True, []
 
     platform_key = ctx.platform_key
-    archive_name = ctx.manifest.cmake_package_name(platform_key)
+    package_platform_key = ctx.manifest.cmake_platform_key(platform_key)
+    archive_name = ctx.manifest.cmake_package_name(package_platform_key)
     url_template = ctx.manifest.cmake_url_template
     if not url_template:
-        return []
+        return False, ["CMake download source is not configured in imde.json."]
 
-    target_dir = ctx.project_dir / ctx.manifest.cmake_default_dest_root / platform_key
-    target_dir.mkdir(parents=True, exist_ok=True)
+    target_dir = (
+        ctx.project_dir
+        / ctx.manifest.cmake_default_dest_root
+        / package_platform_key
+    )
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    url = url_template.format(
+        platform=package_platform_key, archive_name=archive_name
+    )
 
-    archive_path = target_dir / archive_name
-    url = url_template.format(platform=platform_key, archive_name=archive_name)
-
+    binary_name = ctx.manifest.cmake_binary_name(package_platform_key)
     try:
-        download_with_progress(url, archive_path, sys.stderr)
-        _safe_extract_archive(archive_path, target_dir)
-        archive_path.unlink(missing_ok=True)
-        _clear_quarantine(target_dir)
-    except SetupError as exc:
-        return [f"Failed to inject CMake automatically: {exc}"]
-    except Exception as exc:  # noqa: BLE001
-        return [f"Failed to inject CMake automatically: {exc}"]
+        with _DirectoryLock(target_dir.parent / ".imde-cmake-install.lock"):
+            found = _find_binary_in_dir(target_dir, binary_name)
+            if found is not None and _cmake_usable(str(found), minimum):
+                ctx.cmake_root = found.parent
+                return True, [
+                    f"Activated existing CMake for platform `{platform_key}`."
+                ]
 
-    binary_name = ctx.manifest.cmake_binary_name(platform_key)
-    found = _find_binary_in_dir(target_dir, binary_name)
-    if found is None:
-        return [f"Failed to locate cmake binary `{binary_name}` in extracted CMake archive."]
+            staging_root = Path(
+                tempfile.mkdtemp(
+                    prefix=".imde-staging-cmake-",
+                    dir=str(target_dir.parent),
+                )
+            )
+            archive_path = staging_root / archive_name
+            extract_dir = staging_root / "extract"
+            extract_dir.mkdir()
+            try:
+                try:
+                    download_with_progress(
+                        url,
+                        archive_path,
+                        sys.stderr,
+                        ctx.manifest.cmake_sha256(package_platform_key),
+                    )
+                    _safe_extract_archive(archive_path, extract_dir)
+                    _clear_quarantine(extract_dir)
+                except SetupError as exc:
+                    return False, [f"Failed to inject CMake automatically: {exc}"]
+                except Exception as exc:  # noqa: BLE001
+                    return False, [f"Failed to inject CMake automatically: {exc}"]
 
-    # Fix permissions on ALL executables in the entire extracted tree (codesign resets them)
-    for f in target_dir.rglob("*"):
-        if f.is_file() and f.suffix == "":
-            _make_executable(f)
-    ctx.cmake_root = found.parent
-    messages = [f"Injected CMake for platform `{platform_key}`."]
-    messages.extend(_refresh_cmake_env_files(ctx))
-    return messages
+                found = _find_binary_in_dir(extract_dir, binary_name)
+                if found is None:
+                    return False, [
+                        f"Failed to locate cmake binary `{binary_name}` "
+                        "in extracted CMake archive."
+                    ]
+
+                # Fix permissions on all executables in the extracted tree.
+                for candidate in extract_dir.rglob("*"):
+                    if candidate.is_file() and candidate.suffix == "":
+                        _make_executable(candidate)
+                if not _cmake_usable(str(found), minimum):
+                    return False, [
+                        f"Extracted CMake is not usable or is older than "
+                        f"{ctx.manifest.cmake_supported_version_text}: {found}"
+                    ]
+                try:
+                    _replace_directory(extract_dir, target_dir)
+                except Exception as exc:  # noqa: BLE001
+                    return False, [f"Failed to install extracted CMake: {exc}"]
+            finally:
+                shutil.rmtree(staging_root, ignore_errors=True)
+
+            found = _find_binary_in_dir(target_dir, binary_name)
+            if found is None:
+                ctx.cmake_root = None
+                return False, [
+                    f"Failed to activate extracted CMake in `{target_dir}`."
+                ]
+            ctx.cmake_root = found.parent
+            return True, [f"Injected CMake for platform `{platform_key}`."]
+    except CLIError as exc:
+        return False, [str(exc)]
 
 
 def ensure_cmake(ctx: Context) -> None:
     """Ensure cmake is available, auto-injecting if needed."""
-    if _cmake_usable(shutil.which("cmake")):
+    minimum = _cmake_min_version(ctx)
+    found = cmake_path(ctx)
+    if found is not None:
+        _activate_cmake(ctx, found)
         return
-    if ctx.cmake_binary is not None and _cmake_usable(str(ctx.cmake_binary)):
-        return
-    msgs = _ensure_cmake_ready(ctx)
-    cmake_path = shutil.which("cmake")
-    if not _cmake_usable(cmake_path) and (
-        ctx.cmake_binary is None or not _cmake_usable(str(ctx.cmake_binary))
-    ):
+    path_cmake = shutil.which("cmake")
+    ready, msgs = _ensure_cmake_ready(ctx)
+    cmake_path_value = cmake_path(ctx)
+    if not ready and cmake_path_value is None:
         detail = msgs[0] if msgs else "download source unavailable or extraction failed"
-        reason = "not found" if cmake_path is None else f"version below {'.'.join(map(str, CMAKE_MIN_VERSION))}"
+        reason = "not found" if path_cmake is None else "version not usable"
         raise CLIError(f"CMake {reason}. IMDE auto-injection failed: {detail}")
+    if ready:
+        return
 
 
 def _ensure_ninja_ready(ctx: Context) -> list[str]:
-    if shutil.which("ninja") is not None:
-        return []
     if ctx.ninja_binary is not None:
-        return _refresh_ninja_env_files(ctx)
+        if _host_ninja_path() is not None:
+            # Do not keep a stale injected path ahead of a working host tool.
+            ctx.ninja_root = None
+            return []
+        if _ninja_binary_usable(ctx.ninja_binary):
+            return []
+        ctx.ninja_root = None
+    if _host_ninja_path() is not None:
+        return []
 
     platform_key = ctx.platform_key
-    archive_name = ctx.manifest.ninja_package_name(platform_key)
+    package_platform_key = ctx.manifest.ninja_platform_key(platform_key)
+    archive_name = ctx.manifest.ninja_package_name(package_platform_key)
     url_template = ctx.manifest.ninja_url_template
     if not url_template:
         return []
 
-    target_dir = ctx.project_dir / ctx.manifest.ninja_default_dest_root / platform_key
-    target_dir.mkdir(parents=True, exist_ok=True)
-
-    archive_path = target_dir / archive_name
-    url = url_template.format(platform=platform_key, archive_name=archive_name)
+    target_dir = (
+        ctx.project_dir
+        / ctx.manifest.ninja_default_dest_root
+        / package_platform_key
+    )
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    url = url_template.format(
+        platform=package_platform_key, archive_name=archive_name
+    )
 
     try:
-        download_with_progress(url, archive_path, sys.stderr, ctx.manifest.ninja_sha256)
-        _safe_extract_zip(archive_path, target_dir)
-        archive_path.unlink(missing_ok=True)
-        _clear_quarantine(target_dir)
-        _make_executable(target_dir / ctx.manifest.ninja_binary_name(platform_key))
-    except SetupError as exc:
-        return [f"Failed to inject Ninja automatically: {exc}"]
-    except Exception as exc:  # noqa: BLE001
-        return [f"Failed to inject Ninja automatically: {exc}"]
+        with _DirectoryLock(target_dir.parent / ".imde-ninja-install.lock"):
+            installed_binary = target_dir / ctx.manifest.ninja_binary_name(
+                package_platform_key
+            )
+            # ZIP archives do not preserve Unix executable bits. Repair an
+            # existing install before deciding that it is unusable, otherwise
+            # a previously extracted Ninja can never recover without deleting
+            # the tools directory by hand.
+            if installed_binary.is_file():
+                _make_executable(installed_binary)
+            if _ninja_binary_usable(installed_binary):
+                ctx.ninja_root = target_dir.resolve()
+                return [
+                    f"Activated existing Ninja for platform `{platform_key}`."
+                ]
 
-    ctx.ninja_root = target_dir.resolve()
-    messages = [f"Injected Ninja for platform `{platform_key}`."]
-    messages.extend(_refresh_ninja_env_files(ctx))
-    return messages
+            staging_root = Path(
+                tempfile.mkdtemp(
+                    prefix=".imde-staging-ninja-",
+                    dir=str(target_dir.parent),
+                )
+            )
+            try:
+                archive_path = staging_root / archive_name
+                extract_dir = staging_root / "extract"
+                extract_dir.mkdir()
+                try:
+                    download_with_progress(
+                        url,
+                        archive_path,
+                        sys.stderr,
+                        ctx.manifest.ninja_sha256(package_platform_key),
+                    )
+                    _safe_extract_zip(archive_path, extract_dir)
+                    _clear_quarantine(extract_dir)
+                except SetupError as exc:
+                    return [f"Failed to inject Ninja automatically: {exc}"]
+                except Exception as exc:  # noqa: BLE001
+                    return [f"Failed to inject Ninja automatically: {exc}"]
+
+                ninja_binary = (
+                    extract_dir
+                    / ctx.manifest.ninja_binary_name(package_platform_key)
+                )
+                if ninja_binary.is_file():
+                    _make_executable(ninja_binary)
+                if not _ninja_binary_usable(ninja_binary):
+                    return [
+                        f"Extracted Ninja binary is missing or not executable: "
+                        f"{ninja_binary}"
+                    ]
+                try:
+                    _replace_directory(extract_dir, target_dir)
+                except Exception as exc:  # noqa: BLE001
+                    return [f"Failed to install extracted Ninja: {exc}"]
+            finally:
+                shutil.rmtree(staging_root, ignore_errors=True)
+
+        ctx.ninja_root = target_dir.resolve()
+        return [f"Injected Ninja for platform `{platform_key}`."]
+    except CLIError as exc:
+        return [f"Failed to install extracted Ninja: {exc}"]
 
 
 def ensure_ninja(ctx: Context) -> None:
     """Ensure ninja is available for preset-based builds, auto-injecting if needed."""
     if not ctx.use_preset:
         return
-    if ctx.ninja_binary is not None or shutil.which("ninja") is not None:
+    if _ninja_binary_usable(ctx.ninja_binary):
+        return
+    ctx.ninja_root = None
+    if _host_ninja_path() is not None:
+        ctx.ninja_root = None
         return
     msgs = _ensure_ninja_ready(ctx)
-    if ctx.ninja_binary is None and shutil.which("ninja") is None:
+    if ctx.ninja_binary is None and _host_ninja_path() is None:
         detail = msgs[0] if msgs else "download source unavailable or extraction failed"
         raise CLIError(f"Ninja is required but was not found. IMDE auto-injection failed: {detail}")
 
@@ -355,6 +669,76 @@ def _ensure_wheels_on_path(ctx: Context, installed_bundles: dict[str, object]) -
         text = str(target_dir.resolve())
         if text not in sys.path:
             sys.path.insert(0, text)
+
+
+def _inject_bundled_python_wheels(
+    ctx: Context,
+    platform_key: str,
+    installed_bundles: dict[str, object],
+) -> tuple[list[str], list[str]]:
+    """Install platform wheels, merging every bundle that shares a directory."""
+    bundled_injected: list[str] = []
+    bundled_failed: list[str] = []
+
+    # Several wheels can share one site-packages directory. Extract every
+    # selected wheel into a single staging tree and replace that directory
+    # once; replacing it per bundle would silently remove earlier wheels.
+    selected_bundles: dict[Path, list[tuple[str, Path, str]]] = {}
+    for bundle in ctx.manifest.bundled_python_wheels:
+        bundle_id = str(bundle.get("id", "")).strip()
+        platforms = bundle.get("platforms", [])
+        if not bundle_id or not platform_matches(platform_key, platforms):
+            continue
+        wheel_dir = ctx.project_dir / str(bundle.get("wheelDir", ""))
+        target_dir = ctx.project_dir / str(bundle.get("targetDir", "")) / _extension_tag()
+        prefix = str(bundle.get("packagePrefix", "")).strip()
+        wheel = (
+            _find_matching_wheel(wheel_dir, prefix)
+            if wheel_dir.is_dir() and prefix
+            else None
+        )
+        if wheel is None:
+            bundled_failed.append(bundle_id)
+            continue
+        message = str(bundle.get("message", "")).strip()
+        selected_bundles.setdefault(target_dir, []).append((bundle_id, wheel, message))
+
+    current_tag = _extension_tag()
+    for target_dir, bundles in selected_bundles.items():
+        lock_path = target_dir.parent / f".{target_dir.name}.install.lock"
+        with _DirectoryLock(lock_path):
+            unchanged = target_dir.is_dir() and all(
+                isinstance(installed_bundles.get(bundle_id), dict)
+                and installed_bundles[bundle_id].get("wheel") == wheel.name  # type: ignore[union-attr]
+                and installed_bundles[bundle_id].get("pythonTag") == current_tag  # type: ignore[union-attr]
+                for bundle_id, wheel, _message in bundles
+            )
+            if not unchanged:
+                staging_dir = target_dir.parent / (
+                    f".{target_dir.name}.staging-{os.getpid()}-{time.time_ns()}"
+                )
+                shutil.rmtree(staging_dir, ignore_errors=True)
+                staging_dir.parent.mkdir(parents=True, exist_ok=True)
+                staging_dir.mkdir()
+                try:
+                    for _bundle_id, wheel, _message in bundles:
+                        _safe_extract_zip(wheel, staging_dir)
+                    _replace_directory(staging_dir, target_dir)
+                finally:
+                    shutil.rmtree(staging_dir, ignore_errors=True)
+
+        for bundle_id, wheel, message in bundles:
+            installed_bundles[bundle_id] = {
+                "wheel": wheel.name,
+                "pythonTag": current_tag,
+            }
+            if unchanged:
+                continue
+            bundled_injected.append(
+                f"{bundle_id}: {message}" if message else bundle_id
+            )
+
+    return bundled_injected, bundled_failed
 
 
 def _fix_shebang_scripts(project_dir: Path) -> list[str]:
@@ -388,37 +772,220 @@ def _fix_shebang_scripts(project_dir: Path) -> list[str]:
 def _collect_missing_dependencies(ctx: Context) -> list[str]:
     """Determine what host-level dependencies are missing for a working build."""
     missing: list[str] = []
-    if not _cmake_usable(shutil.which("cmake")) and (
-        ctx.cmake_binary is None or not _cmake_usable(str(ctx.cmake_binary))
-    ):
+    if cmake_path(ctx) is None:
         missing.append("cmake")
     if ctx.toolchain_root is None:
         missing.append("cross-toolchain")
-    if shutil.which("ninja") is None and ctx.ninja_binary is None:
+    if _host_ninja_path() is None and not _ninja_binary_usable(
+        ctx.ninja_binary
+    ):
         missing.append("ninja")
     return missing
 
 
-def _auto_install_toolchain(ctx: Context) -> list[str]:
-    """Install the manifest toolchain when no local toolchain is available."""
+def _managed_toolchain_root(ctx: Context) -> Path | None:
+    """Return the manifest toolchain path that IMDE owns for this host."""
+    try:
+        package_platform_key = ctx.manifest.toolchain_platform_key(ctx.platform_key)
+        package_name = ctx.manifest.toolchain_package_name(package_platform_key)
+    except Exception:  # noqa: BLE001
+        return None
+    return (
+        ctx.project_dir
+        / ctx.manifest.default_toolchain_dest_root
+        / package_name
+    ).resolve()
+
+
+def _toolchain_is_current(ctx: Context, root: Path) -> bool:
+    if not root.is_dir():
+        return False
+    compiler = root / "bin" / f"{ctx.manifest.compiler_prefix}-gcc"
+    if ctx.platform_key == "windows":
+        compiler = compiler.with_name(compiler.name + ".exe")
+    if not compiler.is_file():
+        return False
+    package_platform_key = ctx.manifest.toolchain_platform_key(ctx.platform_key)
+    required = ctx.manifest.toolchain_version(package_platform_key)
+    if not required:
+        return True
+    return _detect_installed_version(root, package_platform_key) == required
+
+
+def _is_managed_toolchain(ctx: Context, root: Path) -> bool:
+    try:
+        managed_dir = (
+            ctx.project_dir / ctx.manifest.default_toolchain_dest_root
+        ).resolve()
+        root.resolve().relative_to(managed_dir)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _ensure_cross_toolchain(ctx: Context) -> tuple[bool, list[str], bool]:
+    """Ensure the configured cross toolchain exists and matches the manifest."""
+    managed_root = _managed_toolchain_root(ctx)
+    toolchain_explicit = getattr(ctx, "toolchain_explicit", False)
+
+    # An explicitly selected toolchain is authoritative. A compatible managed
+    # installation must never silently replace it.
+    if toolchain_explicit and ctx.toolchain_root is not None:
+        if _toolchain_is_current(ctx, ctx.toolchain_root):
+            _fix_toolchain_permissions(ctx.toolchain_root)
+            return True, [], False
+        if not _is_managed_toolchain(ctx, ctx.toolchain_root):
+            if not ctx.toolchain_root.is_dir():
+                return False, [
+                    f"Configured cross toolchain was not found: {ctx.toolchain_root}. "
+                    "IMDE will not replace an explicitly selected toolchain."
+                ], False
+            return False, [
+                f"Configured cross toolchain is not usable or does not match the "
+                f"manifest version at {ctx.toolchain_root}. "
+                "Update the toolchain or remove the explicit selection; IMDE will not "
+                "replace an explicitly selected toolchain."
+            ], False
+        # If the explicitly selected path points into this SDK's managed
+        # toolchain directory, keep it intact until setup_toolchain.py can
+        # validate and replace that specific installation.
+        previous = ctx.toolchain_root
+        if managed_root is not None and previous.resolve() != managed_root:
+            return False, [
+                f"Configured cross toolchain is not usable or does not match the "
+                f"manifest version at {ctx.toolchain_root}. "
+                f"Expected the SDK-managed installation at {managed_root}."
+            ], False
+
+    if managed_root is not None and _toolchain_is_current(ctx, managed_root):
+        # A compatible SDK-managed installation is the safe default unless the
+        # user explicitly selected a different external toolchain root.
+        ctx.toolchain_root = managed_root
+        _fix_toolchain_permissions(ctx.toolchain_root)
+        return True, [], False
+
+    if ctx.toolchain_root is not None and _toolchain_is_current(ctx, ctx.toolchain_root):
+        _fix_toolchain_permissions(ctx.toolchain_root)
+        return True, [], False
+
+    if toolchain_explicit and ctx.toolchain_root is not None:
+        # An explicitly selected managed path is the only explicit selection
+        # that IMDE may repair automatically.
+        if not _is_managed_toolchain(ctx, ctx.toolchain_root):
+            return False, [
+                f"Configured cross toolchain was not found: {ctx.toolchain_root}. "
+                "IMDE will not replace an explicitly selected toolchain."
+            ], False
+
     setup_script = ctx.project_dir / "tools" / "imde" / "setup_toolchain.py"
     if not setup_script.is_file():
-        return [f"Toolchain setup script not found: {setup_script}"]
+        return False, [f"Toolchain setup script not found: {setup_script}"], False
+
+    previous = ctx.toolchain_root
+    command = [
+        sys.executable,
+        str(setup_script),
+        "--repo-root",
+        str(ctx.project_dir),
+    ]
+    # The cross toolchain archive is large (typically ~120 MB) and may need
+    # to wait on FTP/reconnect before showing progress. Tell the user that
+    # repair is in progress, and stream setup_toolchain.py's download/extract
+    # progress instead of buffering it until completion. Keep stdout JSON-only
+    # when the caller requested structured output.
+    print(
+        "IMDE: Cross toolchain is missing or outdated; preparing it now. "
+        "Downloading and extracting can take a few minutes. Please wait...",
+        file=sys.stderr,
+        flush=True,
+    )
+    stream_progress = not bool(getattr(ctx, "json_output", False))
     try:
-        subprocess.run(
-            [sys.executable, str(setup_script), "--repo-root", str(ctx.project_dir)],
+        proc = subprocess.run(
+            command,
             cwd=str(ctx.project_dir),
-            check=True,
+            text=True,
+            check=False,
+            stdout=None if stream_progress else subprocess.PIPE,
+            stderr=None if stream_progress else subprocess.PIPE,
         )
-    except (OSError, subprocess.CalledProcessError) as exc:
-        return [f"Failed to download cross toolchain automatically: {exc}"]
-    platform_key = ctx.platform_key
-    installed = ctx.project_dir / ctx.manifest.default_toolchain_dest_root / ctx.manifest.toolchain_package_name(platform_key)
-    if installed.is_dir():
-        ctx.toolchain_root = installed.resolve()
-        _fix_toolchain_permissions(ctx.toolchain_root)
-        return [f"Installed cross toolchain for platform `{platform_key}`."]
-    return ["Toolchain download completed but the installed directory was not found."]
+    except OSError as exc:
+        return False, [f"Failed to install cross toolchain: {exc}"], False
+    if proc.returncode != 0:
+        detail = "\n".join(
+            part for part in (proc.stdout, proc.stderr) if part
+        ).strip().splitlines()
+        reason = detail[-1] if detail else f"exit code {proc.returncode}"
+        return False, [f"Failed to install cross toolchain: {reason}"], True
+
+    installed = managed_root or previous
+    if installed is None or not _toolchain_is_current(ctx, installed):
+        return False, ["Cross toolchain installation completed but no matching installation was found."], True
+    ctx.toolchain_root = installed.resolve()
+    _fix_toolchain_permissions(ctx.toolchain_root)
+    return True, [], True
+
+
+def _first_run_contract_messages(ctx: Context) -> list[str]:
+    return [
+        f"IMDE {IMDE_VERSION} host contract: Python >= 3.10, CMake >= "
+        f"{ctx.manifest.cmake_supported_version_text}, Ninja, cross toolchain "
+        f"{ctx.manifest.toolchain_version(ctx.manifest.toolchain_platform_key(ctx.platform_key)) or 'configured by imde.json'}.",
+        "IMDE validates and repairs missing or incompatible host tools. Run the "
+        "environment script in each new terminal to activate this SDK for the current shell.",
+    ]
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def managed_session_environment(
+    ctx: Context, *, toolchain_ready: bool = True
+) -> dict[str, object]:
+    """Return only directories and variables managed by this SDK checkout.
+
+    A compatible CMake, Ninja, or private toolchain that already exists in the
+    user's shell is left alone. Re-exporting those paths would make IMDE look
+    like the owner of unrelated tools and would leave stale entries behind when
+    the user later changes their own environment.
+    """
+    path_entries: dict[str, str] = {
+        "imde": str((ctx.project_dir / "tools" / "imde" / "bin").resolve()),
+    }
+    cmake_root = ctx.project_dir / ctx.manifest.cmake_default_dest_root
+    if ctx.cmake_binary is not None and _is_within(ctx.cmake_binary, cmake_root):
+        path_entries["cmake"] = str(ctx.cmake_binary.parent.resolve())
+
+    managed_ninja_root = ctx.project_dir / ctx.manifest.ninja_default_dest_root
+    if ctx.ninja_binary is not None and _is_within(ctx.ninja_binary, managed_ninja_root):
+        path_entries["ninja"] = str(ctx.ninja_binary.parent.resolve())
+
+    toolchain = ctx.toolchain_root
+    if (
+        toolchain is not None
+        and toolchain_ready
+        and _is_within(toolchain, ctx.project_dir / ctx.manifest.default_toolchain_dest_root)
+    ):
+        path_entries["toolchain"] = str((toolchain / "bin").resolve())
+
+    python_bin = Path(sys.executable).resolve().parent
+    python_root = ctx.project_dir / "tools" / "python"
+    if _is_within(python_bin, python_root):
+        path_entries["python"] = str(python_bin)
+
+    variables: dict[str, str] = {}
+    if toolchain is not None and toolchain_ready and "toolchain" in path_entries:
+        variables[ctx.manifest.toolchain_env_var] = str(toolchain.resolve())
+    return {
+        "scope": "current-shell",
+        "pathEntries": path_entries,
+        "variables": variables,
+    }
 
 
 def _build_first_run_messages(
@@ -443,18 +1010,30 @@ def _build_first_run_messages(
 
     if "cmake" in missing_deps:
         messages.append(
-            "CMake was not found. IMDE will attempt to download it on first use."
+            "CMake is still unavailable after automatic repair. Check the download "
+            "error above, then run `imde doctor`; `imde configure` and `imde build` "
+            "retry the same verified installation."
         )
 
     if "cross-toolchain" in missing_deps:
-        messages.append(
-            f"Cross toolchain not detected. Run `imde setup-toolchain` to install it, "
-            f"or set `{ctx.manifest.toolchain_env_var}` to an existing toolchain root."
-        )
+        if getattr(ctx, "toolchain_explicit", False) and ctx.toolchain_root is not None:
+            messages.append(
+                f"Configured cross toolchain is not usable: `{ctx.toolchain_root}`. "
+                f"Update it or change `{ctx.manifest.toolchain_env_var}` / "
+                "`--toolchain-root`; IMDE will not replace an explicitly selected toolchain."
+            )
+        else:
+            messages.append(
+                f"Cross toolchain is still unavailable after automatic repair. Check the "
+                f"download error above, then rerun `imde doctor`; alternatively set "
+                f"`{ctx.manifest.toolchain_env_var}` to an existing toolchain root."
+            )
 
     if "ninja" in missing_deps:
         messages.append(
-            "Ninja was not found. IMDE will attempt to download it on first use."
+            "Ninja is still unavailable after automatic repair. Check the download "
+            "error above, then run `imde doctor`; `imde configure` and `imde build` "
+            "retry the same verified installation."
         )
 
     manifest_messages = platform_dict_get(ctx.manifest.bootstrap_messages, platform_key) or []
@@ -471,7 +1050,7 @@ def ensure_first_run_bootstrap(
     *,
     emit_messages: bool = True,
 ) -> BootstrapStatus | None:
-    if command_name in {"__complete", "sync-config", "pack-firmware", "setup-toolchain", "toolchain-bootstrap"}:
+    if command_name in _BOOTSTRAP_SKIP_COMMANDS:
         return None
 
     platform_key = detect_platform()
@@ -482,40 +1061,9 @@ def ensure_first_run_bootstrap(
     if not isinstance(installed_bundles, dict):
         installed_bundles = {}
 
-    bundled_injected: list[str] = []
-    bundled_failed: list[str] = []
-
-    # Consistently inject all configured bundles for this platform
-    for bundle in ctx.manifest.bundled_python_wheels:
-        bundle_id = str(bundle.get("id", "")).strip()
-        platforms = bundle.get("platforms", [])
-        if not bundle_id or not platform_matches(platform_key, platforms):
-            continue
-        if installed_bundles.get(bundle_id):
-            continue
-
-        wheel_dir = ctx.project_dir / str(bundle.get("wheelDir", ""))
-        target_dir = ctx.project_dir / str(bundle.get("targetDir", "")) / _extension_tag()
-        prefix = str(bundle.get("packagePrefix", "")).strip()
-        if not wheel_dir.is_dir() or not prefix:
-            bundled_failed.append(bundle_id)
-            continue
-
-        wheel = _find_matching_wheel(wheel_dir, prefix)
-        if wheel is not None:
-            target_dir.mkdir(parents=True, exist_ok=True)
-            _safe_extract_zip(wheel, target_dir)
-            installed_bundles[bundle_id] = {
-                "wheel": wheel.name,
-                "pythonTag": _extension_tag(),
-            }
-            message = str(bundle.get("message", "")).strip()
-            if message:
-                bundled_injected.append(f"{bundle_id}: {message}")
-            else:
-                bundled_injected.append(bundle_id)
-        else:
-            bundled_failed.append(bundle_id)
+    bundled_injected, bundled_failed = _inject_bundled_python_wheels(
+        ctx, platform_key, installed_bundles
+    )
 
     # Ensure bundled wheel site-packages paths are on sys.path
     _ensure_wheels_on_path(ctx, installed_bundles)
@@ -533,24 +1081,57 @@ def ensure_first_run_bootstrap(
                 pass
         state["scriptsFixedV2"] = True
 
-    missing_deps = _collect_missing_dependencies(ctx)
-
     messages: list[str] = []
 
-    if "cross-toolchain" in missing_deps:
-        messages.extend(_auto_install_toolchain(ctx))
-        if ctx.toolchain_root is not None:
-            missing_deps = [item for item in missing_deps if item != "cross-toolchain"]
     if fixed_scripts:
         messages.append(f"Fixed execute permissions on {len(fixed_scripts)} script(s).")
 
-    if not state.get("firstRunNotified"):
+    first_run = not state.get("firstRunNotified")
+    if first_run:
+        messages.extend(_first_run_contract_messages(ctx))
+        state["firstRunNotified"] = True
+
+    selected_cmake = cmake_path(ctx)
+    if command_name in _HOST_TOOL_SETUP_COMMANDS:
+        if selected_cmake is None:
+            _, cmake_msgs = _ensure_cmake_ready(ctx)
+            messages.extend(cmake_msgs)
+            selected_cmake = cmake_path(ctx)
+        if selected_cmake is not None:
+            _activate_cmake(ctx, selected_cmake)
+            state["cmakeReady"] = True
+
+        if (
+            not _ninja_binary_usable(ctx.ninja_binary)
+            and _host_ninja_path() is None
+        ):
+            ninja_messages = _ensure_ninja_ready(ctx)
+            messages.extend(ninja_messages)
+    else:
+        if selected_cmake is not None:
+            _activate_cmake(ctx, selected_cmake)
+    if _ninja_binary_usable(ctx.ninja_binary) or _host_ninja_path() is not None:
+        state["ninjaReady"] = True
+
+    toolchain_ready, toolchain_messages, toolchain_downloaded = _ensure_cross_toolchain(ctx)
+    messages.extend(toolchain_messages)
+    if toolchain_downloaded and toolchain_ready:
+        messages.append(
+            "Installed the manifest cross toolchain after validation."
+        )
+    if ctx.toolchain_root is not None and toolchain_ready:
+        state["toolchainEnvReady"] = True
+
+    if first_run:
         messages.extend(
             _build_first_run_messages(
-                ctx, platform_key, missing_deps, bundled_injected, bundled_failed
+                ctx,
+                platform_key,
+                _collect_missing_dependencies(ctx),
+                bundled_injected,
+                bundled_failed,
             )
         )
-        state["firstRunNotified"] = True
     else:
         for bundle_id in bundled_injected:
             messages.append(f"Injected bundled dependency: {bundle_id}.")
@@ -570,33 +1151,8 @@ def ensure_first_run_bootstrap(
                     f"was found for Python {sys.version_info.major}.{sys.version_info.minor}."
                 )
 
-    env_messages = _refresh_toolchain_env_files(ctx)
-    messages.extend(env_messages)
-    if ctx.toolchain_root is not None:
-        _fix_toolchain_permissions(ctx.toolchain_root)
-        state["toolchainEnvReady"] = True
-
-    # Auto-inject cmake if needed, otherwise keep shell snippets in sync.
-    if not _cmake_usable(shutil.which("cmake")) and (
-        ctx.cmake_binary is None or not _cmake_usable(str(ctx.cmake_binary))
-    ):
-        cmake_msgs = _ensure_cmake_ready(ctx)
-        messages.extend(cmake_msgs)
-    else:
-        messages.extend(_refresh_cmake_env_files(ctx))
-    if _cmake_usable(shutil.which("cmake")) or (ctx.cmake_binary is not None and _cmake_usable(str(ctx.cmake_binary))):
-        state["cmakeReady"] = True
-
-    # Auto-inject ninja if needed, otherwise keep shell snippets in sync.
-    if (ctx.ninja_binary is None) and (shutil.which("ninja") is None):
-        ninja_messages = _ensure_ninja_ready(ctx)
-        messages.extend(ninja_messages)
-    else:
-        messages.extend(_refresh_ninja_env_files(ctx))
-    if ctx.ninja_binary is not None or shutil.which("ninja") is not None:
-        state["ninjaReady"] = True
-
     if emit_messages and messages:
+        messages = list(dict.fromkeys(messages))
         print(f"\033[1m\033[38;2;0;0;128mIMDE bootstrap:\033[0m", file=sys.stderr)
         for item in messages:
             print(f"  \033[38;2;0;0;128m-\033[0m {item}", file=sys.stderr)

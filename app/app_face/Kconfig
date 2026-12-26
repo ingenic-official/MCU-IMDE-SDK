@@ -1,7 +1,7 @@
 config APP_FACE
     bool "Face recognition and liveness application"
     depends on BUILD_CORE_V1 && APPLICATION_HOME
-    depends on DEVICE_SENSOR_GC0308_DVP
+    depends on DEVICE_SENSOR_GC0308_DVP || DEVICE_SENSOR_TC6036_DVP
     depends on IMVF && IMVF_ENABLE_CAMERA && IMVF_ENABLE_I2D
     depends on IMVF_ENABLE_DISPLAY && IMVF_ENABLE_IPU && IMVF_ENABLE_LVGL
     depends on IMVF_ENABLE_JPEGE && IMVF_ENABLE_JPEGD && IMVF_ENABLE_OSD

@@ -1,127 +1,102 @@
-# Secure Image Tool
+# 安全镜像工具
 
-`secure_image` packages the application firmware into a secure-boot image. It reads security
-parameters, signs protected partitions, encrypts the firmware payload, and produces the final image
-used by `imde build`.
+[English](README.en.md) | 中文
 
-For the end-to-end workflow in Chinese — switch relationships, key storage modes, GUI and JSON
-steps, burning, failure diagnosis, recovery and known limits — see
-[secure_boot_guide_zh.md](secure_boot_guide_zh.md). This file stays the parameter reference.
+`secure_image` 将应用固件打包为安全启动镜像。它读取安全参数、为受保护分区签名、加密固件载荷，并生成 `imde build` 使用的最终镜像。
 
-The generated image layout depends on whether the final image should include an SPL:
+完整中文端到端流程（开关关系、密钥存储模式、GUI 与 JSON 操作、烧录、失败诊断、恢复和已知限制）见 `secure_boot_guide_zh.md`（当前仓库快照未包含该文件）。本文件保持为参数参考。
+
+生成的镜像布局取决于最终镜像是否包含 SPL：
 
 ```text
 [SPL][security header][partition headers][encrypted firmware]
 [security header][partition headers][encrypted firmware]
 ```
 
-Use the first layout for a complete image loaded by the production boot flow. Use the second
-layout when the SPL is provided separately by the boot medium or test loader.
+第一种布局用于生产启动流程加载的完整镜像。第二种布局用于 SPL 由启动介质或测试加载器单独提供的情况。
 
-The standard configuration method is to edit this JSON file directly:
+标准配置方式是直接编辑以下 JSON 文件：
 
 ```text
 tools/secure_image/secure_image.json
 ```
 
-The JSON file is the configuration source used by the build. It stores the partition table, protected
-partitions, input image paths, and key paths. The repository contains a template with the partition
-layout fields already filled; add the paths for the files used by your project.
+该 JSON 是构建使用的配置源，保存分区表、受保护分区、输入镜像路径和密钥路径。仓库包含已填好分区布局字段的模板；请添加项目所用文件的路径。
 
-If a visual editor is preferred, the project currently provides a Linux-only GUI. It edits the same
-JSON file and can also import or synchronize an autodev `.cfg` file. The GUI is optional; it is not
-required for building a secure image.
+如需可视化编辑，项目目前提供仅支持 Linux 的 GUI。它编辑同一个 JSON 文件，也可导入或同步 autodev `.cfg` 文件。GUI 是可选的，构建安全镜像不依赖它。
 
-## Requirements
+## 要求
 
-- Python 3 and the Python `cryptography` package for secure image packing.
-- An SPL built with secure boot enabled.
+- Python 3 和 Python `cryptography` 包，用于安全镜像打包。
+- 启用了安全启动的 SPL。
 
-The optional GUI additionally requires a Linux environment with Qt 5 development files and CMake.
+可选 GUI 还需要带 Qt 5 开发文件和 CMake 的 Linux 环境。
 
-On Ubuntu:
+Ubuntu 上：
 
 ```sh
 sudo apt install qtbase5-dev cmake python3 python3-cryptography
 ```
 
-## Filesystem partition images
+## 文件系统分区镜像
 
-Secure-image packaging consumes existing FAT or YAFFS2 partition images; it
-does not create the filesystem itself. Generate the filesystem first with:
+安全镜像打包消费已有的 FAT 或 YAFFS2 分区镜像，不自行创建文件系统。请先用以下命令生成文件系统：
 
 ```sh
 tools/imde/bin/imde fs build --type fat --source <resources> --output <fs.fat>
 tools/imde/bin/imde fs build --type yaffs2 --source <resources> --output <fs.yaffs2>
 ```
 
-Then set the generated path in the matching partition's `image` field in
-`secure_image.json`. See `tools/imde/fs_pack/README.md` for the complete CLI.
+然后在 `secure_image.json` 中相应分区的 `image` 字段设置生成路径。完整 CLI 见 `tools/imde/fs_pack/README.md`。
 
-## Configure the JSON (recommended)
+## 配置 JSON（推荐）
 
-Edit the configuration file directly:
+直接编辑配置文件：
 
 ```sh
 ${EDITOR:-vi} tools/secure_image/secure_image.json
 ```
 
-At minimum, fill in these fields under `crypto`:
+至少填写 `crypto` 下的以下字段：
 
-- `private_key_path`: RSA private key in PEM format.
-- `aes_key`: AES key file; 16 bytes for AES-128 and 32 bytes for AES-256.
-- `aes_iv`: 16-byte IV for CBC modes; leave it empty for ECB modes.
+- `private_key_path`：PEM 格式的 RSA 私钥。
+- `aes_key`：AES 密钥文件；AES-128 为 16 字节，AES-256 为 32 字节。
+- `aes_iv`：CBC 模式的 16 字节 IV；ECB 模式留空。
 
-Then review the `partitions` and `protect` fields. `uboot` is protected automatically, and its
-`image` field selects the firmware the build packages: when it is set, that file is signed and
-encrypted instead of the payload produced by the build itself. For every additional protected
-partition, add its input image path in that partition's `image` field.
+然后检查 `partitions` 和 `protect` 字段。`uboot` 会自动受保护；其 `image` 字段选择构建打包的固件：设置后会签名并加密该文件，而不是构建自身生成的载荷。每个额外的受保护分区都需要在该分区的 `image` 字段添加输入镜像路径。
 
-The complete field description and an example are in [Edit JSON directly](#edit-json-directly).
+完整字段说明和示例见[直接编辑 JSON](#直接编辑-json)。
 
-## Configure with the Linux GUI (optional)
+## 使用 Linux GUI 配置（可选）
 
-The GUI is available only in a Linux environment. From the SDK root, run:
+GUI 仅在 Linux 环境可用。在 SDK 根目录运行：
 
 ```sh
 ./tools/secure_image/secure_image_gui.sh
 ```
 
-The launcher configures and builds the GUI when needed, then starts it. It opens the same
-`tools/secure_image/secure_image.json` used by the build. Use `--sdk-root PATH` when the SDK root
-cannot be inferred from the script location:
+启动器会在需要时配置并构建 GUI，然后启动。它打开构建使用的同一个 `tools/secure_image/secure_image.json`。如果无法从脚本位置推断 SDK 根目录，可使用 `--sdk-root PATH`：
 
 ```sh
 ./tools/secure_image/secure_image_gui.sh --sdk-root /path/to/imde_sdk
 ```
 
-The first run requires Qt 5 and CMake. The launcher builds the GUI under `build/secure_image_gui`;
-this directory is a local build directory and is not part of the configuration.
+首次运行需要 Qt 5 和 CMake。启动器在 `build/secure_image_gui` 下构建 GUI；该目录是本地构建目录，不属于配置。
 
-Under WSLg the launcher selects Qt's X11 plugin (`QT_QPA_PLATFORM=xcb`) before starting the GUI.
-The WSLg Wayland compositor places every window itself and ignores the position Qt requests, which
-puts message boxes in the screen's top-left corner; with the X11 plugin Qt centres each dialog on
-the main window. Set `QT_QPA_PLATFORM` in the environment to override the choice.
+在 WSLg 下，启动器会在启动 GUI 前选择 Qt 的 X11 插件（`QT_QPA_PLATFORM=xcb`）。WSLg 的 Wayland 合成器自行放置每个窗口并忽略 Qt 请求的位置，这会把消息框放到屏幕左上角；使用 X11 插件时，Qt 会将每个对话框居中于主窗口。可在环境中设置 `QT_QPA_PLATFORM` 覆盖该选择。
 
-### Partition table
+### 分区表
 
-- Import an existing autodev `.cfg` file.
-- Add or remove partitions and edit their offsets and sizes.
-- Select partitions for additional signature protection. `uboot` is protected automatically.
-- Set the input image for each partition that must be included: type the path in the image cell,
-  or press the 「浏览…」 button at the end of the row, which opens the file dialog in
-  `build/artifacts`.
-- Save the configuration. The JSON stores the complete partition table, so it can be used without
-  a `.cfg` file. When a `.cfg` path is set, saving also synchronizes the edited partition table to
-  that file and keeps it available for the autodev workflow.
-- The GUI reopens the JSON saved last time on startup; when that file no longer exists it falls
-  back to `tools/secure_image/secure_image.json`. Closing the window with unsaved edits asks for
-  confirmation first.
+- 导入已有的 autodev `.cfg` 文件。
+- 添加或删除分区，编辑偏移和大小。
+- 选择需要额外签名保护的分区。`uboot` 自动受保护。
+- 为需要包含的每个分区设置输入镜像：在 image 单元格中输入路径，或点击行尾的「浏览…」按钮，在 `build/artifacts` 中打开文件对话框。
+- 保存配置。JSON 保存完整分区表，因此无需 `.cfg` 文件即可使用。设置 `.cfg` 路径时，保存还会将编辑后的分区表同步到该文件，以便 autodev 流程使用。
+- GUI 启动时重新打开上次保存的 JSON；文件不存在时回退到 `tools/secure_image/secure_image.json`。关闭窗口时若有未保存修改，会先要求确认。
 
-#### autodev `.cfg` format
+#### autodev `.cfg` 格式
 
-The GUI and the `--cfg` option accept the profile `.cfg` exported by the current autodev burning
-tool:
+GUI 和 `--cfg` 选项接受当前 autodev 烧录工具导出的 profile `.cfg`：
 
 ```ini
 [storage]
@@ -137,224 +112,136 @@ uboot=firmware/bundles/g32s10/uboot.bin
 fs=fs.yaffs2
 ```
 
-- `[storage]` `default=` selects the active `[storage.nand]` or `[storage.nor]` table. A cfg that
-  carries both tables without `default=` is rejected.
-- `PartitionN` rows start with `name`, `offset`, and `size`; the autodev fields after them are kept
-  verbatim on write-back.
-- `[firmware]` maps a partition name to its input image. `config=` names a bundle descriptor, not a
-  partition image. Relative paths are resolved against the cfg directory.
+- `[storage]` 的 `default=` 选择活动的 `[storage.nand]` 或 `[storage.nor]` 表。同时包含两个表但未设置 `default=` 的 cfg 会被拒绝。
+- `PartitionN` 行以 `name`、`offset`、`size` 开始；其后的 autodev 字段在回写时原样保留。
+- `[firmware]` 将分区名映射到输入镜像。`config=` 指向 bundle 描述符，而不是分区镜像。相对路径相对于 cfg 目录解析。
 
-A `.cfg` written by the previous burning tool (`[spiPartition]` plus `[policyN]`) is no longer
-supported and is rejected with an error. On write-back the GUI rewrites only the `PartitionN` rows
-and the `[firmware]` image paths, leaves every other section and line tail unchanged, and saves a
-`<name>.bak` backup first.
+旧烧录工具生成的 `.cfg`（`[spiPartition]` 加 `[policyN]`）不再支持，会报错拒绝。回写时 GUI 仅重写 `PartitionN` 行和 `[firmware]` 镜像路径，保留其他所有 section 和行尾，并先保存 `<name>.bak` 备份。
 
-### Security parameters
+### 安全参数
 
-- Select the RSA private key in PEM format; RSA-3072 and RSA-4096 are supported, see
-  [RSA key size](#rsa-key-size).
-- Select the AES cipher mode: `0: AES-128-CBC`, `1: AES-256-CBC`, `2: AES-128-ECB`, or
-  `3: AES-256-ECB`.
-- Select an existing AES key or generate one with the GUI. Generation follows the selected key
-  storage mode and refuses a mode that does not match the selected AES mode. One round also
-  creates an RSA-4096 private key (`rsa4096_private.pem`) and a 16-byte IV (`aes_iv.hex`) in the
-  chosen output directory and fills all three path fields with them; a board whose fuses are
-  already burned keeps the key it was provisioned with, so replacing the RSA key or the AES key
-  produces an image that cannot boot on it.
-- Select a 16-byte IV for CBC modes. ECB modes do not use an IV and may leave it empty.
-- Select the AES key storage mode `0` through `7`.
-- `BootROM 校验 SPL`: unchecked by default, because a board that has not been provisioned has the
-  `SC_EN` and `SC_DEC_EN` fuses clear and boots only a plaintext SPL body. When checked, packing
-  signs the SPL body and encrypts it; this requires `SC_EN` and `SC_DEC_EN` to be burned in the
-  same round. The SPL head is written either way: byte `0x17` follows `CONFIG_SECURE_IMAGE`, so
-  with secure packaging on the SPL verifies the firmware behind its security header. While
-  unchecked the body stays plaintext and unsigned. The round `?` button next to the checkbox shows
-  the same hint on hover and on click.
+- 选择 PEM 格式的 RSA 私钥；支持 RSA-3072 和 RSA-4096，见 [RSA 密钥长度](#rsa-密钥长度)。
+- 选择 AES 密码模式：`0: AES-128-CBC`、`1: AES-256-CBC`、`2: AES-128-ECB` 或 `3: AES-256-ECB`。
+- 选择已有 AES 密钥或用 GUI 生成。生成遵循所选密钥存储模式，并拒绝与所选 AES 模式不匹配的模式。一轮还会在所选输出目录生成 RSA-4096 私钥（`rsa4096_private.pem`）和 16 字节 IV（`aes_iv.hex`），并将三个路径字段填入它们；fuse 已烧录的板卡会保留原先配置的密钥，因此替换 RSA 或 AES 密钥会产生无法启动的镜像。
+- 为 CBC 模式选择 16 字节 IV。ECB 模式不使用 IV，可留空。
+- 选择 AES 密钥存储模式 `0` 到 `7`。
+- `BootROM 校验 SPL`：默认不勾选，因为尚未配置的板卡 `SC_EN` 和 `SC_DEC_EN` fuse 未烧录，只能启动明文 SPL 正文。勾选后，打包会为 SPL 正文签名并加密；这要求在同一轮烧录 `SC_EN` 和 `SC_DEC_EN`。无论是否勾选都会写入 SPL 头部：字节 `0x17` 跟随 `CONFIG_SECURE_IMAGE`，因此启用安全打包后 SPL 会验证安全头之后的固件。未勾选时正文保持明文且未签名。复选框旁的圆形 `?` 按钮在悬停和点击时显示相同提示。
 
-Modes `1` through `3` apply to AES-128 and modes `4` through `7` to AES-256. The GUI and
-`secure_image.py` accept the same modes and reject a mode that does not match the AES mode. Modes
-`3` and `6` OR `OS_KEY` with `USER_KEY`; their material is resolved by keeping the whole key in
-`OS_KEY` and leaving `USER_KEY` at zero, so the two halves still OR back to the key.
+模式 `1` 到 `3` 适用于 AES-128，模式 `4` 到 `7` 适用于 AES-256。GUI 和 `secure_image.py` 接受相同模式，并拒绝与 AES 模式不匹配的模式。模式 `3` 和 `6` 将 `OS_KEY` 与 `USER_KEY` 做 OR；其材料解析方式是将完整密钥放在 `OS_KEY` 中、`USER_KEY` 置零，因此两半 OR 后仍是密钥。
 
-Key files must be stored outside the SDK tree. The configuration stores file paths, not key data.
+密钥文件必须存放在 SDK 树之外。配置只保存文件路径，不保存密钥数据。
 
-The total header carries the RSA modulus and, for key storage mode `0`, the AES key and IV in the
-byte order the secure engine loads them: each 32-bit word is stored word swapped. `secure_image.py`
-swaps on write and on read back, so key files keep their normal byte order.
+总头携带 RSA 模数，并在密钥存储模式 `0` 下携带 AES 密钥和 IV，字节顺序按安全引擎加载方式存储：每个 32 位字做字交换。`secure_image.py` 在写入和读回时交换，因此密钥文件保持正常字节顺序。
 
-### RSA key size
+### RSA 密钥长度
 
-Only RSA-3072 and RSA-4096 are supported; any other size is rejected by `spl_sign.py` and
-`secure_image.py`.
+仅支持 RSA-3072 和 RSA-4096；其他长度会被 `spl_sign.py` 和 `secure_image.py` 拒绝。
 
-| Bits | Modulus / signature | Container slots |
+| 位数 | 模数 / 签名 | 容器槽位 |
 | --- | --- | --- |
-| 3072 | 384 bytes | `0x200` and `0x400`, each padded to 512 bytes |
-| 4096 | 512 bytes | `0x200` and `0x400`, each filled completely |
+| 3072 | 384 字节 | `0x200` 和 `0x400`，各填充到 512 字节 |
+| 4096 | 512 字节 | `0x200` 和 `0x400`，各自完整填充 |
 
-Neither the image nor its header declares the key size. Both levels read it from the eFuse field
-`SC_RSA_TYPE_SEL`, the two bits that follow the `PROT` segment: the BootROM reads the 32-bit word
-at `0x0c` once, where `PROT` occupies bits 0..15 and bits 16..17 carry the type selection.
+镜像和头部都不声明密钥长度。两个层级都从 eFuse 字段 `SC_RSA_TYPE_SEL` 读取，该字段是 `PROT` 段之后的两比特：BootROM 一次性读取 `0x0c` 处的 32 位字，其中 `PROT` 占 bit 0..15，bit 16..17 携带类型选择。
 
-| Value | BootROM type | Accepted by the SPL firmware verifier |
+| 值 | BootROM 类型 | SPL 固件验证器是否接受 |
 | --- | --- | --- |
-| `0` | RSA-4096, hardware engine | yes |
-| `1` | RSA-3072, hardware engine | yes |
-| `2`, `3` | software RSA variants | no |
+| `0` | RSA-4096，硬件引擎 | 是 |
+| `1` | RSA-3072，硬件引擎 | 是 |
+| `2`、`3` | 软件 RSA 变体 | 否 |
 
-The BootROM uses that value for the SPL signature and the SPL uses it again for the firmware
-header, so a board runs one key size for both levels. Values `2` and `3` are accepted by the
-BootROM but fail the firmware header check, so the packaging tools never produce them.
+BootROM 将该值用于 SPL 签名，SPL 又将其用于固件头，因此板卡在两个层级使用同一种密钥长度。值 `2` 和 `3` 会被 BootROM 接受，但固件头检查会失败，因此打包工具从不生成它们。
 
-Read the two halves with read-only eFuse commands. `PROT` and the type field are separate segments
-(`PROT` at `0x0c`, 2 bytes; the type field at `0x0e`, 2 bytes), and the SDK eFuse middleware
-rejects a transfer that spans two segments, so `0x0c` must be read as 2 bytes and the type from
-`0x0e`:
+使用只读 eFuse 命令读取两半。`PROT` 和类型字段是不同段（`PROT` 位于 `0x0c`，2 字节；类型字段位于 `0x0e`，2 字节），SDK eFuse 中间件拒绝跨两段的传输，因此 `0x0c` 必须按 2 字节读取，类型从 `0x0e` 读取：
 
 ```text
 efuse_tool r 0x0c 2   # reply 09 00 -> SC_EN (bit 0) and SC_DEC_EN (bit 3) set
 efuse_tool r 0x0e 2   # bits 0..1 of the reply are SC_RSA_TYPE_SEL
 ```
 
-`efuse_tool r 0x0c 4` is rejected for the same reason, so the two segments must be read
-separately and the type shifted by 16 bits to get the value the BootROM sees. This toolchain
-never programs the type field, so on a board it provisioned the field still reads back as zero:
-type `0`, RSA-4096.
+出于同样原因，`efuse_tool r 0x0c 4` 会被拒绝，因此必须分别读取两段，并将类型左移 16 位以得到 BootROM 看到的值。本工具链从不烧录类型字段，因此在其配置过的板卡上该字段仍读回零：类型 `0`，RSA-4096。
 
-The public exponent must be 65537. `PROT` bit 2 (`SC_RSA_E3`) selects `e = 3`,
-which no tool here generates, so that bit must stay clear. `generate-key` always creates an
-RSA-4096 key (`rsa4096_private.pem`); to use 3072, supply your own PEM in `crypto.private_key_path`
-on a board whose fuses select type `1`. A key whose size does not match the fuses boots no
-further than `reset in 4ms`, with no SPL output on the serial port.
+公钥指数必须为 65537。`PROT` bit 2（`SC_RSA_E3`）选择 `e = 3`，本工具链不生成这种密钥，因此该位必须保持清零。`generate-key` 总是创建 RSA-4096 密钥（`rsa4096_private.pem`）；要使用 3072，请在 fuse 选择类型 `1` 的板卡上于 `crypto.private_key_path` 提供自己的 PEM。长度与 fuse 不匹配的密钥无法越过 `reset in 4ms`，串口不会输出 SPL 日志。
 
-### eFuse AES key material
+### eFuse AES 密钥材料
 
-Key storage modes `1` through `7` take the AES key from eFuse, and the engine applies the same
-per-word order there: it loads each 32-bit fuse word with its most significant byte first. The
-material burned into `OS_KEY`/`USER_KEY` therefore holds the AES key with every 32-bit word byte
-swapped, in fuse address order (`OS_KEY` first), while `crypto.aes_key`, `--aes-key`, and the
-`generate-key` / `export-key` key file stay in normal cipher byte order.
+密钥存储模式 `1` 到 `7` 从 eFuse 取 AES 密钥，引擎同样按每字顺序加载：每个 32 位 fuse 字先加载最高有效字节。因此烧入 `OS_KEY`/`USER_KEY` 的材料保存每个 32 位字交换后的 AES 密钥，按 fuse 地址顺序排列（`OS_KEY` 在前），而 `crypto.aes_key`、`--aes-key` 以及 `generate-key` / `export-key` 密钥文件保持正常密码字节顺序。
 
-`secure_image.py` converts between the two with `efuse_word_swap()`: `generate-key`, `export-key`,
-the `build` and the `key.bin` artifact write the swapped material, and `gen_provision_header.py`
-emits `im_provision_aes_key` swapped for `efuse_tool provision key`. The material is always derived
-from `crypto.aes_key`; there is no separate material file to supply. That header follows
-`crypto.aes_mode` and `crypto.aes_key_cfg_mode`: an AES-128 key occupies the first half of the
-32-byte array and the second half stays zero, modes `1` and `4` fill `OS_KEY`, modes `2` and `5`
-fill `USER_KEY`, modes `3` and `6` fill `OS_KEY` and leave `USER_KEY` zero (the OR of the two halves
-is then the key itself), and mode `7` fills both halves in fuse address order. Burning normal-order
-key bytes would leave the engine with a different key and the SPL would fail silently right after
-`reset in 4ms`.
+`secure_image.py` 通过 `efuse_word_swap()` 在两者间转换：`generate-key`、`export-key`、`build` 和 `key.bin` 工件写出交换后的材料，`gen_provision_header.py` 为 `efuse_tool provision key` 生成交换后的 `im_provision_aes_key`。材料始终由 `crypto.aes_key` 派生，无需单独提供材料文件。该头遵循 `crypto.aes_mode` 和 `crypto.aes_key_cfg_mode`：AES-128 密钥占用 32 字节数组的前半部分，后半部分保持为零；模式 `1` 和 `4` 填 `OS_KEY`，模式 `2` 和 `5` 填 `USER_KEY`，模式 `3` 和 `6` 填 `OS_KEY` 并保持 `USER_KEY` 为零（两半 OR 即为密钥本身），模式 `7` 按 fuse 地址顺序填充两半。烧录正常顺序的密钥字节会使引擎得到不同密钥，SPL 会在 `reset in 4ms` 后静默失败。
 
-The conversion therefore checks itself: on its first use in a process it reproduces the measured
-board vector (material `00..1f` must derive key `03020100..1f1e1d1c`) and raises instead of
-packaging when it does not. Every `build`, `export-key`, `generate-key` and provisioning-header
-generation for a key mode `1`..`7` passes through it, so a regression fails the build, not the
-board. `secure_image.py self-test` prints the vector on demand.
+因此转换会自检：进程首次使用时复现实测板级向量（材料 `00..1f` 必须派生密钥 `03020100..1f1e1d1c`），否则抛出异常而不是继续打包。模式 `1`..`7` 的每次 `build`、`export-key`、`generate-key` 和配置头生成都会经过它，因此回归会在构建阶段失败，而不是在板卡上失败。`secure_image.py self-test` 可按需打印该向量。
 
-One consequence for a board whose fuses already hold material: its AES key is the swapped material,
-so `crypto.aes_key` must be set to that swapped value for the image to match the fuses. The tool
-cannot check the fuses themselves; keeping the two in step is the customer's responsibility, and a
-mismatch shows up as a board that reboots right after `reset in 4ms`.
+对于 fuse 中已有材料的板卡，有一个结果：其 AES 密钥是交换后的材料，因此 `crypto.aes_key` 必须设为该交换值，镜像才能匹配 fuse。工具无法检查 fuse 本身；保持两者一致是客户的责任，不匹配表现为板卡在 `reset in 4ms` 后反复重启。
 
-### Provisioning data in the firmware image
+### 固件镜像中的配置数据
 
-With `CONFIG_SECURE_IMAGE` and `CONFIG_MIDDLEWARE_SHELL_CMD_EFUSE` both enabled, the build generates
-`generated/im_provision_data.h` from the same JSON and compiles it into the firmware. It carries the
-SCBOOT fingerprint and `im_provision_aes_key`, so `efuse_tool <gpio> provision write|key|enable`
-runs on the target without a host-side key file, and the values it burns cannot drift from the
-image the board is going to run.
+同时启用 `CONFIG_SECURE_IMAGE` 和 `CONFIG_MIDDLEWARE_SHELL_CMD_EFUSE` 时，构建会从同一 JSON 生成 `generated/im_provision_data.h` 并编译进固件。它携带 SCBOOT 指纹和 `im_provision_aes_key`，因此在目标板上运行 `efuse_tool <gpio> provision write|key|enable` 无需主机侧密钥文件，烧录值也不会与板卡即将运行的镜像不一致。
 
-That convenience has a cost: the eFuse material derived from `crypto.aes_key` is inside the firmware
-image and can be read back from it, and the fingerprint identifies the signing key. This is
-acceptable for a provisioning image that stays with the line that burns the fuses, but it is not the
-recommended shape for a released or field-updated image. Build those without the provisioning
-command — drop `CONFIG_MIDDLEWARE_SHELL_CMD_EFUSE`, or build them without `CONFIG_SECURE_IMAGE` —
-and keep a separate provisioning build for the burning step. Only the board that programs the fuses
-needs the material; a provisioned board only needs the matching key on the host side.
+这种便利有代价：由 `crypto.aes_key` 派生的 eFuse 材料位于固件镜像中，可被读回，指纹也会暴露签名密钥。这适用于随烧录 fuse 产线保留的配置镜像，但不是发布或现场升级镜像的推荐形式。构建这些镜像时请移除配置命令——删除 `CONFIG_MIDDLEWARE_SHELL_CMD_EFUSE`，或在不启用 `CONFIG_SECURE_IMAGE` 的情况下构建——并为烧录步骤保留单独的配置构建。只有烧录 fuse 的板卡需要这些材料；已配置板卡只需要主机侧匹配的密钥。
 
-### Save and load
+### 保存与加载
 
-The default JSON file is:
+默认 JSON 文件为：
 
 ```text
 tools/secure_image/secure_image.json
 ```
 
-The GUI loads this file when it exists. Save to this location for the default build flow, or set
-`CONFIG_SECURE_IMAGE_CONFIG` to another JSON file. Relative paths are resolved relative to the JSON
-file. Without the GUI, edit the JSON directly; no `.cfg` file is required when `partitions` is
-complete.
+GUI 在该文件存在时加载它。默认构建流程请保存到该位置，或通过 `CONFIG_SECURE_IMAGE_CONFIG` 指定其他 JSON 文件。相对路径相对于 JSON 文件解析。没有 GUI 时直接编辑 JSON；当 `partitions` 完整时不需要 `.cfg` 文件。
 
-## Enable secure packaging
+## 启用安全打包
 
-Start from the board configuration already selected for the application. Keep that configuration;
-do not replace it with a separate secure-image configuration.
+从已为应用选择的板级配置开始。保留该配置；不要用单独的安全镜像配置替换它。
 
-For a new project, `config/g32s10/g32s10_v1_secure_template_defconfig` is a ready starting point: a
-minimal V1 configuration with `CONFIG_SECURE_IMAGE`, `CONFIG_FIRMWARE_PREPEND_SPL` and
-`CONFIG_SPL_BIN_FILE` already set, and `CONFIG_SECURE_IMAGE_CONFIG` pointing at
-`tools/secure_image/secure_image.json`. It is a template, not a buildable project: fill in the JSON
-key paths and partition images before the first build.
-
-For a new build, select the board configuration first:
+安全打包不是单独的配置模板：按实际使用的板卡和需求选择对应的 defconfig 即可。对于新构建，先选择该板卡对应的配置：
 
 ```sh
 tools/imde/bin/imde list-defconfigs
-tools/imde/bin/imde use-defconfig g32s10 g32s10_v1_mini_defconfig
+tools/imde/bin/imde use-defconfig <板卡对应的 defconfig>
 ```
 
-If `.config` already exists, keep it. Open the configuration menu:
+如果 `.config` 已存在，请保留。打开配置菜单：
 
 ```sh
 tools/imde/bin/imde menuconfig --configure-if-needed
 ```
 
-In the menu, enable **Secure Image Packaging**. This preserves the selected board and application
-settings and enables the secure packaging path. Enable **Prepend SPL binary to final firmware
-image** and set `CONFIG_SPL_BIN_FILE` to the actual secure-boot-enabled SPL only when the final
-image must include the SPL. Leave that option disabled when the final image starts with the
-security header.
+在菜单中启用 **Secure Image Packaging**，这会保留已选板级和应用设置并启用安全打包路径；`CONFIG_SECURE_IMAGE_CONFIG` 留空时使用默认的 `tools/secure_image/secure_image.json`，首次构建前请填写其中的 JSON 密钥路径和分区镜像。仅当最终镜像必须包含 SPL 时，才启用 **Prepend SPL binary to final firmware image**，并将 `CONFIG_SPL_BIN_FILE` 设置为实际的已启用安全启动 SPL。如果最终镜像以安全头开始，请保持该选项关闭。
 
-The build requires:
+构建要求：
 
-- `CONFIG_SECURE_IMAGE=y`;
-- a valid JSON file containing the RSA private key and AES key paths;
-- a 16-byte IV for CBC modes;
-- a partition table in JSON, or an autodev `.cfg` file;
-- input images for any additional protected partitions.
+- `CONFIG_SECURE_IMAGE=y`；
+- 包含 RSA 私钥和 AES 密钥路径的有效 JSON 文件；
+- CBC 模式的 16 字节 IV；
+- JSON 中的分区表，或 autodev `.cfg` 文件；
+- 其他受保护分区的输入镜像。
 
-When `CONFIG_FIRMWARE_PREPEND_SPL=y`, also set `CONFIG_SPL_BIN_FILE` to a secure-boot-enabled SPL.
+当 `CONFIG_FIRMWARE_PREPEND_SPL=y` 时，还要将 `CONFIG_SPL_BIN_FILE` 设置为已启用安全启动的 SPL。
 
-The build fails with a clear error when a required path, key, IV, or secure-boot SPL is missing or
-invalid. It never falls back to an ordinary image.
+缺少或无效的路径、密钥、IV 或安全启动 SPL 会导致构建以清晰错误失败，绝不会回退到普通镜像。
 
-## Build
+## 构建
 
-After editing `secure_image.json` directly, or saving it with the optional GUI, run:
+直接编辑 `secure_image.json` 或用可选 GUI 保存后，运行：
 
 ```sh
 tools/imde/bin/imde configure
 tools/imde/bin/imde build
 ```
 
-`imde build` reads the JSON and performs the firmware build and secure packaging. The GUI only
-maintains the configuration files; it does not build the firmware or program eFuse.
+`imde build` 读取 JSON，执行固件构建和安全打包。GUI 只维护配置文件，不构建固件，也不烧录 eFuse。
 
-## Edit JSON directly
+## 直接编辑 JSON
 
-The JSON file is the normal configuration entry point, whether or not the GUI is installed:
+无论是否安装 GUI，JSON 文件都是常规配置入口：
 
 ```text
 tools/secure_image/secure_image.json
 ```
 
-The repository template lists every field under `crypto`, left unset so the schema is visible
-before any key exists: a path is `""`, a numeric option is `null`, and `null` selects the tool
-default (`aes_mode` 1 = AES-256-CBC, `aes_key_cfg_mode` 0 = key in the security header).
-`spl_body_encrypt` accepts only `true` or `false` and defaults to `false`.
+仓库模板列出 `crypto` 下的所有字段，初始均未设置，以便在任何密钥存在前查看 schema：路径为 `""`，数字选项为 `null`，`null` 表示工具默认值（`aes_mode` 1 = AES-256-CBC，`aes_key_cfg_mode` 0 = 密钥放在安全头）。`spl_body_encrypt` 仅接受 `true` 或 `false`，默认 `false`。
 
-Example:
+示例：
 
 ```json
 {
@@ -377,62 +264,36 @@ Example:
 }
 ```
 
-Important fields:
+重要字段：
 
-- `partitions`: complete partition table. Each item contains `name`, `offset`, and `size`; add
-  `image` when that partition is protected and needs an input image. The `uboot` entry accepts an
-  `image` as well, and it is authoritative for the packed firmware; without it the payload the
-  build produced is packaged. The file must be the raw application firmware: a file that starts
-  with an SPL container header or with a secure image header is rejected, and so is a file that
-  does not fit its partition once padded to the 64-byte AES block.
-- `cfg_path`: optional autodev `.cfg` path. When present, the GUI reads it on load and synchronizes
-  changes back to it on save. The build can use the JSON table when this is empty or unavailable.
-- `protect`: partitions requiring additional signature protection. `uboot` is automatic.
-- `partition_images`: accepted for compatibility with older JSON files; new files should put the
-  image path in the corresponding `partitions` item.
-- `crypto.private_key_path`: RSA private key path; required for secure packaging. RSA-3072 and
-  RSA-4096 are supported, see [RSA key size](#rsa-key-size).
-- `crypto.aes_key`: AES key path; required for secure packaging.
-- `crypto.aes_iv`: 16-byte IV for CBC modes; omit it for ECB modes.
-- `crypto.aes_mode`: AES mode `0` through `3`.
-- `crypto.aes_key_cfg_mode`: AES key storage mode `0` through `7`. `0` stores the key in the
-  security header. `1` and `2` take an AES-128 key from `OS_KEY` and from `USER_KEY`. `3` ORs
-  `OS_KEY` with `USER_KEY`. `7` takes an AES-256 key from `OS_KEY` followed by `USER_KEY`. `4` and
-  `5` take the first 16 bytes from `OS_KEY` and from `USER_KEY` and the last 16 bytes from the
-  header; `6` ORs the two fuse halves for the first 16 bytes and takes the last 16 bytes from the
-  header. Modes `1` through `3` require an AES-128 mode, modes `4` through `7` an AES-256 mode.
-  The eFuse material for every mode is derived from `crypto.aes_key` as described in
-  [eFuse AES key material](#efuse-aes-key-material); no field supplies it and there is no
-  `crypto.efuse_key` any more. Burning fuses cannot be undone, so the GUI asks for confirmation
-  before saving a configuration whose key storage mode is not `0`.
-- `crypto.spl_body_encrypt`: `false` (default) or `true`; the "BootROM 校验 SPL" switch, and the
-  only control over the SPL body. `true` encrypts the body `[0x800, length)` and signs the SPL;
-  `false` keeps the body plaintext and unsigned. The head is written either way: byte `0x17`
-  (`firmware_secure_boot_en`) follows `CONFIG_SECURE_IMAGE`, not this switch, because with secure
-  packaging on the firmware always sits behind a security header and the SPL has to verify it. A
-  base SPL built with the SPL-side secure-boot switches off carries `0x17=0`, so leaving the head
-  alone would boot the firmware through the ordinary path and fail. A board whose `SC_EN` fuse is
-  burned cannot boot a plaintext body, so `true` must be set once the fuses are burned; the `false`
-  default keeps a freshly delivered board, whose fuses are still clear, bootable without any extra
-  step. There is no separate build option for the SPL.
+- `partitions`：完整分区表。每项包含 `name`、`offset` 和 `size`；当分区受保护且需要输入镜像时添加 `image`。`uboot` 条目也接受 `image`，且该镜像为打包固件的权威来源；未设置时打包构建生成的载荷。文件必须是原始应用固件：以 SPL 容器头或安全镜像头开头的文件会被拒绝，填充到 64 字节 AES 块后无法放入分区的文件也会被拒绝。
+- `cfg_path`：可选的 autodev `.cfg` 路径。存在时，GUI 在加载时读取它，保存时将修改同步回去。该字段为空或文件不可用时，构建可使用 JSON 表。
+- `protect`：需要额外签名保护的分区。`uboot` 自动保护。
+- `partition_images`：为兼容旧 JSON 保留；新文件应将镜像路径放入对应 `partitions` 项。
+- `crypto.private_key_path`：RSA 私钥路径；安全打包必需。支持 RSA-3072 和 RSA-4096，见 [RSA 密钥长度](#rsa-密钥长度)。
+- `crypto.aes_key`：AES 密钥路径；安全打包必需。
+- `crypto.aes_iv`：CBC 模式的 16 字节 IV；ECB 模式省略。
+- `crypto.aes_mode`：AES 模式 `0` 到 `3`。
+- `crypto.aes_key_cfg_mode`：AES 密钥存储模式 `0` 到 `7`。`0` 将密钥存入安全头。`1` 和 `2` 分别从 `OS_KEY` 和 `USER_KEY` 取 AES-128 密钥。`3` 对 `OS_KEY` 与 `USER_KEY` 做 OR。`7` 按 `OS_KEY` 后 `USER_KEY` 的顺序取 AES-256 密钥。`4` 和 `5` 分别从 `OS_KEY` 和 `USER_KEY` 取前 16 字节，从头部取后 16 字节；`6` 对两个 fuse 半区做 OR 得到前 16 字节，并从头部取后 16 字节。模式 `1` 到 `3` 要求 AES-128 模式，模式 `4` 到 `7` 要求 AES-256 模式。每种模式的 eFuse 材料均由 `crypto.aes_key` 派生，见 [eFuse AES 密钥材料](#efuse-aes-密钥材料)；没有字段提供该材料，也不再支持 `crypto.efuse_key`。烧录 fuse 不可撤销，因此保存密钥存储模式不为 `0` 的配置前，GUI 会要求确认。
+- `crypto.spl_body_encrypt`：`false`（默认）或 `true`；“BootROM 校验 SPL”开关，也是 SPL 正文的唯一控制项。`true` 加密正文 `[0x800, length)` 并对 SPL 签名；`false` 保持正文明文且未签名。无论哪种方式都会写头部：字节 `0x17`（`firmware_secure_boot_en`）跟随 `CONFIG_SECURE_IMAGE`，而不是该开关，因为启用安全打包后固件始终位于安全头之后，SPL 必须验证它。关闭 SPL 侧安全启动开关构建的基础 SPL 带有 `0x17=0`，因此保持头部不变会让固件走普通路径并启动失败。烧录了 `SC_EN` fuse 的板卡无法启动明文正文，因此 fuse 烧录后必须设为 `true`；`false` 默认值使新交付且 fuse 尚未烧录的板卡无需额外步骤即可启动。SPL 没有单独的构建选项。
 
-## Verify the output
+## 验证输出
 
-Inspect the generated image without an SPL prefix:
+检查不含 SPL 前缀的镜像：
 
 ```sh
 python3 tools/secure_image/secure_image.py inspect \
     --image <secure_image.bin>
 ```
 
-Inspect an image with a prepended SPL:
+检查带前置 SPL 的镜像：
 
 ```sh
 python3 tools/secure_image/secure_image.py inspect \
     --spl <spl.bin> --image <secure_image.bin>
 ```
 
-Verify an image without an SPL prefix:
+验证不含 SPL 前缀的镜像：
 
 ```sh
 python3 tools/secure_image/secure_image.py verify \
@@ -440,7 +301,7 @@ python3 tools/secure_image/secure_image.py verify \
     --cfg <autodev.cfg> --public-key <rsa_public.pem>
 ```
 
-Verify an image with a prepended SPL:
+验证带前置 SPL 的镜像：
 
 ```sh
 python3 tools/secure_image/secure_image.py verify \
@@ -448,13 +309,12 @@ python3 tools/secure_image/secure_image.py verify \
     --cfg <autodev.cfg> --public-key <rsa_public.pem>
 ```
 
-`verify` reports `"verified": "secure"` when the image passes validation.
+镜像通过验证时，`verify` 报告 `"verified": "secure"`。
 
-Check the eFuse AES key material convention on its own:
+单独检查 eFuse AES 密钥材料约定：
 
 ```sh
 python3 tools/secure_image/secure_image.py self-test
 ```
 
-It prints the measured material, the key derived from it, and the expected key, with
-`"result": "pass"` and exit code 0 when the conversion still matches the board.
+转换仍与板卡匹配时，它打印实测材料、由材料派生的密钥和预期密钥，并输出 `"result": "pass"`、退出码 0。

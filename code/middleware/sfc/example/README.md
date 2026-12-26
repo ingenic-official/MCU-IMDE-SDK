@@ -1,43 +1,28 @@
-# SFC Middleware Example
+# SFC 中间件示例
 
-This in-tree application demonstrates the Common SFC layer (`im_sfc.h`), the
-smallest shared surface of the SFC middleware: controller init, hand-built
-CDT command chains and one synchronous transfer per chain. No NOR/NAND
-middleware, MTD or DFS involvement and no Burner parameter block required.
+[English](README.en.md) | 中文
 
-The example builds four CDT chains:
+本树内应用演示 Common SFC 层（`im_sfc.h`），即 SFC 中间件最小的共享接口：控制器初始化、手工构建的 CDT 命令链以及每条链一次同步传输。不涉及 NOR/NAND 中间件、MTD 或 DFS，也不需要 Burner 参数块。
 
-- `READ_ID` 0x9F: read 3 JEDEC ID bytes.
-- `READ` 0x03 + 3-byte row address: read 32 bytes.
-- `ERASE` 0x06 WREN -> 0x20 4 KB sector erase -> 0x05 RDSR hardware poll
-  (WIP==0): erase the sector under test.
-- `WRITE` 0x06 WREN -> 0x02 page program -> 0x05 RDSR hardware poll
-  (WIP==0): program 32 bytes. This chain shows the CDT write flow: linked
-  command phases and a trailing status-poll phase that the hardware waits
-  on, so the driver never busy-loops.
+示例构建四条 CDT 链：
 
-Data path: erase the sector at `SFC_EXAMPLE_TEST_OFFSET` (0x00FFF000), program
-the pattern, read it back through the `READ` chain and compare.
+- `READ_ID` 0x9F：读取 3 字节 JEDEC ID。
+- `READ` 0x03 + 3 字节行地址：读取 32 字节。
+- `ERASE` 0x06 WREN -> 0x20 4 KB 扇区擦除 -> 0x05 RDSR 硬件轮询（WIP==0）：擦除测试扇区。
+- `WRITE` 0x06 WREN -> 0x02 页编程 -> 0x05 RDSR 硬件轮询（WIP==0）：编程 32 字节。该链展示 CDT 写流程：链接命令阶段和由硬件等待的尾部状态轮询阶段，因此驱动无需忙等。
 
-The opcodes are all from the common JEDEC set, but the chains are
-NOR-semantic: `0x03`/`0x02` access the NOR array directly and `0x05` polls
-the NOR status register. On SPI NAND the same opcodes move the cache
-register instead (`0x02` needs a `0x10` execute) and busy status comes from
-`0x0F`/`0xC0` Get Feature.
+数据路径：擦除 `SFC_EXAMPLE_TEST_OFFSET`（0x00FFF000）处的扇区，写入模式，再通过 `READ` 链读回并比较。
 
-## Prerequisites
+这些操作码均来自常见 JEDEC 集合，但命令链采用 NOR 语义：`0x03`/`0x02` 直接访问 NOR 阵列，`0x05` 轮询 NOR 状态寄存器。在 SPI NAND 上，相同操作码改为操作 cache register（`0x02` 需要 `0x10` 执行），忙状态来自 `0x0F`/`0xC0` Get Feature。
 
-- The test erases and writes the final 4 KB sector of a 16 MB NOR. This is
-  destructive; make sure that sector is not used by firmware or persistent
-  data on the target board.
-- The example defconfig targets the G32S107 SK full board with console UART0
-  at 115200. It builds the payload only; enable `CONFIG_FIRMWARE_PREPEND_SPL`
-  and set `CONFIG_SPL_BIN_FILE` when a complete flash image is required. SFC
-  bus clock is set to 10 MHz in `main.c`.
+## 前提条件
 
-## Build
+- 测试会擦写 16 MB NOR 的最后 4 KB 扇区。这是破坏性操作；请确保目标板固件或持久化数据未使用该扇区。
+- 示例 defconfig 面向 G32S107 SK full 板卡，控制台为 UART0、115200。它只构建载荷；需要完整烧录镜像时启用 `CONFIG_FIRMWARE_PREPEND_SPL` 并设置 `CONFIG_SPL_BIN_FILE`。`main.c` 中 SFC 总线时钟设为 10 MHz。
 
-Run these commands from the SDK project root:
+## 构建
+
+在 SDK 工程根目录执行：
 
 ```sh
 tools/imde/bin/imde use-defconfig code/middleware/sfc/example/sfc_example_defconfig
@@ -46,11 +31,9 @@ tools/imde/bin/imde -D SDK_APP_DIR=code/middleware/sfc/example \
 tools/imde/bin/imde --no-preset -B build/sfc-example-nor build
 ```
 
-`SDK_APP_DIR` selects this example's `main.c` instead of
-`main/core_v1/main.c`. Platform startup continues to use
-`main/core_v1/init.c`.
+`SDK_APP_DIR` 选择本示例的 `main.c` 而非 `main/core_v1/main.c`。平台启动继续使用 `main/core_v1/init.c`。
 
-## Expected Output
+## 预期输出
 
 ```
 JEDEC ID: ef 40 18
@@ -58,10 +41,9 @@ sector erase at 0x00fff000 done
 SFC common-layer example PASS
 ```
 
-## Return To The Default Application
+## 返回默认应用
 
-The default build directory caches `SDK_APP_DIR`. Clear the selection and
-configure again before returning to `main/core_v1/main.c`:
+默认构建目录会缓存 `SDK_APP_DIR`。返回 `main/core_v1/main.c` 前请清除选择并重新配置：
 
 ```sh
 tools/imde/bin/imde -D SDK_APP_DIR= configure

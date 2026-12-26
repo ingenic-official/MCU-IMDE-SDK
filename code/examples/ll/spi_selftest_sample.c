@@ -11,7 +11,7 @@
  * LL SPI polling self-test sample.
  *
  * This sample uses: SPI1, mode 0,
- * 8-bit words, MSB-first, polling transfer, CS on PC1, and TX/RX
+ * 8-bit words, MSB-first, polling transfer, and TX/RX
  * payload comparison. To validate the board-level normal path, set
  * EXAMPLE_SPI_USE_INTERNAL_LOOPBACK to 0 and wire MOSI to MISO
  * or connect a slave that echoes data.
@@ -147,7 +147,7 @@ static error_code_t example_spi_configure_clock(uint32_t *spi_clock_hz_out)
     }
 
     ret = hal_cpm_clk_get_rate_hz(EXAMPLE_SPI_MODULE_CLOCK, spi_clock_hz_out);
-    if (ret != IM_OK) {
+    if ((ret != IM_OK) || (*spi_clock_hz_out == 0U)) {
         *spi_clock_hz_out = EXAMPLE_SPI_MODULE_CLOCK_HZ;
     }
 

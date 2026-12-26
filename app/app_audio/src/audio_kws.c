@@ -1,3 +1,9 @@
+/**
+ * @file audio_kws.c
+ * @brief Keyword spotting worker, wake-up response, and capture routing.
+ */
+
+#include <errno.h>
 #include <stdlib.h>
 #include <malloc.h>
 #include <os.h>
@@ -7,11 +13,13 @@
 #include <dfs_posix.h>
 #include <math.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <string.h>
 #include "im_log.h"
 #include "im_time.h"
 #include "im_utils.h"
 #include <ring_buffer.h>
+#include "im_config.h"
 #include "audio_kws.h"
 #include "audio_run_status_ctrl.h"
 #include "im_af_cap.h"
@@ -56,20 +64,35 @@ typedef struct {
     int kws_all;
 } im_audio_kws_time_stats_t;
 
-static volatile audio_run_status_t kws_status = AUDIO_RUN_INIT;
-static kws_buffer_t kws_buff;
-static volatile bool kws_buff_initialized;
+/** Worker lifecycle state: idle, running (including model loading), or stop requested. */
+static _Atomic audio_run_status_t kws_status = AUDIO_RUN_INIT;
+/** Captured frame queue. A NULL buffer means no storage is allocated. The mutex remains available to late capture callbacks. */
+static kws_buffer_t kws_buff = { .mutex = __MUTEX_INITIALIZER(kws_buff.mutex) };
+/** Model readiness: true once initialized; false when unavailable. Only the running worker with a ready model accepts frames. */
+static bool kws_model_ready;
 static kws_handle_t *handle_asr;
 static void *g_kws_workspace = NULL;
-static void *g_kws_workspace_raw = NULL; /**< Original allocation pointer for free(). */
+static void *g_kws_workspace_raw = NULL; /**< Base allocation address passed to free(), separate from the aligned workspace address. */
 static float g_kws_applied_threshold = -1.0f;
 static uint64_t g_kws_last_hit_us = 0;
 static char g_kws_buf[AUDIO_KWS_ALG_SIZE] = {0};
 static int g_kws_index = 0;
 static im_audio_kws_time_stats_t kws_time_stats;
 
+/** The buffer mutex protects both the callback table and its context. Callbacks run with the mutex released. */
 static const im_audio_kws_core_ops_t *g_kws_core_ops = NULL;
 static void *g_kws_core_user_data = NULL;
+
+static const im_audio_kws_core_ops_t *im_audio_kws_get_ops(void **user_data)
+{
+    const im_audio_kws_core_ops_t *ops;
+
+    os_mutex_lock(&kws_buff.mutex);
+    ops = g_kws_core_ops;
+    *user_data = g_kws_core_user_data;
+    os_mutex_unlock(&kws_buff.mutex);
+    return ops;
+}
 
 int im_audio_kws_core_register_ops(const im_audio_kws_core_ops_t *ops, void *user_data)
 {
@@ -77,21 +100,24 @@ int im_audio_kws_core_register_ops(const im_audio_kws_core_ops_t *ops, void *use
         return -1;
     }
 
+    os_mutex_lock(&kws_buff.mutex);
     g_kws_core_ops = ops;
     g_kws_core_user_data = user_data;
-
+    os_mutex_unlock(&kws_buff.mutex);
     return 0;
 }
 
 int im_audio_kws_core_unregister_ops(const im_audio_kws_core_ops_t *ops)
 {
+    os_mutex_lock(&kws_buff.mutex);
     if (g_kws_core_ops != ops) {
+        os_mutex_unlock(&kws_buff.mutex);
         return -1;
     }
 
     g_kws_core_ops = NULL;
     g_kws_core_user_data = NULL;
-
+    os_mutex_unlock(&kws_buff.mutex);
     return 0;
 }
 
@@ -115,8 +141,10 @@ int im_audio_kws_time_stats_deinit(void)
 
 static void kws_hit_callback(void *user_data, const kws_result_t *result);
 
-/** @brief Reject initialization if the header and library versions differ.
- * @note Compare the string returned by kws_get_version() with strcmp(). */
+/**
+ * @brief Check that the KWS header and linked library report the same version.
+ * @return 0 if versions match, or -1 if the library version is missing or differs.
+ */
 static int im_audio_kws_check_version(void)
 {
     const char *include_version = KWS_SDK_VERSION;
@@ -143,8 +171,7 @@ int im_audio_kws_init(void)
         return -1;
     }
 
-    /* libkws runs on Uranus/TNPU. Start the TNPU core via middleware before
-     * creating the model; tnpu_init() is idempotent. */
+    /** Initialize the TNPU core before creating the keyword spotting model. */
     (void)arch_enable_fpu();
     (void)arch_enable_ingenic_aie_vector();
     if (tnpu_init() != 0) {
@@ -156,7 +183,8 @@ int im_audio_kws_init(void)
     config.model_path = KWS_MODEL_PATH;
     config.token_path = KWS_TOKEN_PATH;
     config.keyword.data = keyword_text;
-    config.keyword.count = 0u; /* Let the library determine the number of parsed keywords. */
+    /** Let the KWS library count the parsed keywords. */
+    config.keyword.count = 0u;
     config.audio_format.sample_rate_hz = 16000u;
     config.audio_format.bit_depth = 16u;
     config.audio_format.channels = 1u;
@@ -179,8 +207,7 @@ int im_audio_kws_init(void)
     }
     IM_LOGI("kws workspace need:%u\n", (unsigned)need);
 
-    /* The workspace must be 64-byte aligned (see kws_type.h). Round up with
-     * IM_ALIGN_UP and keep the original pointer for free(). */
+    /** Align the workspace to 64 bytes and keep the base allocation address for free(). */
     g_kws_workspace_raw = malloc(need + (64u - 1u));
     if (g_kws_workspace_raw == NULL) {
         IM_LOGE("kws workspace malloc failed:%u\n", (unsigned)need);
@@ -217,17 +244,22 @@ static void im_kws_response_cb(im_af_player_handle_t handle,
                                im_af_player_event_t event,
                                void *user_data)
 {
-    (void)handle;
-    IM_LOGI("kws response cb handle:%u event:%d\n", handle, event);
+    (void)user_data;
+    IM_LOGI("kws response cb handle:%lu event:%d", (unsigned long)handle, event);
     if (event == IM_AF_PLAYER_EVENT_COMPLETE) {
-        if (g_kws_core_ops && g_kws_core_ops->on_wakeup_response_play_end) {
-            g_kws_core_ops->on_wakeup_response_play_end(g_kws_core_user_data);
+        void *backend_user;
+        const im_audio_kws_core_ops_t *ops = im_audio_kws_get_ops(&backend_user);
+
+        if (ops != NULL && ops->on_wakeup_response_play_end != NULL) {
+            ops->on_wakeup_response_play_end(backend_user);
         }
     }
 }
 
-/*
+/**
  * @brief Handle a keyword match synchronously from kws_process().
+ * @param user_data Unused callback context.
+ * @param result Detected keyword and confidence score.
  */
 static void kws_hit_callback(void *user_data, const kws_result_t *result)
 {
@@ -311,8 +343,10 @@ int im_audio_kws_handle(short *frame, int size)
 }
 
 /**
- * @brief Receive captured audio for KWS.
- * Copy the frame into the keyword detector's ring buffer.
+ * @brief Copy an eligible capture frame into the keyword detector queue.
+ * @param output_mask Capture output that produced the frame.
+ * @param frame Capture frame to enqueue.
+ * @param user_data Unused callback context.
  */
 static void kws_data_cb(im_af_cap_output_t output_mask,
                         const im_af_frame_t *frame,
@@ -321,18 +355,23 @@ static void kws_data_cb(im_af_cap_output_t output_mask,
     audio_kws_frame_info_t info;
 
     (void)user_data;
-    if (!kws_buff_initialized) {
+
+    /** Route raw microphone frames to the client and processed voice interaction frames to local keyword detection. */
+    if (output_mask != IM_AF_CAP_OUTPUT_CAP &&
+        output_mask != IM_AF_CAP_OUTPUT_PROCESSED_FOR_VI) {
         return;
     }
 
-    os_mutex_lock(&(kws_buff.mutex));
-    if (kws_status != AUDIO_RUN_RUNNING || kws_buff.buf == NULL ||
-        frame == NULL || frame->data == NULL || frame->bytes == 0u ||
-        frame->bytes > AUDIO_KWS_BUFFER_LEN ||
-        ((output_mask & (IM_AF_CAP_OUTPUT_CAP |
-                         IM_AF_CAP_OUTPUT_PROCESSED_FOR_VI)) == 0u)) {
-        os_mutex_unlock(&(kws_buff.mutex));
-        IM_LOGD("kws not ready!!!\n");
+    /** Reject empty frames and frames larger than the worker read buffer. */
+    if (frame == NULL || frame->data == NULL || frame->bytes == 0u ||
+        frame->bytes > AUDIO_KWS_ALG_SIZE) {
+        return;
+    }
+
+    os_mutex_lock(&kws_buff.mutex);
+    /** Buffer release clears the readiness flag under this same mutex. */
+    if (!kws_model_ready || kws_status != AUDIO_RUN_RUNNING) {
+        os_mutex_unlock(&kws_buff.mutex);
         return;
     }
 
@@ -350,36 +389,33 @@ static void kws_data_cb(im_af_cap_output_t output_mask,
 
 void im_kws_buffer_init(size_t capacity)
 {
+    os_mutex_lock(&kws_buff.mutex);
     if (kws_buff.buf == NULL) {
         kws_buff.buf = malloc(capacity);
         if (kws_buff.buf == NULL) {
             IM_LOGE("Failed to malloc kws_buf\n");
+            os_mutex_unlock(&kws_buff.mutex);
             return;
         }
 
         ring_buffer_writer_init(&(kws_buff.writer), kws_buff.buf, capacity);
         ring_buffer_reader_init(&(kws_buff.reader), &(kws_buff.writer));
-        os_mutex_init(&(kws_buff.mutex));
-        kws_buff_initialized = true;
     } else {
         IM_LOGE("kws_buf exists\n");
     }
+    os_mutex_unlock(&kws_buff.mutex);
 }
 
 void im_kws_buffer_release(void)
 {
     char *buf;
 
-    if (kws_buff.buf && kws_buff_initialized) {
-        os_mutex_lock(&(kws_buff.mutex));
-        buf = kws_buff.buf;
-        kws_buff.buf = NULL;
-        kws_buff_initialized = false;
-        os_mutex_unlock(&(kws_buff.mutex));
-        free(buf);
-    } else {
-        IM_LOGE("kws_buf is NULL\n");
-    }
+    os_mutex_lock(&kws_buff.mutex);
+    buf = kws_buff.buf;
+    kws_buff.buf = NULL;
+    kws_model_ready = false;
+    os_mutex_unlock(&kws_buff.mutex);
+    free(buf);
 }
 
 void im_audio_kws_process(void *arg)
@@ -389,6 +425,8 @@ void im_audio_kws_process(void *arg)
     audio_kws_frame_info_t info;
 
     (void)arg;
+    /** Shutdown waits for the worker to report its idle state rather than joining the detached thread. */
+    os_thread_detach(NULL);
 
     if (audio_data == NULL) {
         IM_LOGE("Failed to malloc kws audio frame\n");
@@ -400,7 +438,14 @@ void im_audio_kws_process(void *arg)
         goto out;
     }
 
+    os_mutex_lock(&kws_buff.mutex);
+    kws_model_ready = true;
+    os_mutex_unlock(&kws_buff.mutex);
+
     while (kws_status == AUDIO_RUN_RUNNING) {
+        const im_audio_kws_core_ops_t *ops = NULL;
+        void *backend_user = NULL;
+
         os_mutex_lock(&(kws_buff.mutex));
         if (ring_buffer_used_size(&(kws_buff.reader)) < sizeof(info)) {
             os_mutex_unlock(&(kws_buff.mutex));
@@ -422,6 +467,10 @@ void im_audio_kws_process(void *arg)
             os_mutex_lock(&(kws_buff.mutex));
             if (ring_buffer_used_size(&(kws_buff.reader)) >= info.bytes) {
                 bytes_read = ring_buffer_read(&(kws_buff.reader), audio_data, info.bytes);
+                if ((info.output_mask & IM_AF_CAP_OUTPUT_CAP) != 0u) {
+                    ops = g_kws_core_ops;
+                    backend_user = g_kws_core_user_data;
+                }
                 os_mutex_unlock(&(kws_buff.mutex));
                 break;
             }
@@ -446,12 +495,8 @@ void im_audio_kws_process(void *arg)
             g_kws_index %= 2;
         }
 
-        /* Forward the captured frame so the client can process it locally or send it to the cloud. */
-        if ((info.output_mask & IM_AF_CAP_OUTPUT_CAP) != 0u &&
-            g_kws_core_ops && g_kws_core_ops->on_audio_frame) {
-            g_kws_core_ops->on_audio_frame((uint8_t *)audio_data,
-                                            info.bytes,
-                                            g_kws_core_user_data);
+        if (ops != NULL && ops->on_audio_frame != NULL) {
+            ops->on_audio_frame((uint8_t *)audio_data, info.bytes, backend_user);
         }
 
         im_time_stats_end(kws_time_stats.kws_all);
@@ -476,40 +521,54 @@ out:
         g_kws_workspace = NULL;
     }
 
-    im_audio_run_status_set(&kws_status, AUDIO_RUN_INIT, AUDIO_APP_KWS_NAME);
+    im_audio_kws_time_stats_deinit();
+    kws_status = AUDIO_RUN_INIT;
 }
 
 int im_audio_kws_start(void)
 {
-    thread_ptr_t thread;
+    int ret;
 
     if (kws_status != AUDIO_RUN_INIT) {
-        IM_LOGI("kws already started\n");
-        return -1;
+        return -EBUSY;
     }
 
     im_kws_buffer_init(AUDIO_KWS_BUFFER_LEN);
-    im_audio_run_status_set(&kws_status, AUDIO_RUN_RUNNING, AUDIO_APP_KWS_NAME);
-    im_af_cap_subscribe(kws_data_cb, NULL);
-    im_audio_kws_time_stats_init();
-    thread = os_thread_create(AUDIO_APP_KWS_NAME, 20 * 1024, im_audio_kws_process, NULL);
-    if (thread != NULL) {
-        os_thread_detach(thread);
+    if (kws_buff.buf == NULL) {
+        return -ENOMEM;
     }
-
+    ret = im_af_cap_subscribe(kws_data_cb, NULL);
+    if (ret != IM_AF_OK) {
+        im_kws_buffer_release();
+        return ret;
+    }
+    kws_status = AUDIO_RUN_RUNNING;
+    im_audio_kws_time_stats_init();
+    if (os_thread_create(AUDIO_APP_KWS_NAME, 20 * 1024, im_audio_kws_process, NULL) == NULL) {
+        im_af_cap_unsubscribe(kws_data_cb, NULL);
+        im_audio_kws_time_stats_deinit();
+        im_kws_buffer_release();
+        kws_status = AUDIO_RUN_INIT;
+        return -ENOMEM;
+    }
     return 0;
 }
 
 int im_audio_kws_stop(void)
 {
-    if (kws_status == AUDIO_RUN_INIT) {
-        return 0;
+    audio_run_status_t running = AUDIO_RUN_RUNNING;
+    uint64_t start_us = sys_time_get_us();
+
+    /** Request shutdown only from the running state, so an idle worker stays idle after model initialization fails. */
+    atomic_compare_exchange_strong(&kws_status, &running, AUDIO_RUN_STOP);
+    /** Remove the capture subscription even if the worker has already exited. */
+    (void)im_af_cap_unsubscribe(kws_data_cb, NULL);
+    while (kws_status != AUDIO_RUN_INIT) {
+        if (sys_time_get_us() - start_us >= AUDIO_EXIT_TIMEOUT_MS * 1000ULL) {
+            IM_LOGE("audio kws stop timed out");
+            return -ETIMEDOUT;
+        }
+        os_msleep(5);
     }
-
-    im_audio_run_status_set(&kws_status, AUDIO_RUN_STOP, AUDIO_APP_KWS_NAME);
-    im_af_cap_unsubscribe(kws_data_cb, NULL);
-    im_audio_run_status_wait(&kws_status, AUDIO_RUN_INIT, AUDIO_EXIT_TIMEOUT_MS, AUDIO_APP_KWS_NAME);
-    im_audio_kws_time_stats_deinit();
-
     return 0;
 }

@@ -10,6 +10,7 @@
 #include "portable.h"
 #else
 #include <malloc.h>
+#include "im_heap.h"
 #include "lds_symbol.h"
 #endif
 
@@ -172,12 +173,13 @@ static int im_shell_cmd_free_handler(int argc, char *argv[], void *user_ctx)
     }
 #else
     {
-        uintptr_t start = (uintptr_t)&_user_heap_start;
-        uintptr_t end = (uintptr_t)&_user_heap_end;
+        uintptr_t start = im_heap_get_start();
+        uintptr_t end = im_heap_get_end();
         struct mallinfo stats;
         uint64_t total;
         uint64_t used;
         uint64_t free_bytes;
+        uint64_t tail;
         im_shell_free_unit_t unit;
         char capacity[IM_SHELL_FREE_VALUE_SIZE];
         char used_text[IM_SHELL_FREE_VALUE_SIZE];
@@ -191,7 +193,12 @@ static int im_shell_cmd_free_handler(int argc, char *argv[], void *user_ctx)
         stats = mallinfo();
         total = (uint64_t)(end - start);
         used = (uint64_t)stats.uordblks;
-        free_bytes = (total > used) ? (total - used) : 0U;
+        tail = (total > (uint64_t)stats.arena) ?
+               total - (uint64_t)stats.arena : 0U;
+        free_bytes = tail + (uint64_t)stats.fordblks;
+        if (free_bytes > total) {
+            free_bytes = total;
+        }
 
         unit = im_shell_cmd_free_resolve_unit(requested_unit, total);
         im_shell_cmd_free_format(total, unit, requested_unit == IM_SHELL_FREE_UNIT_HUMAN,
@@ -202,7 +209,7 @@ static int im_shell_cmd_free_handler(int argc, char *argv[], void *user_ctx)
                                  free_text, sizeof(free_text));
         im_shell_printf("Heap | newlib malloc | %s\r\n",
                         im_shell_cmd_free_unit_name(unit));
-        im_shell_printf("    Capacity          Used          Free\r\n");
+        im_shell_printf("    Capacity  Used (payload)         Free\r\n");
         im_shell_printf("------------ ------------ ------------\r\n");
         im_shell_printf("%12s %12s %12s\r\n", capacity, used_text, free_text);
     }

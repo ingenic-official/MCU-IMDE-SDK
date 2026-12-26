@@ -4,7 +4,6 @@
  */
 #include "bsp_pinmux.h"
 
-#include "im_config.h"
 #include "im_gpio.h"
 #include "im_utils.h"
 
@@ -102,6 +101,16 @@ static const im_gpio_pinmux_config_t s_board_pinmux[] = {
                            IM_GPIO_DRIVE_STRENGTH_10MA, false),
     IM_GPIO_PINMUX_CONFIG("PWMA",
                            IM_GPIO_PORT_C, 15U, IM_GPIO_FUNCTION_2,
+                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
+                           IM_GPIO_DRIVE_STRENGTH_10MA, false),
+
+    /* Keep the shared Wi-Fi/Ethernet supply off and Wi-Fi CS deasserted at boot. */
+    IM_GPIO_PINMUX_CONFIG("WIFI_ETH_PWR",
+                           IM_GPIO_PORT_D, 2U, IM_GPIO_FUNCTION_OUTPUT_HIGH,
+                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
+                           IM_GPIO_DRIVE_STRENGTH_10MA, false),
+    IM_GPIO_PINMUX_CONFIG("WIFI_CS",
+                           IM_GPIO_PORT_D, 1U, IM_GPIO_FUNCTION_OUTPUT_LOW,
                            IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
                            IM_GPIO_DRIVE_STRENGTH_10MA, false),
 

@@ -31,6 +31,17 @@ config IMAF_OPUS_DECODER
     depends on IMAF_DECODER && THIRD_PARTY_OPUS
     default n
 
+config IMAF_APE_DECODER
+    bool "Monkey's Audio APE decoder"
+    depends on IMAF_DECODER && THIRD_PARTY_MEDIATEK_APEDEC
+    default n
+    help
+      Decode 3.99 APE files and the recognized 4.11 variant with Fast, Normal,
+      High, Extra High or Insane compression, 8/16/24-bit integer PCM, and mono
+      or stereo input. Sample rate and PCM format are reported to Player for
+      optional conversion. Seek-table memory is allocated from the file's
+      declared frame count.
+
 config IMAF_ENCODER
     bool "Audio encoder facade"
     default n
@@ -134,6 +145,13 @@ config IMAF_EXAMPLE_PLAY_OPUS_FILE
     depends on IMAF_PLAYER && IMAF_OPUS_DECODER && IMAF_FORMAT_CONVERT && DFS
     help
       Opus decodes at 48 kHz; format conversion adapts it to the output.
+
+config IMAF_EXAMPLE_PLAY_APE_FILE
+    bool "Player: Monkey's Audio APE file"
+    depends on IMAF_PLAYER && IMAF_APE_DECODER && IMAF_FORMAT_CONVERT && DFS
+    help
+      Play /mscblk1p0/music.ape and convert its sample rate, channel count,
+      and integer sample width to the Player output format.
 
 config IMAF_EXAMPLE_PLAY_OPUS_STREAM
     bool "Player: Ogg Opus encoded stream"
