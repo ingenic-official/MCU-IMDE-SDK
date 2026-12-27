@@ -1,5 +1,3 @@
-> **⚠️ This is a Release Candidate (RC) version; full feature completeness is not guaranteed.**
-
 <div align="center">
   <img src="https://raw.githubusercontent.com/ingenic-official/MCU-IMDE-Tools-for-vscode/main/media/ingenic_logo.png" width="96" alt="Ingenic">
 
@@ -10,12 +8,12 @@
   <p><a href="README.md">简体中文</a> | <strong>English</strong></p>
 
   <p>
-    <a href="https://github.com/ingenic-official/MCU-IMDE-SDK/tree/v1.0-rc"><img src="https://img.shields.io/badge/version-v1.0--rc-0B6BCB" alt="Version v1.0-rc"></a>
+    <a href="https://github.com/ingenic-official/MCU-IMDE-SDK/tree/v1.0"><img src="https://img.shields.io/badge/version-v1.0-0B6BCB" alt="Version v1.0"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0B6BCB" alt="Apache-2.0 license"></a>
   </p>
 
   <p>
-    <a href="https://github.com/ingenic-official/MCU-IMDE-SDK/tree/v1.0-rc">v1.0-rc preview</a> |
+    <a href="https://github.com/ingenic-official/MCU-IMDE-SDK/tree/v1.0">v1.0 release</a> |
     <a href="#quick-start">Quick start</a> |
     <a href="docs/README.md">Developer docs</a> |
     <a href="#official-links">Official links</a>
@@ -35,7 +33,7 @@ git clone --depth 1 https://github.com/ingenic-official/MCU-IMDE-SDK.git
 cd MCU-IMDE-SDK
 ```
 
-To use the preview snapshot, add `--branch v1.0-rc` to the clone command. The build example below uses the `app/` project.
+The build example below uses the `app/` project.
 
 ## Board and host tools
 
