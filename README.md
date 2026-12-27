@@ -1,5 +1,3 @@
-> **⚠️ 当前为 RC（Release Candidate）版本，不保证所有功能的完整性。**
-
 <div align="center">
   <img src="https://raw.githubusercontent.com/ingenic-official/MCU-IMDE-Tools-for-vscode/main/media/ingenic_logo.png" width="96" alt="君正 Ingenic">
 
@@ -10,12 +8,12 @@
   <p><strong>简体中文</strong> | <a href="README.en.md">English</a></p>
 
   <p>
-    <a href="https://github.com/ingenic-official/MCU-IMDE-SDK/tree/v1.0-rc"><img src="https://img.shields.io/badge/version-v1.0--rc-0B6BCB" alt="版本 v1.0-rc"></a>
+    <a href="https://github.com/ingenic-official/MCU-IMDE-SDK/tree/v1.0"><img src="https://img.shields.io/badge/version-v1.0-0B6BCB" alt="版本 v1.0"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0B6BCB" alt="Apache-2.0 许可证"></a>
   </p>
 
   <p>
-    <a href="https://github.com/ingenic-official/MCU-IMDE-SDK/tree/v1.0-rc">v1.0-rc 预览版</a> |
+    <a href="https://github.com/ingenic-official/MCU-IMDE-SDK/tree/v1.0">v1.0 正式版</a> |
     <a href="#快速开始">快速开始</a> |
     <a href="docs/README.md">开发文档</a> |
     <a href="#官方链接">官方链接</a>
@@ -35,7 +33,7 @@ git clone --depth 1 https://github.com/ingenic-official/MCU-IMDE-SDK.git
 cd MCU-IMDE-SDK
 ```
 
-如需使用预览版，在克隆命令中加上 `--branch v1.0-rc`。下面的编译示例使用 `app/` 工程。
+下面的编译示例使用 `app/` 工程。
 
 ## 板卡和主机工具
 
